@@ -1,5 +1,6 @@
 package com.tnc.jsalbionscan
 
+import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.net.MarketPriceUpdate
 import com.tnc.jsalbionscan.photon.Protocol18Decoder
 import org.json.JSONObject
@@ -15,10 +16,12 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
- * Bộ theo dõi phiên chơi trực tiếp chuẩn mã sự kiện từ Triky313/AlbionOnline-StatisticsAnalysis:
- * - Hỗ trợ cập nhật mã sự kiện từ xa (OTA Config) từ Bot JOY không cần cài lại APK
- * - Chỉ ghi nhận DPS/Heal của NGƯỜI CHƠI THẬT (lọc bỏ 100% quái vật / Player #...)
- * - Phân tách rõ 👥 Party của tôi và 👤 Người chơi ngoài Party trong cùng map
+ * Bộ theo dõi phiên chơi trực tiếp chuẩn Triky313/AlbionOnline-StatisticsAnalysis:
+ * - Chợ (Market) & Auto nhận diện thành phố
+ * - Gather + Câu cá (số lượng, Fame Gather, Profit Gather, Profit Gather / giờ)
+ * - Loot (tên tiếng Anh chuẩn từ từ điển 12,255 vật phẩm)
+ * - Fame (Fame Đỏ, Fame Vàng, Fame/giờ) & Silver (Silver/giờ)
+ * - DPS / Heal Meter (chỉ người chơi thật: 👥 Party & 👤 Ngoài Party)
  */
 object SessionTracker {
 
@@ -30,6 +33,12 @@ object SessionTracker {
         val source: String
     )
 
+    data class GatherItemStats(
+        val uniqueName: String,
+        val displayName: String,
+        var quantity: Long = 0L
+    )
+
     data class CombatMemberStats(
         val id: Long,
         var name: String,
@@ -39,15 +48,17 @@ object SessionTracker {
         var lastActionMs: Long = System.currentTimeMillis()
     )
 
-    // Mã sự kiện có thể cập nhật từ xa (OTA) từ Bot JOY
     @Volatile private var evHealthUpdate = 6
+    @Volatile private var evInventoryPutItem = 26
     @Volatile private var evNewCharacter = 29
+    @Volatile private var evHarvestFinished = 61
     @Volatile private var evUpdateMoney = 81
     @Volatile private var evUpdateFame = 82
     @Volatile private var evUpdateReSpecPoints = 84
     @Volatile private var evPartyJoined = 230
     @Volatile private var evPartyPlayerJoined = 232
     @Volatile private var evOtherGrabbedLoot = 278
+    @Volatile private var evFishingFinished = 357
 
     @Volatile private var opJoin = 2
     @Volatile private var opChangeCluster = 41
@@ -82,13 +93,17 @@ object SessionTracker {
     @Volatile var lastKnownSilver: Long = -1L
     @Volatile var selfObjectId: Long = -1L
     @Volatile var selfName: String = ""
+    @Volatile var lastGatherActionMs: Long = 0L
+    @Volatile var lastFishingFinishedMs: Long = 0L
 
     val redFame = AtomicLong(0L)
     val yellowFame = AtomicLong(0L)
+    val gatherFame = AtomicLong(0L)
+    val gatherCount = AtomicLong(0L)
     val silverGained = AtomicLong(0L)
     val lootLog = CopyOnWriteArrayList<LootEntry>()
 
-    // Chỉ chứa NGƯỜI CHƠI THẬT (không bao giờ chứa quái vật)
+    private val gatherItems = ConcurrentHashMap<String, GatherItemStats>()
     private val playerNames = ConcurrentHashMap<Long, String>()
     private val playerGuids = ConcurrentHashMap<Long, String>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
@@ -109,12 +124,14 @@ object SessionTracker {
                     json.optJSONObject("eventCodes")?.let { ev ->
                         evHealthUpdate = ev.optInt("healthUpdate", evHealthUpdate)
                         evNewCharacter = ev.optInt("newCharacter", evNewCharacter)
+                        evHarvestFinished = ev.optInt("harvestFinished", evHarvestFinished)
                         evUpdateMoney = ev.optInt("updateMoney", evUpdateMoney)
                         evUpdateFame = ev.optInt("updateFame", evUpdateFame)
                         evUpdateReSpecPoints = ev.optInt("updateReSpecPoints", evUpdateReSpecPoints)
                         evPartyJoined = ev.optInt("partyJoined", evPartyJoined)
                         evPartyPlayerJoined = ev.optInt("partyPlayerJoined", evPartyPlayerJoined)
                         evOtherGrabbedLoot = ev.optInt("otherGrabbedLoot", evOtherGrabbedLoot)
+                        evFishingFinished = ev.optInt("fishingFinished", evFishingFinished)
                     }
                     json.optJSONObject("opCodes")?.let { op ->
                         opJoin = op.optInt("join", opJoin)
@@ -122,11 +139,10 @@ object SessionTracker {
                         opAuctionGetOffers = op.optInt("auctionGetOffers", opAuctionGetOffers)
                         opAuctionGetRequests = op.optInt("auctionGetRequests", opAuctionGetRequests)
                     }
-                    ScanStats.log("Đã đồng bộ cấu hình OTA mới nhất từ server.")
+                    ScanStats.log("Đã đồng bộ cấu hình OTA từ server.")
                 }
                 conn.disconnect()
             } catch (_: Exception) {
-                // Giữ cấu hình mặc định nếu mạng tạm chậm
             }
         }
     }
@@ -134,9 +150,7 @@ object SessionTracker {
     private fun bytesToHex(bytes: ByteArray?): String {
         if (bytes == null || bytes.isEmpty()) return ""
         val sb = StringBuilder(bytes.size * 2)
-        for (b in bytes) {
-            sb.append(String.format("%02x", b))
-        }
+        for (b in bytes) sb.append(String.format("%02x", b))
         return sb.toString()
     }
 
@@ -173,10 +187,13 @@ object SessionTracker {
         combatStartMs = 0L
         redFame.set(0L)
         yellowFame.set(0L)
+        gatherFame.set(0L)
+        gatherCount.set(0L)
         silverGained.set(0L)
+        gatherItems.clear()
         lootLog.clear()
         combatStats.clear()
-        ScanStats.log("Đã reset phiên Fame / Silver / Loot / DPS.")
+        ScanStats.log("Đã reset toàn bộ thống kê phiên.")
         ScanStats.notifyListeners()
     }
 
@@ -192,6 +209,25 @@ object SessionTracker {
     fun getFamePerHour(): Long = (getTotalFame() * 3600L) / getElapsedSeconds()
 
     fun getSilverPerHour(): Long = (silverGained.get() * 3600L) / getElapsedSeconds()
+
+    fun getGatherProfit(): Long {
+        var total = 0L
+        for (item in gatherItems.values) {
+            val unitPrice = ItemRepository.getCachedPrice(item.uniqueName)
+            if (unitPrice > 0L) {
+                total += unitPrice * item.quantity
+            }
+        }
+        return total
+    }
+
+    fun getGatherProfitPerHour(): Long = (getGatherProfit() * 3600L) / getElapsedSeconds()
+
+    fun getTopGatheredItems(limit: Int = 5): List<GatherItemStats> {
+        return gatherItems.values
+            .sortedByDescending { it.quantity * ItemRepository.getCachedPrice(it.uniqueName).coerceAtLeast(1L) }
+            .take(limit)
+    }
 
     fun getPartyCombatMembers(limit: Int = 5): List<CombatMemberStats> {
         return combatStats.values
@@ -237,11 +273,68 @@ object SessionTracker {
                 evPartyJoined -> handlePartyJoined(p)
                 evPartyPlayerJoined -> handlePartyPlayerJoined(p)
                 evHealthUpdate -> handleHealthUpdate(p)
+                evHarvestFinished -> handleHarvestFinished(p)
+                evFishingFinished -> handleFishingFinished(p)
+                evInventoryPutItem -> handleInventoryPutItem(p)
                 evUpdateFame -> handleUpdateFame(p)
                 evUpdateReSpecPoints -> handleUpdateReSpecPoints(p)
                 evUpdateMoney -> handleUpdateMoney(p)
                 evOtherGrabbedLoot -> handleGrabbedLoot(p)
             }
+        }
+    }
+
+    private fun recordGatheredItem(itemIndex: Int, quantity: Long) {
+        if (itemIndex <= 0 || quantity <= 0L) return
+        val entry = ItemRepository.getEntry(itemIndex)
+        val uniqueName = entry?.uniqueName ?: "ITEM_$itemIndex"
+        val displayName = ItemRepository.getDisplayName(itemIndex)
+
+        lastGatherActionMs = System.currentTimeMillis()
+        gatherCount.addAndGet(quantity)
+        val stats = gatherItems.computeIfAbsent(uniqueName) { GatherItemStats(uniqueName, displayName) }
+        stats.quantity += quantity
+
+        if (entry != null) {
+            ItemRepository.fetchEstimatedPriceAsync(entry.uniqueName) {
+                ScanStats.notifyListeners()
+            }
+        }
+        ScanStats.notifyListeners()
+    }
+
+    private fun handleHarvestFinished(p: Map<Int, Any?>) {
+        val userObjId = (p[0] as? Number)?.toLong() ?: return
+        if (selfObjectId > 0L && userObjId != selfObjectId) return
+        val itemId = (p[4] as? Number)?.toInt() ?: return
+        val std = (p[5] as? Number)?.toLong() ?: 0L
+        val bonus = (p[6] as? Number)?.toLong() ?: 0L
+        val prem = (p[7] as? Number)?.toLong() ?: 0L
+        val total = (std + bonus + prem).coerceAtLeast(1L)
+        recordGatheredItem(itemId, total)
+    }
+
+    private fun handleFishingFinished(p: Map<Int, Any?>) {
+        val success = (p[1] as? Boolean) ?: true
+        if (!success) return
+        val now = System.currentTimeMillis()
+        lastFishingFinishedMs = now
+        lastGatherActionMs = now
+        // Nếu gói FishingFinished mang sẵn itemId ở param[2] hoặc param[3]
+        val fishItemId = (p[2] as? Number)?.toInt() ?: (p[3] as? Number)?.toInt()
+        if (fishItemId != null && fishItemId > 0 && ItemRepository.getEntry(fishItemId) != null) {
+            recordGatheredItem(fishItemId, 1L)
+        }
+    }
+
+    private fun handleInventoryPutItem(p: Map<Int, Any?>) {
+        // Bắt cá/rong biển vừa câu vào túi trong vòng 4 giây sau FishingFinished
+        if (System.currentTimeMillis() - lastFishingFinishedMs > 4_000L) return
+        val itemId = (p[1] as? Number)?.toInt() ?: (p[2] as? Number)?.toInt() ?: return
+        val qty = ((p[2] as? Number)?.toLong() ?: (p[3] as? Number)?.toLong() ?: 1L).coerceIn(1L, 20L)
+        val uid = ItemRepository.getUniqueName(itemId) ?: return
+        if (uid.contains("_FISH_") || uid.contains("_SEAWEED")) {
+            recordGatheredItem(itemId, qty)
         }
     }
 
@@ -268,7 +361,7 @@ object SessionTracker {
         val city = resolveCityFromCluster(mapIndex)
         if (city != null) {
             ScanStats.currentCity = city
-            ScanStats.log("Tự động nhận diện thành phố: $city")
+            ScanStats.log("Tự động nhận diện: $city")
         }
 
         val rawSilver = (p[33] as? Number)?.toLong()
@@ -279,7 +372,6 @@ object SessionTracker {
     }
 
     private fun handleChangeClusterResponse(p: Map<Int, Any?>) {
-        // Chuyển map mới -> làm mới danh sách người chơi xung quanh (giữ lại chính mình)
         playerNames.clear()
         playerGuids.clear()
         if (selfObjectId > 0L && selfName.isNotEmpty()) {
@@ -360,9 +452,7 @@ object SessionTracker {
 
         playerNames[id] = name
         val guidHex = bytesToHex(p[7] as? ByteArray)
-        if (guidHex.isNotEmpty()) {
-            playerGuids[id] = guidHex
-        }
+        if (guidHex.isNotEmpty()) playerGuids[id] = guidHex
 
         val inParty = isPartyMember(id, name)
         combatStats[id]?.let {
@@ -381,12 +471,11 @@ object SessionTracker {
         partyGuids.addAll(guids)
         partyNames.addAll(names)
 
-        // Cập nhật lại trạng thái party cho các thành viên đang có trong bảng DPS
         for (stat in combatStats.values) {
             stat.isParty = isPartyMember(stat.id, stat.name)
         }
         if (names.isNotEmpty()) {
-            ScanStats.log("👥 Party (${names.size}): ${names.take(5).joinToString(", ")}")
+            ScanStats.log("Party (${names.size}): ${names.take(5).joinToString(", ")}")
         }
     }
 
@@ -399,7 +488,7 @@ object SessionTracker {
             for (stat in combatStats.values) {
                 if (stat.name == name) stat.isParty = true
             }
-            ScanStats.log("👥 Party: $name vừa vào nhóm.")
+            ScanStats.log("Party: $name vừa vào nhóm.")
         }
     }
 
@@ -408,7 +497,6 @@ object SessionTracker {
         val causerId = (p[6] as? Number)?.toLong() ?: return
         if (causerId <= 0L || delta == 0.0) return
 
-        // CHỈ tính DPS/Heal cho NGƯỜI CHƠI THẬT (lọc bỏ hoàn toàn quái vật / Player #...)
         val realPlayerName = playerNames[causerId] ?: return
         val amount = abs(delta).toLong()
         if (amount <= 0L || amount > 500_000L) return
@@ -422,11 +510,7 @@ object SessionTracker {
         entry.isParty = inParty
         entry.lastActionMs = System.currentTimeMillis()
 
-        if (delta < 0.0) {
-            entry.damage += amount
-        } else {
-            entry.healing += amount
-        }
+        if (delta < 0.0) entry.damage += amount else entry.healing += amount
         ScanStats.notifyListeners()
     }
 
@@ -441,6 +525,9 @@ object SessionTracker {
 
         if (gain > 0L) {
             redFame.addAndGet(gain)
+            if (System.currentTimeMillis() - lastGatherActionMs <= 3_500L) {
+                gatherFame.addAndGet(gain)
+            }
             ScanStats.notifyListeners()
         }
     }
@@ -486,7 +573,19 @@ object SessionTracker {
         val source = (p[1] as? String)?.trim().orEmpty().ifEmpty { "Quái / Rương" }
         val itemNum = (p[4] as? Number)?.toInt()
         val itemStr = (p[4] as? String)?.trim()
-        val itemName = itemStr?.takeIf { it.isNotEmpty() } ?: "Item #${itemNum ?: "?"}"
+        val itemName = if (itemNum != null && itemNum > 0) {
+            ItemRepository.getDisplayName(itemNum)
+        } else {
+            itemStr?.takeIf { it.isNotEmpty() } ?: "Unknown Item"
+        }
+
+        // Nếu chính mình vừa câu cá/nhặt cá vào túi
+        if (itemNum != null && looter == selfName && System.currentTimeMillis() - lastFishingFinishedMs <= 5_000L) {
+            val uid = ItemRepository.getUniqueName(itemNum)
+            if (uid != null && (uid.contains("_FISH_") || uid.contains("_SEAWEED"))) {
+                recordGatheredItem(itemNum, rawQty.coerceAtLeast(1L))
+            }
+        }
 
         val entry = LootEntry(
             timeText = timeFormat.format(Date()),

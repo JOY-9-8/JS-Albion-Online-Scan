@@ -3,6 +3,7 @@ package com.tnc.jsalbionscan.ui
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -16,13 +17,15 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
+import com.tnc.jsalbionscan.data.ItemRepository
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Bảng nổi (Floating Overlay) đa tab kéo thả tự do + phóng to / thu nhỏ:
- * - Tự động cập nhật số liệu mỗi 1 giây (Fame/giờ, Silver/giờ, Loot, DPS/Heal Party, Chợ auto thành phố)
+ * Bảng nổi (Floating Overlay) phong cách Obsidian & Royal Gold sang trọng:
+ * - 5 Tab: 🏪 Chợ · ⛏️ Gather · 🎒 Loot · ⭐ Fame · ⚔️ DPS
+ * - Nút Rest ở dưới cùng, kéo thả tự do + phóng to / thu nhỏ thành bong bóng gọn
  */
 class FloatingOverlayController(
     private val context: Context,
@@ -35,7 +38,7 @@ class FloatingOverlayController(
     private var rootView: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var expanded = true
-    private var activeTab = 0 // 0=Chợ, 1=Loot, 2=Fame/Silver, 3=DPS
+    private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Fame, 4=DPS
 
     private var bubbleView: TextView? = null
     private var panelContainer: LinearLayout? = null
@@ -112,28 +115,31 @@ class FloatingOverlayController(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(10)
-            y = dp(80)
+            y = dp(76)
         }
         params = lp
 
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
+        // Bong bóng thu gọn viền vàng Royal Gold
         val bubble = TextView(context).apply {
             text = "🟢 JS"
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F8FAFC"))
+            typeface = Typeface.DEFAULT_BOLD
             textSize = 12f
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = roundedBg("#E60F172A", 20, "#38BDF8")
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            background = roundedBg("#EB090D16", 20, "#D4AF37")
             visibility = View.GONE
         }
         attachDragAndClick(bubble) { setExpanded(true) }
         bubbleView = bubble
 
+        // Bảng nổi chính Obsidian & Royal Gold
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#EA0F172A", 14, "#38BDF8")
-            setPadding(dp(10), dp(8), dp(10), dp(10))
-            minimumWidth = dp(265)
+            background = roundedBg("#F00B1120", 16, "#D4AF37")
+            setPadding(dp(11), dp(9), dp(11), dp(10))
+            minimumWidth = dp(290)
         }
 
         val header = LinearLayout(context).apply {
@@ -141,25 +147,26 @@ class FloatingOverlayController(
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "🟢 ONLINE · JS Scan"
-            setTextColor(Color.parseColor("#38BDF8"))
+            text = "🟢 ONLINE · JS SCAN"
+            setTextColor(Color.parseColor("#D4AF37"))
+            typeface = Typeface.DEFAULT_BOLD
             textSize = 12.5f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnMin = TextView(context).apply {
             text = " ➖ "
             setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            background = roundedBg("#334155", 6)
+            textSize = 12.5f
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = roundedBg("#1E293B", 8, "#334155")
             setOnClickListener { setExpanded(false) }
         }
         val btnStop = TextView(context).apply {
             text = " ⏹️ "
             setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            background = roundedBg("#DC2626", 6)
+            textSize = 12.5f
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            background = roundedBg("#B91C1C", 8)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -171,24 +178,26 @@ class FloatingOverlayController(
         header.addView(btnStop)
         attachDragAndClick(header, null)
 
+        // 5 Tab: Chợ | Gather | Loot | Fame | DPS
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
+            ).apply { topMargin = dp(8) }
         }
-        val tabLabels = listOf("🏪Chợ", "🎒Loot", "⭐Fame", "⚔️DPS")
+        val tabLabels = listOf("🏪Chợ", "⛏️Gather", "🎒Loot", "⭐Fame", "⚔️DPS")
         val builtTabs = ArrayList<TextView>()
         tabLabels.forEachIndexed { idx, label ->
             val tv = TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
-                textSize = 11f
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                setPadding(dp(4), dp(5), dp(4), dp(5))
+                setPadding(dp(3), dp(6), dp(3), dp(6))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) leftMargin = dp(4)
+                    if (idx > 0) leftMargin = dp(3)
                 }
                 setOnClickListener {
                     activeTab = idx
@@ -200,32 +209,16 @@ class FloatingOverlayController(
         }
         tabButtons = builtTabs
 
-        val resetBtn = TextView(context).apply {
-            text = "Rest"
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 11.5f
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = roundedBg("#1E293B", 8)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            visibility = View.GONE
-            setOnClickListener {
-                SessionTracker.resetSession()
-                updateUi()
-            }
-        }
-        btnResetSession = resetBtn
-
         val body = TextView(context).apply {
             setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 11.5f
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = roundedBg("#CC131B2E", 10, "#24324D")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
+            ).apply { topMargin = dp(7) }
         }
         txtBody = body
 
@@ -236,9 +229,30 @@ class FloatingOverlayController(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(4) }
+            ).apply { topMargin = dp(5) }
         }
         txtLog = logView
+
+        // Nút Rest đặt ở dưới cùng
+        val resetBtn = TextView(context).apply {
+            text = "Rest"
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#090D16"))
+            textSize = 11.5f
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#D4AF37", 9)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
+            visibility = View.GONE
+            setOnClickListener {
+                SessionTracker.resetSession()
+                updateUi()
+            }
+        }
+        btnResetSession = resetBtn
 
         panel.addView(header)
         panel.addView(tabBar)
@@ -267,19 +281,29 @@ class FloatingOverlayController(
 
     private fun updateUi() {
         val uploaded = ScanStats.pricesUploaded.get()
-        val totalFame = SessionTracker.getTotalFame()
-        bubbleView?.text = if (activeTab == 0) "🟢 JS: $uploaded" else "⭐ ${fmt(totalFame)}"
+        bubbleView?.text = when (activeTab) {
+            0 -> "🟢 JS: $uploaded"
+            1 -> "⛏️ ${fmt(SessionTracker.getGatherProfitPerHour())}/h"
+            else -> "⭐ ${fmt(SessionTracker.getTotalFame())}"
+        }
 
         tabButtons.forEachIndexed { idx, tv ->
-            tv.background = if (idx == activeTab) roundedBg("#0284C7", 6) else roundedBg("#1E293B", 6)
+            if (idx == activeTab) {
+                tv.background = roundedBg("#D4AF37", 7)
+                tv.setTextColor(Color.parseColor("#090D16"))
+            } else {
+                tv.background = roundedBg("#162033", 7, "#24324D")
+                tv.setTextColor(Color.parseColor("#CBD5E1"))
+            }
         }
 
         btnResetSession?.visibility = if (activeTab != 0) View.VISIBLE else View.GONE
 
         txtBody?.text = when (activeTab) {
             0 -> buildMarketText()
-            1 -> buildLootText()
-            2 -> buildFameSilverText()
+            1 -> buildGatherText()
+            2 -> buildLootText()
+            3 -> buildFameSilverText()
             else -> buildDpsText()
         }
         txtLog?.text = ScanStats.lastLog
@@ -290,6 +314,30 @@ class FloatingOverlayController(
             "📡 Gói UDP: ${fmt(ScanStats.packetsScanned.get())}\n" +
             "💎 Giá bắt được: ${fmt(ScanStats.pricesCaptured.get())}\n" +
             "☁️ Đã gửi Bot: ${fmt(ScanStats.pricesUploaded.get())} · ${ScanStats.lastSyncText}"
+    }
+
+    private fun buildGatherText(): String {
+        val qty = SessionTracker.gatherCount.get()
+        val gFame = SessionTracker.gatherFame.get()
+        val profit = SessionTracker.getGatherProfit()
+        val profitH = SessionTracker.getGatherProfitPerHour()
+        val topItems = SessionTracker.getTopGatheredItems(4)
+
+        val sb = StringBuilder()
+        sb.appendLine("⛏️ Đã thu hoạch (gồm Cá): ${fmt(qty)} cái")
+        sb.appendLine("⭐ Fame Gather: ${fmt(gFame)}")
+        sb.appendLine("💵 Profit Gather: ${fmt(profit)} Silver")
+        sb.append("📈 Profit / giờ: ${fmt(profitH)} Silver/h")
+
+        if (topItems.isNotEmpty()) {
+            sb.appendLine()
+            for (it in topItems) {
+                val unit = ItemRepository.getCachedPrice(it.uniqueName)
+                val valText = if (unit > 0L) " (~${fmt(unit * it.quantity)})" else ""
+                sb.appendLine("• ${it.displayName} ×${fmt(it.quantity)}$valText")
+            }
+        }
+        return sb.toString().trimEnd()
     }
 
     private fun buildLootText(): String {
