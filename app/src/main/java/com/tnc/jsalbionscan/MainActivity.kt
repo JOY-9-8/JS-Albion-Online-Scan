@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         edtServerUrl.setText(
             prefs.getString("server_url", "https://joy-6apy.onrender.com/api/albion-prices")
         )
-        edtApiKey.setText(prefs.getString("api_key", ""))
+        edtApiKey.setText(prefs.getString("api_key", "0634278"))
         val savedCityIdx = cities.indexOf(prefs.getString("fallback_city", "Tự động")).coerceAtLeast(0)
         spnCity.setSelection(savedCityIdx)
 
