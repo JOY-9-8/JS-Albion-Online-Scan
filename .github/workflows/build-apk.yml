@@ -21,16 +21,40 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Restore persistent Release Keystore
+        uses: actions/cache@v4
+        id: keystore-cache
+        with:
+          path: .keystore/release.jks
+          key: tnc-js-albion-scan-release-keystore-v1
+
+      - name: Generate Release Keystore if missing
+        if: steps.keystore-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .keystore
+          keytool -genkeypair -v \
+            -keystore .keystore/release.jks \
+            -alias jsalbionscan \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass tncAlbionScan2026 \
+            -keypass tncAlbionScan2026 \
+            -dname "CN=JS Albion Online Scan, OU=TNC, O=TNC Guild, L=HoChiMinh, ST=HCM, C=VN"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build Signed Release APK
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/.keystore/release.jks
+          RELEASE_STORE_PASSWORD: tncAlbionScan2026
+          RELEASE_KEY_ALIAS: jsalbionscan
+          RELEASE_KEY_PASSWORD: tncAlbionScan2026
+        run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk JS-Albion-Online-Scan.apk
+        run: cp app/build/outputs/apk/release/app-release.apk JS-Albion-Online-Scan.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -42,7 +66,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: JS Albion Online Scan (APK)
-          body: Tải file `JS-Albion-Online-Scan.apk` bên dưới về điện thoại Android và cài đặt.
+          name: JS Albion Online Scan v2.0.0 (Signed Release APK)
+          body: |
+            Bản phát hành ký Release cố định (`v2.0.0`):
+            - Logo ứng dụng mới thiết kế bằng AI
+            - Bảng nổi 4 tab: Chợ · Loot · Fame (Đỏ/Vàng + /giờ) & Silver (+ /giờ) · DPS/Heal Meter Party
+            - Chuyển tiếp đầy đủ TCP + UDP
+            - Từ bản v2.0.0 trở đi dùng chung chữ ký Release cố định để cài đè mượt mà.
           files: JS-Albion-Online-Scan.apk
           make_latest: true

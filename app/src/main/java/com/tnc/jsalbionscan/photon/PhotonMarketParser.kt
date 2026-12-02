@@ -1,6 +1,7 @@
 package com.tnc.jsalbionscan.photon
 
 import com.tnc.jsalbionscan.ScanStats
+import com.tnc.jsalbionscan.SessionTracker
 import com.tnc.jsalbionscan.net.MarketPriceUpdate
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -69,7 +70,7 @@ class PhotonMarketParser(
                 6 -> { // SendReliable
                     val msg = ByteArray(bodyLen)
                     buf.get(msg)
-                    extractMarketJsonFromBytes(msg)
+                    processDecodedAndMarket(msg)
                 }
                 7 -> { // SendUnreliable
                     if (bodyLen <= 4) {
@@ -78,7 +79,7 @@ class PhotonMarketParser(
                         buf.int
                         val msg = ByteArray(bodyLen - 4)
                         buf.get(msg)
-                        extractMarketJsonFromBytes(msg)
+                        processDecodedAndMarket(msg)
                     }
                 }
                 8 -> { // SendFragment
@@ -103,6 +104,14 @@ class PhotonMarketParser(
         }
     }
 
+    private fun processDecodedAndMarket(msg: ByteArray) {
+        extractMarketJsonFromBytes(msg)
+        val decoded = Protocol16Decoder.decode(msg)
+        if (decoded != null) {
+            SessionTracker.handleDecodedMessage(decoded)
+        }
+    }
+
     private fun handleFragment(
         startSeq: Int,
         fragCount: Int,
@@ -123,7 +132,7 @@ class PhotonMarketParser(
                     System.arraycopy(bytes, 0, assembled, offset, bytes.size)
                 }
             }
-            extractMarketJsonFromBytes(assembled)
+            processDecodedAndMarket(assembled)
         } else if (fragmentStore.size > 96) {
             val now = System.currentTimeMillis()
             fragmentStore.entries.removeIf { now - it.value.createdAt > 15_000L }
