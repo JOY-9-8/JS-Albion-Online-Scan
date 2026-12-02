@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.5.0"
-          body: "Signed Release APK v2.5.0 - Hien dung Icon vat pham Albion Online (Gather & Loot), gon nhan Da thu hoach:, tich hop tu dong cap nhat OTA 1 cham trong app"
+          name: "JS Albion Online Scan v2.5.1"
+          body: "Signed Release APK v2.5.1 - Bat du Loot ca nhan (InventoryMoveItem + NewLoot + Ruong) va Loot nguoi khac (OtherGrabbedLoot), tach rieng 2 muc Toi da loot / Nguoi khac loot kem icon chuan"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

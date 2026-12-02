@@ -451,10 +451,28 @@ class FloatingOverlayController(
         }
     }
 
+    private fun createSectionHeader(title: String, addTopSpace: Boolean = false): TextView {
+        return TextView(context).apply {
+            text = title
+            setTextColor(Color.parseColor("#D4AF37"))
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (addTopSpace) topMargin = dp(6)
+                bottomMargin = dp(2)
+            }
+        }
+    }
+
     private fun renderLootTab() {
-        val logs = SessionTracker.lootLog.take(6)
+        val selfLogs = SessionTracker.getSelfLootLog(4)
+        val otherLogs = SessionTracker.getOtherLootLog(4)
         val container = itemListContainer ?: return
-        if (logs.isEmpty()) {
+
+        if (selfLogs.isEmpty() && otherLogs.isEmpty()) {
             txtBody?.visibility = View.VISIBLE
             txtBody?.text = "🎒 Chưa ghi nhận lượt loot nào trong phiên."
             container.visibility = View.GONE
@@ -463,8 +481,13 @@ class FloatingOverlayController(
 
         txtBody?.visibility = View.GONE
         val sig = buildString {
-            append("L:")
-            for (it in logs) {
+            append("LS:")
+            for (it in selfLogs) {
+                val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
+                append("${it.timeText}|${it.uniqueName}|${it.quantity}#$hasIcon;")
+            }
+            append("LO:")
+            for (it in otherLogs) {
                 val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
                 append("${it.timeText}|${it.looter}|${it.uniqueName}|${it.quantity}#$hasIcon;")
             }
@@ -474,14 +497,29 @@ class FloatingOverlayController(
         lastItemsSignature = sig
 
         container.removeAllViews()
-        for (it in logs) {
-            container.addView(
-                createItemRow(
-                    uniqueName = it.uniqueName,
-                    label = "[${it.timeText}] ${it.looter} ← ${it.itemName}",
-                    subLabel = "×${it.quantity}"
+        if (selfLogs.isNotEmpty()) {
+            container.addView(createSectionHeader("🎒 Tôi đã loot:"))
+            for (it in selfLogs) {
+                container.addView(
+                    createItemRow(
+                        uniqueName = it.uniqueName,
+                        label = "[${it.timeText}] ${it.itemName}",
+                        subLabel = "×${it.quantity}"
+                    )
                 )
-            )
+            }
+        }
+        if (otherLogs.isNotEmpty()) {
+            container.addView(createSectionHeader("👥 Người khác loot:", addTopSpace = selfLogs.isNotEmpty()))
+            for (it in otherLogs) {
+                container.addView(
+                    createItemRow(
+                        uniqueName = it.uniqueName,
+                        label = "[${it.timeText}] ${it.looter} ← ${it.itemName}",
+                        subLabel = "×${it.quantity}"
+                    )
+                )
+            }
         }
     }
 

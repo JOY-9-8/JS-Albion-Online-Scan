@@ -274,6 +274,12 @@ class AlbionVpnService : VpnService() {
         }
 
         session.lastActiveMs = System.currentTimeMillis()
+        if (remotePort in 5055..5058) {
+            try {
+                parser?.feedUdpPayload(packet.copyOfRange(udpPayloadOffset, length))
+            } catch (_: Exception) {
+            }
+        }
         try {
             val outBuf = ByteBuffer.wrap(packet, udpPayloadOffset, payloadLen)
             session.channel.write(outBuf)

@@ -31,7 +31,18 @@ object SessionTracker {
         val itemName: String,
         val uniqueName: String,
         val quantity: Int,
-        val source: String
+        val source: String,
+        val isSelf: Boolean = false
+    )
+
+    private data class DiscoveredItem(
+        val itemIndex: Int,
+        val quantity: Int
+    )
+
+    private data class LootContainer(
+        val objectId: Long,
+        val slots: MutableList<Long>
     )
 
     data class GatherItemStats(
@@ -52,16 +63,25 @@ object SessionTracker {
     @Volatile private var evHealthUpdate = 6
     @Volatile private var evInventoryPutItem = 26
     @Volatile private var evNewCharacter = 29
+    @Volatile private var evNewEquipmentItem = 30
+    @Volatile private var evNewSimpleItem = 32
     @Volatile private var evHarvestFinished = 61
     @Volatile private var evUpdateMoney = 81
     @Volatile private var evUpdateFame = 82
     @Volatile private var evUpdateReSpecPoints = 84
+    @Volatile private var evNewLoot = 98
+    @Volatile private var evAttachItemContainer = 99
+    @Volatile private var evDetachItemContainer = 100
+    @Volatile private var evNewTreasureChest = 117
+    @Volatile private var evNewMatchLootChest = 135
     @Volatile private var evPartyJoined = 230
     @Volatile private var evPartyPlayerJoined = 232
     @Volatile private var evOtherGrabbedLoot = 278
     @Volatile private var evFishingFinished = 357
+    @Volatile private var evNewLootChest = 392
 
     @Volatile private var opJoin = 2
+    @Volatile private var opInventoryMoveItem = 30
     @Volatile private var opChangeCluster = 41
     @Volatile private var opAuctionGetOffers = 81
     @Volatile private var opAuctionGetRequests = 82
@@ -105,6 +125,10 @@ object SessionTracker {
     val lootLog = CopyOnWriteArrayList<LootEntry>()
 
     private val gatherItems = ConcurrentHashMap<String, GatherItemStats>()
+    private val discoveredItems = ConcurrentHashMap<Long, DiscoveredItem>()
+    private val lootBodies = ConcurrentHashMap<Long, String>()
+    private val itemContainers = ConcurrentHashMap<String, LootContainer>()
+    private val recentSelfLootDedup = ConcurrentHashMap<String, Long>()
     private val playerNames = ConcurrentHashMap<Long, String>()
     private val playerGuids = ConcurrentHashMap<Long, String>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
@@ -230,6 +254,10 @@ object SessionTracker {
             .take(limit)
     }
 
+    fun getSelfLootLog(limit: Int = 5): List<LootEntry> = lootLog.filter { it.isSelf }.take(limit)
+
+    fun getOtherLootLog(limit: Int = 5): List<LootEntry> = lootLog.filter { !it.isSelf }.take(limit)
+
     fun getPartyCombatMembers(limit: Int = 5): List<CombatMemberStats> {
         return combatStats.values
             .filter { it.isParty && (it.damage > 0L || it.healing > 0L) }
@@ -256,6 +284,14 @@ object SessionTracker {
         onMarketPrice: ((MarketPriceUpdate) -> Unit)? = null
     ) {
         val p = msg.params
+        if (msg.msgType == 2) {
+            val opCode = (p[253] as? Number)?.toInt() ?: msg.code
+            if (opCode == opInventoryMoveItem) {
+                handleInventoryMoveItemRequest(p)
+            }
+            return
+        }
+
         if (msg.msgType == 3) {
             val opCode = (p[253] as? Number)?.toInt() ?: msg.code
             when (opCode) {
@@ -271,6 +307,11 @@ object SessionTracker {
             val eventCode = (p[252] as? Number)?.toInt() ?: msg.code
             when (eventCode) {
                 evNewCharacter -> handleNewCharacter(p)
+                evNewEquipmentItem, evNewSimpleItem -> handleDiscoveredItem(p)
+                evNewLoot -> handleNewLoot(p)
+                evNewLootChest, evNewTreasureChest, evNewMatchLootChest -> handleNewLootChest(p)
+                evAttachItemContainer -> handleAttachItemContainer(p)
+                evDetachItemContainer -> handleDetachItemContainer(p)
                 evPartyJoined -> handlePartyJoined(p)
                 evPartyPlayerJoined -> handlePartyPlayerJoined(p)
                 evHealthUpdate -> handleHealthUpdate(p)
@@ -375,6 +416,9 @@ object SessionTracker {
     private fun handleChangeClusterResponse(p: Map<Int, Any?>) {
         playerNames.clear()
         playerGuids.clear()
+        lootBodies.clear()
+        itemContainers.clear()
+        if (discoveredItems.size > 500) discoveredItems.clear()
         if (selfObjectId > 0L && selfName.isNotEmpty()) {
             playerNames[selfObjectId] = selfName
         }
@@ -557,6 +601,119 @@ object SessionTracker {
         }
     }
 
+    private fun handleDiscoveredItem(p: Map<Int, Any?>) {
+        val objectId = (p[0] as? Number)?.toLong() ?: return
+        val itemIndex = (p[1] as? Number)?.toInt() ?: return
+        if (objectId <= 0L || itemIndex <= 0) return
+        val qty = (p[2] as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
+        discoveredItems[objectId] = DiscoveredItem(itemIndex, qty)
+        if (discoveredItems.size > 1500) {
+            discoveredItems.clear()
+        }
+    }
+
+    private fun handleNewLoot(p: Map<Int, Any?>) {
+        val objectId = (p[0] as? Number)?.toLong() ?: return
+        val bodyName = (p[3] as? String)?.trim().orEmpty().ifEmpty { "Quái / Xác" }
+        lootBodies[objectId] = bodyName
+    }
+
+    private fun handleNewLootChest(p: Map<Int, Any?>) {
+        val objectId = (p[0] as? Number)?.toLong() ?: return
+        lootBodies[objectId] = "Rương Loot"
+    }
+
+    private fun handleAttachItemContainer(p: Map<Int, Any?>) {
+        val objectId = (p[0] as? Number)?.toLong() ?: return
+        val containerGuid = bytesToHex(p[1] as? ByteArray)
+        if (containerGuid.isEmpty()) return
+
+        val slots = ArrayList<Long>()
+        when (val rawSlots = p[3]) {
+            is List<*> -> {
+                for (el in rawSlots) {
+                    slots.add((el as? Number)?.toLong() ?: 0L)
+                }
+            }
+            is ByteArray -> {
+                for (b in rawSlots) {
+                    slots.add((b.toInt() and 0xFF).toLong())
+                }
+            }
+        }
+        if (slots.isNotEmpty()) {
+            itemContainers[containerGuid] = LootContainer(objectId, slots)
+        }
+    }
+
+    private fun handleDetachItemContainer(p: Map<Int, Any?>) {
+        val containerGuid = bytesToHex(p[0] as? ByteArray)
+        if (containerGuid.isNotEmpty()) {
+            itemContainers.remove(containerGuid)
+        }
+    }
+
+    private fun handleInventoryMoveItemRequest(p: Map<Int, Any?>) {
+        val fromSlot = (p[0] as? Number)?.toInt() ?: return
+        val fromGuid = bytesToHex(p[1] as? ByteArray)
+        val toGuid = bytesToHex(p[4] as? ByteArray)
+        if (fromGuid.isEmpty() || fromGuid == toGuid) return
+
+        val container = itemContainers[fromGuid] ?: return
+        val sourceBody = lootBodies[container.objectId] ?: return
+        if (fromSlot !in container.slots.indices) return
+
+        val itemObjId = container.slots[fromSlot]
+        if (itemObjId <= 0L) return
+        val item = discoveredItems[itemObjId] ?: return
+
+        container.slots[fromSlot] = 0L
+        val uniqueName = ItemRepository.getUniqueName(item.itemIndex).orEmpty()
+        val displayName = ItemRepository.getDisplayName(item.itemIndex)
+        val myName = selfName.ifEmpty { "Tôi" }
+
+        addLootEntry(
+            looter = myName,
+            itemName = displayName,
+            uniqueName = uniqueName,
+            quantity = item.quantity,
+            source = sourceBody,
+            isSelf = true
+        )
+    }
+
+    private fun addLootEntry(
+        looter: String,
+        itemName: String,
+        uniqueName: String,
+        quantity: Int,
+        source: String,
+        isSelf: Boolean
+    ) {
+        if (isSelf) {
+            val now = System.currentTimeMillis()
+            val dedupKey = "$uniqueName|$itemName|$quantity"
+            val prev = recentSelfLootDedup[dedupKey]
+            if (prev != null && now - prev < 2_500L) return
+            recentSelfLootDedup[dedupKey] = now
+        }
+
+        val entry = LootEntry(
+            timeText = timeFormat.format(Date()),
+            looter = looter,
+            itemName = itemName,
+            uniqueName = uniqueName,
+            quantity = quantity.coerceAtLeast(1),
+            source = source,
+            isSelf = isSelf
+        )
+        lootLog.add(0, entry)
+        while (lootLog.size > 60) {
+            lootLog.removeAt(lootLog.lastIndex)
+        }
+        ScanStats.notifyListeners()
+    }
+
     private fun handleGrabbedLoot(p: Map<Int, Any?>) {
         val isSilver = (p[3] as? Boolean) == true
         val looter = (p[2] as? String)?.trim().orEmpty().ifEmpty { return }
@@ -580,8 +737,10 @@ object SessionTracker {
             itemStr?.takeIf { it.isNotEmpty() } ?: "Unknown Item"
         }
 
+        val isSelf = selfName.isNotEmpty() && looter.equals(selfName, ignoreCase = true)
+
         // Nếu chính mình vừa câu cá/nhặt cá vào túi
-        if (itemNum != null && looter == selfName && System.currentTimeMillis() - lastFishingFinishedMs <= 5_000L) {
+        if (itemNum != null && isSelf && System.currentTimeMillis() - lastFishingFinishedMs <= 5_000L) {
             val uid = ItemRepository.getUniqueName(itemNum)
             if (uid != null && (uid.contains("_FISH_") || uid.contains("_SEAWEED"))) {
                 recordGatheredItem(itemNum, rawQty.coerceAtLeast(1L))
@@ -594,18 +753,13 @@ object SessionTracker {
             itemStr?.takeIf { it.startsWith("T") && it.contains("_") }.orEmpty()
         }
 
-        val entry = LootEntry(
-            timeText = timeFormat.format(Date()),
+        addLootEntry(
             looter = looter,
             itemName = itemName,
             uniqueName = itemUniqueName,
             quantity = rawQty.toInt().coerceAtLeast(1),
-            source = source
+            source = source,
+            isSelf = isSelf
         )
-        lootLog.add(0, entry)
-        while (lootLog.size > 50) {
-            lootLog.removeAt(lootLog.lastIndex)
-        }
-        ScanStats.notifyListeners()
     }
 }
