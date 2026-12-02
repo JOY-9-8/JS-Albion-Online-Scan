@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -50,7 +51,7 @@ class FloatingOverlayController(
     private var params: WindowManager.LayoutParams? = null
     private var expanded = true
     private var settingsOpen = false
-    private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Fame, 4=DPS, 5=Map
+    private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Chest, 4=Fame, 5=DPS, 6=Map
 
     private var uiScale = OverlayPrefs.getScale(context)
     private var uiAlpha = OverlayPrefs.getAlpha(context)
@@ -229,26 +230,32 @@ class FloatingOverlayController(
         header.addView(btnStop)
         attachDragAndClick(header, null)
 
-        // 6 Tab: Chợ | Gather | Loot | Fame | DPS | Map
-        val tabBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // 7 Tab trong HorizontalScrollView: Chợ | Gather | Loot | Chest | Fame | DPS | Map
+        val tabScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
-        val tabLabels = listOf("🏪Chợ", "⛏️Gath", "🎒Loot", "⭐Fame", "⚔️DPS", "🗺️Map")
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val tabLabels = listOf("🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map")
         val builtTabs = ArrayList<TextView>()
         tabLabels.forEachIndexed { idx, label ->
             val tv = TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
-                textSize = 9.2f
+                textSize = 9.8f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                setPadding(dp(1), dp(6), dp(1), dp(6))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) leftMargin = dp(2)
+                setPadding(dp(7), dp(6), dp(7), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (idx > 0) leftMargin = dp(4)
                 }
                 setOnClickListener {
                     activeTab = idx
@@ -261,6 +268,7 @@ class FloatingOverlayController(
             builtTabs.add(tv)
             tabBar.addView(tv)
         }
+        tabScroll.addView(tabBar)
         tabButtons = builtTabs
         tabBarView = tabBar
 
@@ -344,7 +352,7 @@ class FloatingOverlayController(
             ).apply { topMargin = dp(7) }
             visibility = View.GONE
             setOnClickListener {
-                if (activeTab == 5) {
+                if (activeTab == 6) {
                     MapRepository.clearAvaLinks()
                     ScanStats.log("Đã xóa liên kết cổng Ava Road đã quét.")
                 } else {
@@ -357,7 +365,7 @@ class FloatingOverlayController(
         btnResetSession = resetBtn
 
         panel.addView(header)
-        panel.addView(tabBar)
+        panel.addView(tabScroll)
         panel.addView(bodyCard)
         panel.addView(settingsCard)
         panel.addView(logView)
@@ -652,10 +660,15 @@ class FloatingOverlayController(
             2 -> renderLootTab()
             3 -> {
                 txtBody?.visibility = View.VISIBLE
-                txtBody?.text = buildFameSilverText()
+                txtBody?.text = buildChestText()
                 itemListContainer?.visibility = View.GONE
             }
             4 -> {
+                txtBody?.visibility = View.VISIBLE
+                txtBody?.text = buildFameSilverText()
+                itemListContainer?.visibility = View.GONE
+            }
+            5 -> {
                 txtBody?.visibility = View.VISIBLE
                 txtBody?.text = buildDpsText()
                 itemListContainer?.visibility = View.GONE
@@ -774,6 +787,45 @@ class FloatingOverlayController(
             "📡 Gói UDP: ${fmt(ScanStats.packetsScanned.get())}\n" +
             "💎 Giá bắt được: ${fmt(ScanStats.pricesCaptured.get())}\n" +
             "☁️ Đã gửi Bot: ${fmt(ScanStats.pricesUploaded.get())} · ${ScanStats.lastSyncText}"
+    }
+
+    private fun buildChestText(): String {
+        val g = SessionTracker.chestGreenCount.get()
+        val b = SessionTracker.chestBlueCount.get()
+        val p = SessionTracker.chestPurpleCount.get()
+        val y = SessionTracker.chestGoldCount.get()
+        val logs = SessionTracker.chestLog.take(25)
+
+        val sb = StringBuilder()
+        sb.appendLine("📦 TỔNG RƯƠNG TRONG PHIÊN:")
+        sb.appendLine("🟢 Green: $g · 🔵 Blue: $b · 🟣 Purple: $p · 🟡 Gold: $y")
+
+        if (logs.isEmpty()) {
+            sb.appendLine()
+            sb.append("👉 Khi vào Dungeon và lại gần phòng rương, phẩm rương sẽ tự hiện ngay tại đây.")
+            return sb.toString().trimEnd()
+        }
+
+        val latest = logs.first()
+        sb.appendLine()
+        sb.appendLine("✨ RƯƠNG GẦN NHẤT:")
+        sb.appendLine("  ${latest.rarityLabel}")
+        sb.appendLine("  📍 ${latest.chestType} · [${latest.timeText}]")
+
+        if (logs.size > 1) {
+            sb.appendLine()
+            sb.appendLine("📋 Lịch sử rương (${logs.size}):")
+            for (c in logs) {
+                val badge = when (c.rarity) {
+                    "GOLD" -> "🟡Gold"
+                    "PURPLE" -> "🟣Purple"
+                    "BLUE" -> "🔵Blue"
+                    else -> "🟢Green"
+                }
+                sb.appendLine("• [${c.timeText}] $badge · ${c.chestType}")
+            }
+        }
+        return sb.toString().trimEnd()
     }
 
     private fun buildFameSilverText(): String {
