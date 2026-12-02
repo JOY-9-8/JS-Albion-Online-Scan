@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.0.0"
-          body: "Signed Release APK v2.0.0 - Logo AI, Cho, Loot, Fame/h, Silver/h, DPS/Heal Meter Party"
+          name: "JS Albion Online Scan v2.1.0"
+          body: "Signed Release APK v2.1.0 - Online/Offline UI, Auto City, Exact StatisticsAnalysis EventCodes (Loot, Fame/h, Silver/h, DPS/Heal Meter)"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

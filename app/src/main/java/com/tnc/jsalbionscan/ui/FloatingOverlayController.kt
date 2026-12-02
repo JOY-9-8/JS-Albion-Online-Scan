@@ -22,27 +22,12 @@ import kotlin.math.abs
 
 /**
  * Bảng nổi (Floating Overlay) đa tab kéo thả tự do + phóng to / thu nhỏ:
- * - Tab 1: 🏪 Chợ (Market scan + đổi nhanh thành phố)
- * - Tab 2: 🎒 Loot (Ai vừa loot vật phẩm gì)
- * - Tab 3: ⭐ Fame/💰 (Fame đỏ, Fame vàng, Fame/giờ, Silver, Silver/giờ)
- * - Tab 4: ⚔️ DPS (Damage / DPS & Heal / HPS từng thành viên trong party)
+ * - Tự động cập nhật số liệu mỗi 1 giây (Fame/giờ, Silver/giờ, Loot, DPS/Heal Party, Chợ auto thành phố)
  */
 class FloatingOverlayController(
     private val context: Context,
-    private val onStopRequested: () -> Unit,
-    private val onCityChanged: (String) -> Unit
+    private val onStopRequested: () -> Unit
 ) {
-    private val cities = listOf(
-        "Bridgewatch",
-        "Fort Sterling",
-        "Lymhurst",
-        "Martlock",
-        "Thetford",
-        "Caerleon",
-        "Brecilien",
-        "Black Market"
-    )
-
     private val numFmt = NumberFormat.getNumberInstance(Locale.US)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -55,13 +40,21 @@ class FloatingOverlayController(
     private var bubbleView: TextView? = null
     private var panelContainer: LinearLayout? = null
     private var tabButtons: List<TextView> = emptyList()
-    private var txtCityBtn: TextView? = null
     private var btnResetSession: TextView? = null
     private var txtBody: TextView? = null
     private var txtLog: TextView? = null
 
     private val statsListener: () -> Unit = {
         mainHandler.post { updateUi() }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (rootView != null) {
+                updateUi()
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
     }
 
     fun show() {
@@ -71,11 +64,13 @@ class FloatingOverlayController(
             createOverlayView()
             ScanStats.addListener(statsListener)
             updateUi()
+            mainHandler.postDelayed(ticker, 1000L)
         }
     }
 
     fun hide() {
         ScanStats.removeListener(statsListener)
+        mainHandler.removeCallbacks(ticker)
         mainHandler.post {
             rootView?.let {
                 try {
@@ -88,17 +83,13 @@ class FloatingOverlayController(
         }
     }
 
-    private fun dp(value: Int): Int {
-        return (value * context.resources.displayMetrics.density).toInt()
-    }
+    private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
 
     private fun roundedBg(colorHex: String, radiusDp: Int, strokeHex: String? = null): GradientDrawable {
         return GradientDrawable().apply {
             setColor(Color.parseColor(colorHex))
             cornerRadius = dp(radiusDp).toFloat()
-            if (strokeHex != null) {
-                setStroke(dp(1), Color.parseColor(strokeHex))
-            }
+            if (strokeHex != null) setStroke(dp(1), Color.parseColor(strokeHex))
         }
     }
 
@@ -125,13 +116,10 @@ class FloatingOverlayController(
         }
         params = lp
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-        // 1. Chế độ Thu nhỏ (Bong bóng kéo thả)
         val bubble = TextView(context).apply {
-            text = "📡 JS Scan"
+            text = "🟢 JS"
             setTextColor(Color.WHITE)
             textSize = 12f
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -141,23 +129,21 @@ class FloatingOverlayController(
         attachDragAndClick(bubble) { setExpanded(true) }
         bubbleView = bubble
 
-        // 2. Chế độ Phóng to (Bảng 4 tab)
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#EA0F172A", 14, "#38BDF8")
             setPadding(dp(10), dp(8), dp(10), dp(10))
-            minimumWidth = dp(260)
+            minimumWidth = dp(265)
         }
 
-        // Header kéo thả + Thu nhỏ + Dừng
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "📡 JS Albion Scan"
+            text = "🟢 ONLINE · JS Scan"
             setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 13f
+            textSize = 12.5f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnMin = TextView(context).apply {
@@ -185,7 +171,6 @@ class FloatingOverlayController(
         header.addView(btnStop)
         attachDragAndClick(header, null)
 
-        // Hàng 4 Tab: Chợ | Loot | Fame/💰 | DPS
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -215,29 +200,8 @@ class FloatingOverlayController(
         }
         tabButtons = builtTabs
 
-        // Nút phụ theo tab (Đổi thành phố ở tab Chợ / Reset phiên ở các tab khác)
-        val cityBtn = TextView(context).apply {
-            text = "🏙️ Chợ: ${ScanStats.currentCity} (chạm đổi)"
-            setTextColor(Color.parseColor("#FDE047"))
-            textSize = 11.5f
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = roundedBg("#1E293B", 8)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            setOnClickListener {
-                val curIdx = cities.indexOf(ScanStats.currentCity)
-                val nextCity = cities[(curIdx + 1) % cities.size]
-                ScanStats.currentCity = nextCity
-                onCityChanged(nextCity)
-                updateUi()
-            }
-        }
-        txtCityBtn = cityBtn
-
         val resetBtn = TextView(context).apply {
-            text = "🔄 Reset phiên (Fame / Silver / Loot / DPS)"
+            text = "🔄 Reset phiên"
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 11f
@@ -278,7 +242,6 @@ class FloatingOverlayController(
 
         panel.addView(header)
         panel.addView(tabBar)
-        panel.addView(cityBtn)
         panel.addView(resetBtn)
         panel.addView(body)
         panel.addView(logView)
@@ -305,15 +268,13 @@ class FloatingOverlayController(
     private fun updateUi() {
         val uploaded = ScanStats.pricesUploaded.get()
         val totalFame = SessionTracker.getTotalFame()
-        bubbleView?.text = if (activeTab == 0) "📡 JS: $uploaded" else "⭐ ${fmt(totalFame)}"
+        bubbleView?.text = if (activeTab == 0) "🟢 JS: $uploaded" else "⭐ ${fmt(totalFame)}"
 
         tabButtons.forEachIndexed { idx, tv ->
             tv.background = if (idx == activeTab) roundedBg("#0284C7", 6) else roundedBg("#1E293B", 6)
         }
 
-        txtCityBtn?.visibility = if (activeTab == 0) View.VISIBLE else View.GONE
         btnResetSession?.visibility = if (activeTab != 0) View.VISIBLE else View.GONE
-        txtCityBtn?.text = "🏙️ Chợ: ${ScanStats.currentCity} (chạm đổi)"
 
         txtBody?.text = when (activeTab) {
             0 -> buildMarketText()
@@ -325,15 +286,15 @@ class FloatingOverlayController(
     }
 
     private fun buildMarketText(): String {
-        return "📡 Gói UDP: ${fmt(ScanStats.packetsScanned.get())}\n" +
+        return "🏙️ Thành phố: ${ScanStats.currentCity}\n" +
+            "📡 Gói UDP: ${fmt(ScanStats.packetsScanned.get())}\n" +
             "💎 Giá bắt được: ${fmt(ScanStats.pricesCaptured.get())}\n" +
-            "☁️ Đã gửi Bot JOY: ${fmt(ScanStats.pricesUploaded.get())}\n" +
-            "🕒 Đồng bộ: ${ScanStats.lastSyncText}"
+            "☁️ Đã gửi Bot: ${fmt(ScanStats.pricesUploaded.get())} · ${ScanStats.lastSyncText}"
     }
 
     private fun buildLootText(): String {
         val logs = SessionTracker.lootLog.take(6)
-        if (logs.isEmpty()) return "🎒 Chưa ghi nhận lượt loot nào trong phiên này."
+        if (logs.isEmpty()) return "🎒 Chưa ghi nhận lượt loot nào trong phiên."
         return logs.joinToString("\n") {
             "• [${it.timeText}] ${it.looter} ← ${it.quantity}× ${it.itemName}"
         }
@@ -343,10 +304,10 @@ class FloatingOverlayController(
         val elapsedMin = SessionTracker.getElapsedSeconds() / 60L
         return "🔴 Fame Đỏ (Combat): ${fmt(SessionTracker.redFame.get())}\n" +
             "🟡 Fame Vàng (Credit): ${fmt(SessionTracker.yellowFame.get())}\n" +
-            "⚡ Tốc độ Fame: ${fmt(SessionTracker.getFamePerHour())} / giờ\n" +
+            "⚡ Fame / giờ: ${fmt(SessionTracker.getFamePerHour())}\n" +
             "💰 Silver nhặt: ${fmt(SessionTracker.silverGained.get())}\n" +
-            "📈 Tốc độ Silver: ${fmt(SessionTracker.getSilverPerHour())} / giờ\n" +
-            "⏱️ Thời gian phiên: ${elapsedMin} phút"
+            "📈 Silver / giờ: ${fmt(SessionTracker.getSilverPerHour())}\n" +
+            "⏱️ Phiên: ${elapsedMin} phút"
     }
 
     private fun buildDpsText(): String {

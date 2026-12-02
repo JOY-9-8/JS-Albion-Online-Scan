@@ -108,7 +108,7 @@ class PhotonMarketParser(
         extractMarketJsonFromBytes(msg)
         val decoded = Protocol16Decoder.decode(msg)
         if (decoded != null) {
-            SessionTracker.handleDecodedMessage(decoded)
+            SessionTracker.handleDecodedMessage(decoded, onMarketPrice = onPriceFound)
         }
     }
 
@@ -171,13 +171,12 @@ class PhotonMarketParser(
                 if (silverPrice <= 0L) continue
 
                 val locRaw = obj.optString("LocationId", "").trim()
-                val mappedCity = locationIdToCity[locRaw]
+                val mappedCity = SessionTracker.resolveCityFromCluster(locRaw) ?: locationIdToCity[locRaw]
                 if (mappedCity != null) {
                     detectedCity = mappedCity
                 }
-                val city = mappedCity ?: fallbackCityProvider()
-                if (city.isBlank() || city == "Tự động") {
-                    ScanStats.log("Bắt được $itemId nhưng chưa rõ thành phố — hãy chạm chọn Chợ trên bảng nổi!")
+                val city = mappedCity ?: ScanStats.currentCity
+                if (city.isBlank() || city == "Đang nhận diện..." || city == "Tự động") {
                     continue
                 }
 

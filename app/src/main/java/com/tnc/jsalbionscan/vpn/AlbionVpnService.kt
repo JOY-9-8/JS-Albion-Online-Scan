@@ -38,6 +38,8 @@ class AlbionVpnService : VpnService() {
         private const val NOTIF_CHANNEL_ID = "js_albion_scan_channel"
         private const val NOTIF_ID = 1001
         private const val ALBION_PACKAGE = "com.albiononline"
+        private const val DEFAULT_SERVER_URL = "https://joy-6apy.onrender.com/api/albion-prices"
+        private const val DEFAULT_API_KEY = "0634278"
     }
 
     private data class UdpSession(
@@ -75,12 +77,13 @@ class AlbionVpnService : VpnService() {
 
         val serverUrl = intent?.getStringExtra(EXTRA_SERVER_URL)?.trim()
             .takeUnless { it.isNullOrEmpty() }
-            ?: "https://joy-6apy.onrender.com/api/albion-prices"
-        val apiKey = intent?.getStringExtra(EXTRA_API_KEY)?.trim().orEmpty()
-        fallbackCity = intent?.getStringExtra(EXTRA_FALLBACK_CITY)?.trim().orEmpty()
-            .ifEmpty { "Bridgewatch" }
+            ?: DEFAULT_SERVER_URL
+        val apiKey = intent?.getStringExtra(EXTRA_API_KEY)?.trim()
+            .takeUnless { it.isNullOrEmpty() }
+            ?: DEFAULT_API_KEY
+        fallbackCity = "Đang nhận diện..."
 
-        startForeground(NOTIF_ID, buildNotification("Đang quét dữ liệu chợ Albion Online..."))
+        startForeground(NOTIF_ID, buildNotification("ONLINE · Đang quét dữ liệu Albion Online"))
         startScanning(serverUrl, apiKey)
         return START_STICKY
     }
@@ -159,10 +162,6 @@ class AlbionVpnService : VpnService() {
             onStopRequested = {
                 stopScanning()
                 stopSelf()
-            },
-            onCityChanged = { newCity ->
-                fallbackCity = newCity
-                ScanStats.log("Đã chọn thành phố: $newCity")
             }
         ).also { it.show() }
 

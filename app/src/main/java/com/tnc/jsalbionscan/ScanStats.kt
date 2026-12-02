@@ -14,7 +14,7 @@ object ScanStats {
     val pricesUploaded = AtomicLong(0)
 
     @Volatile
-    var currentCity: String = "Tự động"
+    var currentCity: String = "Đang nhận diện..."
 
     @Volatile
     var lastSyncText: String = "Chưa đồng bộ"
