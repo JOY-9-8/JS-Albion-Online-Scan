@@ -1,7 +1,7 @@
 package com.tnc.jsalbionscan
 
 import com.tnc.jsalbionscan.net.MarketPriceUpdate
-import com.tnc.jsalbionscan.photon.Protocol16Decoder
+import com.tnc.jsalbionscan.photon.Protocol18Decoder
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -141,7 +141,7 @@ object SessionTracker {
     }
 
     fun handleDecodedMessage(
-        msg: Protocol16Decoder.DecodedMessage,
+        msg: Protocol18Decoder.DecodedMessage,
         onMarketPrice: ((MarketPriceUpdate) -> Unit)? = null
     ) {
         val p = msg.params

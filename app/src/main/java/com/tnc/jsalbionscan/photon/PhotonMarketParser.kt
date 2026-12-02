@@ -106,7 +106,9 @@ class PhotonMarketParser(
 
     private fun processDecodedAndMarket(msg: ByteArray) {
         extractMarketJsonFromBytes(msg)
-        val decoded = Protocol16Decoder.decode(msg)
+        val decoded = Protocol18Decoder.decode(msg) ?: Protocol16Decoder.decode(msg)?.let {
+            Protocol18Decoder.DecodedMessage(it.msgType, it.code, it.params)
+        }
         if (decoded != null) {
             SessionTracker.handleDecodedMessage(decoded, onMarketPrice = onPriceFound)
         }
