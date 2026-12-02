@@ -128,7 +128,9 @@ object SessionTracker {
     private val discoveredItems = ConcurrentHashMap<Long, DiscoveredItem>()
     private val lootBodies = ConcurrentHashMap<Long, String>()
     private val itemContainers = ConcurrentHashMap<String, LootContainer>()
+    private val lootContainerItems = ConcurrentHashMap<Long, String>()
     private val recentSelfLootDedup = ConcurrentHashMap<String, Long>()
+    @Volatile private var selfInventoryGuid: String = ""
     private val playerNames = ConcurrentHashMap<Long, String>()
     private val playerGuids = ConcurrentHashMap<Long, String>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
@@ -254,9 +256,9 @@ object SessionTracker {
             .take(limit)
     }
 
-    fun getSelfLootLog(limit: Int = 5): List<LootEntry> = lootLog.filter { it.isSelf }.take(limit)
+    fun getSelfLootLog(limit: Int = 25): List<LootEntry> = lootLog.filter { it.isSelf }.take(limit)
 
-    fun getOtherLootLog(limit: Int = 5): List<LootEntry> = lootLog.filter { !it.isSelf }.take(limit)
+    fun getOtherLootLog(limit: Int = 25): List<LootEntry> = lootLog.filter { !it.isSelf }.take(limit)
 
     fun getPartyCombatMembers(limit: Int = 5): List<CombatMemberStats> {
         return combatStats.values
@@ -370,7 +372,31 @@ object SessionTracker {
     }
 
     private fun handleInventoryPutItem(p: Map<Int, Any?>) {
-        // Bắt cá/rong biển vừa câu vào túi trong vòng 4 giây sau FishingFinished
+        val objOrItemId = (p[0] as? Number)?.toLong() ?: 0L
+        val targetGuid = bytesToHex(p[2] as? ByteArray)
+        if (targetGuid.isNotEmpty() && selfInventoryGuid.isEmpty()) {
+            selfInventoryGuid = targetGuid
+        }
+
+        // 1) Bắt nhanh Loot cá nhân (Quick Loot trên mobile hoặc kéo từ xác/rương vào túi)
+        if (objOrItemId > 0L) {
+            val sourceFromLoot = lootContainerItems.remove(objOrItemId)
+            val discovered = discoveredItems[objOrItemId]
+            if (sourceFromLoot != null && discovered != null) {
+                val uniqueName = ItemRepository.getUniqueName(discovered.itemIndex).orEmpty()
+                val displayName = ItemRepository.getDisplayName(discovered.itemIndex)
+                addLootEntry(
+                    looter = selfName.ifEmpty { "Tôi" },
+                    itemName = displayName,
+                    uniqueName = uniqueName,
+                    quantity = discovered.quantity,
+                    source = sourceFromLoot,
+                    isSelf = true
+                )
+            }
+        }
+
+        // 2) Bắt cá/rong biển vừa câu vào túi trong vòng 4 giây sau FishingFinished
         if (System.currentTimeMillis() - lastFishingFinishedMs > 4_000L) return
         val itemId = (p[1] as? Number)?.toInt() ?: (p[2] as? Number)?.toInt() ?: return
         val qty = ((p[2] as? Number)?.toLong() ?: (p[3] as? Number)?.toLong() ?: 1L).coerceIn(1L, 20L)
@@ -418,6 +444,7 @@ object SessionTracker {
         playerGuids.clear()
         lootBodies.clear()
         itemContainers.clear()
+        lootContainerItems.clear()
         if (discoveredItems.size > 500) discoveredItems.clear()
         if (selfObjectId > 0L && selfName.isNotEmpty()) {
             playerNames[selfObjectId] = selfName
@@ -643,6 +670,14 @@ object SessionTracker {
         }
         if (slots.isNotEmpty()) {
             itemContainers[containerGuid] = LootContainer(objectId, slots)
+            if (containerGuid != selfInventoryGuid) {
+                val source = lootBodies[objectId] ?: "Quái / Rương"
+                for (itemObjId in slots) {
+                    if (itemObjId > 0L) {
+                        lootContainerItems[itemObjId] = source
+                    }
+                }
+            }
         }
     }
 
@@ -658,16 +693,22 @@ object SessionTracker {
         val fromGuid = bytesToHex(p[1] as? ByteArray)
         val toGuid = bytesToHex(p[4] as? ByteArray)
         if (fromGuid.isEmpty() || fromGuid == toGuid) return
+        if (fromGuid == selfInventoryGuid) return
 
         val container = itemContainers[fromGuid] ?: return
-        val sourceBody = lootBodies[container.objectId] ?: return
         if (fromSlot !in container.slots.indices) return
 
         val itemObjId = container.slots[fromSlot]
         if (itemObjId <= 0L) return
         val item = discoveredItems[itemObjId] ?: return
 
+        if (toGuid.isNotEmpty()) {
+            selfInventoryGuid = toGuid
+        }
         container.slots[fromSlot] = 0L
+        lootContainerItems.remove(itemObjId)
+
+        val sourceBody = lootBodies[container.objectId] ?: "Quái / Rương"
         val uniqueName = ItemRepository.getUniqueName(item.itemIndex).orEmpty()
         val displayName = ItemRepository.getDisplayName(item.itemIndex)
         val myName = selfName.ifEmpty { "Tôi" }
@@ -708,7 +749,7 @@ object SessionTracker {
             isSelf = isSelf
         )
         lootLog.add(0, entry)
-        while (lootLog.size > 60) {
+        while (lootLog.size > 120) {
             lootLog.removeAt(lootLog.lastIndex)
         }
         ScanStats.notifyListeners()

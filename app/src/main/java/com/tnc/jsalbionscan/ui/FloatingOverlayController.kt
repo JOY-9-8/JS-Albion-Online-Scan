@@ -16,6 +16,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
@@ -24,11 +26,13 @@ import com.tnc.jsalbionscan.data.ItemRepository
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Bảng nổi (Floating Overlay) phong cách Obsidian & Royal Gold sang trọng:
  * - 5 Tab: 🏪 Chợ · ⛏️ Gather · 🎒 Loot · ⭐ Fame · ⚔️ DPS
- * - Hiển thị đúng Icon vật phẩm chính chủ từ Albion Online Render API cho tab Gather & Loot
+ * - Kích thước cố định gọn gàng + ScrollView cuộn lên xuống mượt khi danh sách dài
+ * - Nút ⚙️ Setting UI trực tiếp: Chỉnh kích thước UI, Chỉnh độ mờ UI, Bật/Tắt tâm Crosshair N·E·S·W
  * - Nút Rest ở dưới cùng, kéo thả tự do + thu gọn thành bong bóng
  */
 class FloatingOverlayController(
@@ -38,15 +42,29 @@ class FloatingOverlayController(
     private val numFmt = NumberFormat.getNumberInstance(Locale.US)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val crosshairOverlay = CompassCrosshairOverlay(context)
 
     private var rootView: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var expanded = true
+    private var settingsOpen = false
     private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Fame, 4=DPS
+
+    private var uiScale = OverlayPrefs.getScale(context)
+    private var uiAlpha = OverlayPrefs.getAlpha(context)
+    private var crosshairEnabled = OverlayPrefs.isCrosshairEnabled(context)
 
     private var bubbleView: TextView? = null
     private var panelContainer: LinearLayout? = null
+    private var tabBarView: LinearLayout? = null
     private var tabButtons: List<TextView> = emptyList()
+    private var bodyCardView: LinearLayout? = null
+    private var bodyScrollView: ScrollView? = null
+    private var settingsCardView: LinearLayout? = null
+    private var btnSettingsView: TextView? = null
+    private var btnCrosshairToggle: TextView? = null
+    private var txtScaleLabel: TextView? = null
+    private var txtAlphaLabel: TextView? = null
     private var btnResetSession: TextView? = null
     private var txtBody: TextView? = null
     private var itemListContainer: LinearLayout? = null
@@ -70,7 +88,11 @@ class FloatingOverlayController(
         if (!Settings.canDrawOverlays(context)) return
         mainHandler.post {
             if (rootView != null) return@post
+            uiScale = OverlayPrefs.getScale(context)
+            uiAlpha = OverlayPrefs.getAlpha(context)
+            crosshairEnabled = OverlayPrefs.isCrosshairEnabled(context)
             createOverlayView()
+            crosshairOverlay.setVisible(crosshairEnabled)
             ScanStats.addListener(statsListener)
             updateUi()
             mainHandler.postDelayed(ticker, 1000L)
@@ -80,6 +102,7 @@ class FloatingOverlayController(
     fun hide() {
         ScanStats.removeListener(statsListener)
         mainHandler.removeCallbacks(ticker)
+        crosshairOverlay.hide()
         mainHandler.post {
             rootView?.let {
                 try {
@@ -94,6 +117,8 @@ class FloatingOverlayController(
     }
 
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).toInt()
+    private fun sdp(value: Int): Int = (value * uiScale * context.resources.displayMetrics.density).roundToInt()
+    private fun sp(value: Float): Float = value * uiScale
 
     private fun roundedBg(colorHex: String, radiusDp: Int, strokeHex: String? = null): GradientDrawable {
         return GradientDrawable().apply {
@@ -137,16 +162,18 @@ class FloatingOverlayController(
             setPadding(dp(13), dp(8), dp(13), dp(8))
             background = roundedBg("#EB090D16", 20, "#D4AF37")
             visibility = View.GONE
+            alpha = uiAlpha
         }
         attachDragAndClick(bubble) { setExpanded(true) }
         bubbleView = bubble
 
-        // Bảng nổi chính Obsidian & Royal Gold
+        // Bảng nổi chính Obsidian & Royal Gold (kích thước cố định theo uiScale)
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#F00B1120", 16, "#D4AF37")
+            background = roundedBg("#F20B1120", 16, "#D4AF37")
             setPadding(dp(11), dp(9), dp(11), dp(10))
-            minimumWidth = dp(296)
+            layoutParams = LinearLayout.LayoutParams(sdp(312), LinearLayout.LayoutParams.WRAP_CONTENT)
+            alpha = uiAlpha
         }
 
         val header = LinearLayout(context).apply {
@@ -157,30 +184,45 @@ class FloatingOverlayController(
             text = "🟢 ONLINE · JS SCAN"
             setTextColor(Color.parseColor("#D4AF37"))
             typeface = Typeface.DEFAULT_BOLD
-            textSize = 12.5f
+            textSize = 12f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val btnSettings = TextView(context).apply {
+            text = " ⚙️ "
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dp(5), dp(3), dp(5), dp(3))
+            background = roundedBg("#1E293B", 8, "#334155")
+            setOnClickListener { toggleSettingsPanel() }
+        }
+        btnSettingsView = btnSettings
+
         val btnMin = TextView(context).apply {
             text = " ➖ "
             setTextColor(Color.WHITE)
-            textSize = 12.5f
-            setPadding(dp(6), dp(3), dp(6), dp(3))
+            textSize = 12f
+            setPadding(dp(5), dp(3), dp(5), dp(3))
             background = roundedBg("#1E293B", 8, "#334155")
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = dp(5) }
             setOnClickListener { setExpanded(false) }
         }
         val btnStop = TextView(context).apply {
             text = " ⏹️ "
             setTextColor(Color.WHITE)
-            textSize = 12.5f
-            setPadding(dp(6), dp(3), dp(6), dp(3))
+            textSize = 12f
+            setPadding(dp(5), dp(3), dp(5), dp(3))
             background = roundedBg("#B91C1C", 8)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(6) }
+            ).apply { leftMargin = dp(5) }
             setOnClickListener { onStopRequested() }
         }
         header.addView(title)
+        header.addView(btnSettings)
         header.addView(btnMin)
         header.addView(btnStop)
         attachDragAndClick(header, null)
@@ -199,16 +241,18 @@ class FloatingOverlayController(
             val tv = TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
-                textSize = 10.5f
+                textSize = 10f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                setPadding(dp(3), dp(6), dp(3), dp(6))
+                setPadding(dp(2), dp(6), dp(2), dp(6))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx > 0) leftMargin = dp(3)
                 }
                 setOnClickListener {
                     activeTab = idx
+                    settingsOpen = false
                     lastItemsSignature = ""
+                    applySettingsVisibility()
                     updateUi()
                 }
             }
@@ -216,21 +260,38 @@ class FloatingOverlayController(
             tabBar.addView(tv)
         }
         tabButtons = builtTabs
+        tabBarView = tabBar
 
-        // Thẻ nội dung chính (chứa text thống kê + danh sách vật phẩm có icon)
+        // Thẻ nội dung chính có kích thước cố định + ScrollView cuộn lên xuống
         val bodyCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(8), dp(7), dp(6), dp(7))
             background = roundedBg("#CC131B2E", 10, "#24324D")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(7) }
         }
+        bodyCardView = bodyCard
+
+        val scrollView = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                sdp(170)
+            )
+        }
+        bodyScrollView = scrollView
+
+        val scrollInner = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, dp(4), 0)
+        }
 
         val body = TextView(context).apply {
             setTextColor(Color.parseColor("#F1F5F9"))
-            textSize = 11.5f
+            textSize = sp(11.2f)
             setLineSpacing(dp(2).toFloat(), 1f)
         }
         txtBody = body
@@ -245,13 +306,20 @@ class FloatingOverlayController(
         }
         itemListContainer = itemList
 
-        bodyCard.addView(body)
-        bodyCard.addView(itemList)
+        scrollInner.addView(body)
+        scrollInner.addView(itemList)
+        scrollView.addView(scrollInner)
+        bodyCard.addView(scrollView)
+
+        // Panel Cài đặt UI (Kích thước UI · Độ mờ UI · Tâm Crosshair N-E-S-W)
+        val settingsCard = createSettingsCard()
+        settingsCardView = settingsCard
 
         val logView = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 10f
-            maxLines = 2
+            textSize = 9.8f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -284,6 +352,7 @@ class FloatingOverlayController(
         panel.addView(header)
         panel.addView(tabBar)
         panel.addView(bodyCard)
+        panel.addView(settingsCard)
         panel.addView(logView)
         panel.addView(resetBtn)
         panelContainer = panel
@@ -297,6 +366,168 @@ class FloatingOverlayController(
         } catch (_: Exception) {
             rootView = null
         }
+    }
+
+    private fun createSettingsCard(): LinearLayout {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundedBg("#E6131B2E", 10, "#D4AF37")
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
+            visibility = View.GONE
+        }
+
+        val headerTitle = TextView(context).apply {
+            text = "⚙️ CÀI ĐẶT GIAO DIỆN (UI)"
+            setTextColor(Color.parseColor("#D4AF37"))
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11.5f
+        }
+        card.addView(headerTitle)
+
+        // 1. Chỉnh kích thước UI (75% - 125%)
+        val scaleLbl = TextView(context).apply {
+            text = "📏 Kích thước UI: ${(uiScale * 100).roundToInt()}%"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        txtScaleLabel = scaleLbl
+        val scaleBar = SeekBar(context).apply {
+            max = 50
+            progress = ((uiScale - 0.75f) * 100f).roundToInt().coerceIn(0, 50)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    uiScale = 0.75f + (progress / 100f)
+                    txtScaleLabel?.text = "📏 Kích thước UI: ${(uiScale * 100).roundToInt()}%"
+                    OverlayPrefs.setScale(context, uiScale)
+                    applyScaleAndAlpha()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        card.addView(scaleLbl)
+        card.addView(scaleBar)
+
+        // 2. Chỉnh độ mờ UI (35% - 100%)
+        val alphaLbl = TextView(context).apply {
+            text = "🌫️ Độ mờ UI: ${(uiAlpha * 100).roundToInt()}%"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        txtAlphaLabel = alphaLbl
+        val alphaBar = SeekBar(context).apply {
+            max = 65
+            progress = ((uiAlpha - 0.35f) * 100f).roundToInt().coerceIn(0, 65)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    uiAlpha = 0.35f + (progress / 100f)
+                    txtAlphaLabel?.text = "🌫️ Độ mờ UI: ${(uiAlpha * 100).roundToInt()}%"
+                    OverlayPrefs.setAlpha(context, uiAlpha)
+                    applyScaleAndAlpha()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        card.addView(alphaLbl)
+        card.addView(alphaBar)
+
+        // 3. Bật/tắt tâm Crosshair mở rộng N · E · S · W
+        val crosshairRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        val crosshairLbl = TextView(context).apply {
+            text = "🧭 Tâm Crosshair N·E·S·W"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11.5f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val crosshairBtn = TextView(context).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11f
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setOnClickListener {
+                crosshairEnabled = !crosshairEnabled
+                OverlayPrefs.setCrosshairEnabled(context, crosshairEnabled)
+                crosshairOverlay.setVisible(crosshairEnabled)
+                refreshCrosshairButton()
+            }
+        }
+        btnCrosshairToggle = crosshairBtn
+        refreshCrosshairButton()
+
+        crosshairRow.addView(crosshairLbl)
+        crosshairRow.addView(crosshairBtn)
+        card.addView(crosshairRow)
+
+        return card
+    }
+
+    private fun refreshCrosshairButton() {
+        val btn = btnCrosshairToggle ?: return
+        if (crosshairEnabled) {
+            btn.text = "BẬT"
+            btn.setTextColor(Color.parseColor("#090D16"))
+            btn.background = roundedBg("#D4AF37", 8)
+        } else {
+            btn.text = "TẮT"
+            btn.setTextColor(Color.parseColor("#CBD5E1"))
+            btn.background = roundedBg("#1E293B", 8, "#334155")
+        }
+    }
+
+    private fun toggleSettingsPanel() {
+        settingsOpen = !settingsOpen
+        applySettingsVisibility()
+        updateUi()
+    }
+
+    private fun applySettingsVisibility() {
+        settingsCardView?.visibility = if (settingsOpen) View.VISIBLE else View.GONE
+        bodyCardView?.visibility = if (settingsOpen) View.GONE else View.VISIBLE
+        btnSettingsView?.background = if (settingsOpen) {
+            roundedBg("#D4AF37", 8)
+        } else {
+            roundedBg("#1E293B", 8, "#334155")
+        }
+        btnSettingsView?.setTextColor(if (settingsOpen) Color.parseColor("#090D16") else Color.WHITE)
+    }
+
+    private fun applyScaleAndAlpha() {
+        panelContainer?.let { panel ->
+            panel.alpha = uiAlpha
+            val lp = panel.layoutParams
+            lp.width = sdp(312)
+            panel.layoutParams = lp
+        }
+        bubbleView?.alpha = uiAlpha
+        bodyScrollView?.let { sv ->
+            val lp = sv.layoutParams
+            lp.height = sdp(170)
+            sv.layoutParams = lp
+        }
+        txtBody?.textSize = sp(11.2f)
+        lastItemsSignature = ""
+        updateUi()
     }
 
     private fun setExpanded(isExpanded: Boolean) {
@@ -318,9 +549,10 @@ class FloatingOverlayController(
             ).apply { topMargin = dp(3) }
         }
 
+        val iconSize = sdp(22).coerceIn(dp(18), dp(28))
         val icon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
                 rightMargin = dp(6)
             }
         }
@@ -339,7 +571,7 @@ class FloatingOverlayController(
         val txt = TextView(context).apply {
             text = label
             setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 11f
+            textSize = sp(10.8f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -353,7 +585,7 @@ class FloatingOverlayController(
                 text = subLabel
                 setTextColor(Color.parseColor("#F3D77D"))
                 typeface = Typeface.DEFAULT_BOLD
-                textSize = 10.5f
+                textSize = sp(10.2f)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -362,6 +594,22 @@ class FloatingOverlayController(
             row.addView(sub)
         }
         return row
+    }
+
+    private fun createSectionHeader(title: String, addTopSpace: Boolean = false): TextView {
+        return TextView(context).apply {
+            text = title
+            setTextColor(Color.parseColor("#D4AF37"))
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = sp(10.8f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (addTopSpace) topMargin = dp(6)
+                bottomMargin = dp(2)
+            }
+        }
     }
 
     private fun updateUi() {
@@ -373,7 +621,7 @@ class FloatingOverlayController(
         }
 
         tabButtons.forEachIndexed { idx, tv ->
-            if (idx == activeTab) {
+            if (!settingsOpen && idx == activeTab) {
                 tv.background = roundedBg("#D4AF37", 7)
                 tv.setTextColor(Color.parseColor("#090D16"))
             } else {
@@ -382,7 +630,10 @@ class FloatingOverlayController(
             }
         }
 
-        btnResetSession?.visibility = if (activeTab != 0) View.VISIBLE else View.GONE
+        btnResetSession?.visibility = if (!settingsOpen && activeTab != 0) View.VISIBLE else View.GONE
+        txtLog?.text = ScanStats.lastLog
+
+        if (settingsOpen) return
 
         when (activeTab) {
             0 -> {
@@ -403,7 +654,6 @@ class FloatingOverlayController(
                 itemListContainer?.visibility = View.GONE
             }
         }
-        txtLog?.text = ScanStats.lastLog
     }
 
     private fun renderGatherTab() {
@@ -411,7 +661,7 @@ class FloatingOverlayController(
         val gFame = SessionTracker.gatherFame.get()
         val profit = SessionTracker.getGatherProfit()
         val profitH = SessionTracker.getGatherProfitPerHour()
-        val topItems = SessionTracker.getTopGatheredItems(5)
+        val topItems = SessionTracker.getTopGatheredItems(20)
 
         txtBody?.visibility = View.VISIBLE
         txtBody?.text = "⛏️ Đã thu hoạch: ${fmt(qty)}\n" +
@@ -426,7 +676,7 @@ class FloatingOverlayController(
         }
 
         val sig = buildString {
-            append("G:")
+            append("G:${uiScale}:")
             for (it in topItems) {
                 val p = ItemRepository.getCachedPrice(it.uniqueName)
                 val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
@@ -451,25 +701,9 @@ class FloatingOverlayController(
         }
     }
 
-    private fun createSectionHeader(title: String, addTopSpace: Boolean = false): TextView {
-        return TextView(context).apply {
-            text = title
-            setTextColor(Color.parseColor("#D4AF37"))
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 11f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                if (addTopSpace) topMargin = dp(6)
-                bottomMargin = dp(2)
-            }
-        }
-    }
-
     private fun renderLootTab() {
-        val selfLogs = SessionTracker.getSelfLootLog(4)
-        val otherLogs = SessionTracker.getOtherLootLog(4)
+        val selfLogs = SessionTracker.getSelfLootLog(25)
+        val otherLogs = SessionTracker.getOtherLootLog(25)
         val container = itemListContainer ?: return
 
         if (selfLogs.isEmpty() && otherLogs.isEmpty()) {
@@ -481,7 +715,7 @@ class FloatingOverlayController(
 
         txtBody?.visibility = View.GONE
         val sig = buildString {
-            append("LS:")
+            append("LS:${uiScale}:")
             for (it in selfLogs) {
                 val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
                 append("${it.timeText}|${it.uniqueName}|${it.quantity}#$hasIcon;")
@@ -498,7 +732,7 @@ class FloatingOverlayController(
 
         container.removeAllViews()
         if (selfLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("🎒 Tôi đã loot:"))
+            container.addView(createSectionHeader("🎒 Tôi đã loot (${selfLogs.size}):"))
             for (it in selfLogs) {
                 container.addView(
                     createItemRow(
@@ -510,7 +744,7 @@ class FloatingOverlayController(
             }
         }
         if (otherLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("👥 Người khác loot:", addTopSpace = selfLogs.isNotEmpty()))
+            container.addView(createSectionHeader("👥 Người khác loot (${otherLogs.size}):", addTopSpace = selfLogs.isNotEmpty()))
             for (it in otherLogs) {
                 container.addView(
                     createItemRow(
@@ -541,8 +775,8 @@ class FloatingOverlayController(
     }
 
     private fun buildDpsText(): String {
-        val party = SessionTracker.getPartyCombatMembers(5)
-        val others = SessionTracker.getOtherCombatMembers(5)
+        val party = SessionTracker.getPartyCombatMembers(10)
+        val others = SessionTracker.getOtherCombatMembers(10)
         if (party.isEmpty() && others.isEmpty()) {
             return "⚔️ Chưa có dữ liệu Dame / Heal của người chơi trong map."
         }
