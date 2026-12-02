@@ -64,6 +64,24 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- OTA Update Banner (tự hiện khi có phiên bản mới) -->
+        <TextView
+            android:id="@+id/btnOtaUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_status_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:text="⚡ Có bản mới — Bấm để cập nhật từ xa"
+            android:textColor="#F3D77D"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- Primary Action Button -->
         <TextView
             android:id="@+id/btnToggleScan"

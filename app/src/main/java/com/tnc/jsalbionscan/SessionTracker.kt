@@ -29,6 +29,7 @@ object SessionTracker {
         val timeText: String,
         val looter: String,
         val itemName: String,
+        val uniqueName: String,
         val quantity: Int,
         val source: String
     )
@@ -587,10 +588,17 @@ object SessionTracker {
             }
         }
 
+        val itemUniqueName = if (itemNum != null && itemNum > 0) {
+            ItemRepository.getUniqueName(itemNum).orEmpty()
+        } else {
+            itemStr?.takeIf { it.startsWith("T") && it.contains("_") }.orEmpty()
+        }
+
         val entry = LootEntry(
             timeText = timeFormat.format(Date()),
             looter = looter,
             itemName = itemName,
+            uniqueName = itemUniqueName,
             quantity = rawQty.toInt().coerceAtLeast(1),
             source = source
         )

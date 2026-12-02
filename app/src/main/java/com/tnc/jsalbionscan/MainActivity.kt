@@ -8,11 +8,13 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.tnc.jsalbionscan.data.ItemRepository
+import com.tnc.jsalbionscan.net.OtaUpdater
 import com.tnc.jsalbionscan.vpn.AlbionVpnService
 import java.text.NumberFormat
 import java.util.Locale
@@ -20,6 +22,7 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var btnToggleScan: TextView
+    private lateinit var btnOtaUpdate: TextView
     private lateinit var txtStatus: TextView
     private lateinit var txtCityTile: TextView
     private lateinit var txtMarketTile: TextView
@@ -49,6 +52,7 @@ class MainActivity : AppCompatActivity() {
         ItemRepository.initAsync(this)
 
         btnToggleScan = findViewById(R.id.btnToggleScan)
+        btnOtaUpdate = findViewById(R.id.btnOtaUpdate)
         txtStatus = findViewById(R.id.txtStatus)
         txtCityTile = findViewById(R.id.txtCityTile)
         txtMarketTile = findViewById(R.id.txtMarketTile)
@@ -85,6 +89,27 @@ class MainActivity : AppCompatActivity() {
 
         ScanStats.addListener(statsListener)
         renderStats()
+
+        // Tự động kiểm tra bản cập nhật mới từ xa
+        OtaUpdater.checkForUpdate(this) { info ->
+            btnOtaUpdate.text = "⚡ Đã có bản v${info.latestVersion} — Bấm để cập nhật ngay"
+            btnOtaUpdate.visibility = View.VISIBLE
+            btnOtaUpdate.setOnClickListener {
+                btnOtaUpdate.isEnabled = false
+                btnOtaUpdate.text = "⏳ Đang tải bản v${info.latestVersion}..."
+                OtaUpdater.downloadAndInstall(
+                    activity = this,
+                    downloadUrl = info.downloadUrl,
+                    onProgress = { pct ->
+                        btnOtaUpdate.text = "⏳ Đang tải bản v${info.latestVersion}... ($pct%)"
+                    },
+                    onError = { err ->
+                        btnOtaUpdate.isEnabled = true
+                        btnOtaUpdate.text = "⚠️ $err · Bấm thử lại"
+                    }
+                )
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -125,7 +150,7 @@ class MainActivity : AppCompatActivity() {
 
         txtStats.text = buildString {
             appendLine("📡 Gói tin đã đọc: ${fmt(ScanStats.packetsScanned.get())} · 💎 Giá bắt: ${fmt(ScanStats.pricesCaptured.get())}")
-            appendLine("⛏️ Gather & Câu cá: ${fmt(SessionTracker.gatherCount.get())} món · Fame Gather: ${fmt(SessionTracker.gatherFame.get())}")
+            appendLine("⛏️ Đã thu hoạch: ${fmt(SessionTracker.gatherCount.get())} · Fame Gather: ${fmt(SessionTracker.gatherFame.get())}")
             appendLine("💵 Profit Gather: ${fmt(SessionTracker.getGatherProfit())} Silver (${fmt(SessionTracker.getGatherProfitPerHour())}/giờ)")
             appendLine("🔴 Fame Đỏ: ${fmt(SessionTracker.redFame.get())} · 🟡 Fame Vàng: ${fmt(SessionTracker.yellowFame.get())}")
             appendLine("💰 Silver nhặt: ${fmt(SessionTracker.silverGained.get())} (${fmt(SessionTracker.getSilverPerHour())}/giờ)")

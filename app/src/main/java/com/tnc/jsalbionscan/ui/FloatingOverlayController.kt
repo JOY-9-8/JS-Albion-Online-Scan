@@ -9,14 +9,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
+import com.tnc.jsalbionscan.data.ItemIconLoader
 import com.tnc.jsalbionscan.data.ItemRepository
 import java.text.NumberFormat
 import java.util.Locale
@@ -25,7 +28,8 @@ import kotlin.math.abs
 /**
  * Bảng nổi (Floating Overlay) phong cách Obsidian & Royal Gold sang trọng:
  * - 5 Tab: 🏪 Chợ · ⛏️ Gather · 🎒 Loot · ⭐ Fame · ⚔️ DPS
- * - Nút Rest ở dưới cùng, kéo thả tự do + phóng to / thu nhỏ thành bong bóng gọn
+ * - Hiển thị đúng Icon vật phẩm chính chủ từ Albion Online Render API cho tab Gather & Loot
+ * - Nút Rest ở dưới cùng, kéo thả tự do + thu gọn thành bong bóng
  */
 class FloatingOverlayController(
     private val context: Context,
@@ -45,7 +49,9 @@ class FloatingOverlayController(
     private var tabButtons: List<TextView> = emptyList()
     private var btnResetSession: TextView? = null
     private var txtBody: TextView? = null
+    private var itemListContainer: LinearLayout? = null
     private var txtLog: TextView? = null
+    private var lastItemsSignature: String = ""
 
     private val statsListener: () -> Unit = {
         mainHandler.post { updateUi() }
@@ -83,6 +89,7 @@ class FloatingOverlayController(
             }
             rootView = null
             params = null
+            lastItemsSignature = ""
         }
     }
 
@@ -139,7 +146,7 @@ class FloatingOverlayController(
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F00B1120", 16, "#D4AF37")
             setPadding(dp(11), dp(9), dp(11), dp(10))
-            minimumWidth = dp(290)
+            minimumWidth = dp(296)
         }
 
         val header = LinearLayout(context).apply {
@@ -201,6 +208,7 @@ class FloatingOverlayController(
                 }
                 setOnClickListener {
                     activeTab = idx
+                    lastItemsSignature = ""
                     updateUi()
                 }
             }
@@ -209,10 +217,9 @@ class FloatingOverlayController(
         }
         tabButtons = builtTabs
 
-        val body = TextView(context).apply {
-            setTextColor(Color.parseColor("#F1F5F9"))
-            textSize = 11.5f
-            setLineSpacing(dp(2).toFloat(), 1f)
+        // Thẻ nội dung chính (chứa text thống kê + danh sách vật phẩm có icon)
+        val bodyCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = roundedBg("#CC131B2E", 10, "#24324D")
             layoutParams = LinearLayout.LayoutParams(
@@ -220,7 +227,26 @@ class FloatingOverlayController(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(7) }
         }
+
+        val body = TextView(context).apply {
+            setTextColor(Color.parseColor("#F1F5F9"))
+            textSize = 11.5f
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
         txtBody = body
+
+        val itemList = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(5) }
+        }
+        itemListContainer = itemList
+
+        bodyCard.addView(body)
+        bodyCard.addView(itemList)
 
         val logView = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
@@ -249,6 +275,7 @@ class FloatingOverlayController(
             visibility = View.GONE
             setOnClickListener {
                 SessionTracker.resetSession()
+                lastItemsSignature = ""
                 updateUi()
             }
         }
@@ -256,7 +283,7 @@ class FloatingOverlayController(
 
         panel.addView(header)
         panel.addView(tabBar)
-        panel.addView(body)
+        panel.addView(bodyCard)
         panel.addView(logView)
         panel.addView(resetBtn)
         panelContainer = panel
@@ -279,6 +306,64 @@ class FloatingOverlayController(
         updateUi()
     }
 
+    private fun createItemRow(uniqueName: String, label: String, subLabel: String? = null): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            background = roundedBg("#990B1120", 7, "#1E2D47")
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(3) }
+        }
+
+        val icon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+                rightMargin = dp(6)
+            }
+        }
+        val bmp = ItemIconLoader.getOrLoad(context, uniqueName) {
+            mainHandler.post {
+                lastItemsSignature = ""
+                updateUi()
+            }
+        }
+        if (bmp != null) {
+            icon.setImageBitmap(bmp)
+        } else {
+            icon.background = roundedBg("#1E293B", 5, "#334155")
+        }
+
+        val txt = TextView(context).apply {
+            text = label
+            setTextColor(Color.parseColor("#F8FAFC"))
+            textSize = 11f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        row.addView(icon)
+        row.addView(txt)
+
+        if (!subLabel.isNullOrEmpty()) {
+            val sub = TextView(context).apply {
+                text = subLabel
+                setTextColor(Color.parseColor("#F3D77D"))
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = 10.5f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { leftMargin = dp(6) }
+            }
+            row.addView(sub)
+        }
+        return row
+    }
+
     private fun updateUi() {
         val uploaded = ScanStats.pricesUploaded.get()
         bubbleView?.text = when (activeTab) {
@@ -299,14 +384,105 @@ class FloatingOverlayController(
 
         btnResetSession?.visibility = if (activeTab != 0) View.VISIBLE else View.GONE
 
-        txtBody?.text = when (activeTab) {
-            0 -> buildMarketText()
-            1 -> buildGatherText()
-            2 -> buildLootText()
-            3 -> buildFameSilverText()
-            else -> buildDpsText()
+        when (activeTab) {
+            0 -> {
+                txtBody?.visibility = View.VISIBLE
+                txtBody?.text = buildMarketText()
+                itemListContainer?.visibility = View.GONE
+            }
+            1 -> renderGatherTab()
+            2 -> renderLootTab()
+            3 -> {
+                txtBody?.visibility = View.VISIBLE
+                txtBody?.text = buildFameSilverText()
+                itemListContainer?.visibility = View.GONE
+            }
+            else -> {
+                txtBody?.visibility = View.VISIBLE
+                txtBody?.text = buildDpsText()
+                itemListContainer?.visibility = View.GONE
+            }
         }
         txtLog?.text = ScanStats.lastLog
+    }
+
+    private fun renderGatherTab() {
+        val qty = SessionTracker.gatherCount.get()
+        val gFame = SessionTracker.gatherFame.get()
+        val profit = SessionTracker.getGatherProfit()
+        val profitH = SessionTracker.getGatherProfitPerHour()
+        val topItems = SessionTracker.getTopGatheredItems(5)
+
+        txtBody?.visibility = View.VISIBLE
+        txtBody?.text = "⛏️ Đã thu hoạch: ${fmt(qty)}\n" +
+            "⭐ Fame Gather: ${fmt(gFame)}\n" +
+            "💵 Profit Gather: ${fmt(profit)} Silver\n" +
+            "📈 Profit / giờ: ${fmt(profitH)} Silver/h"
+
+        val container = itemListContainer ?: return
+        if (topItems.isEmpty()) {
+            container.visibility = View.GONE
+            return
+        }
+
+        val sig = buildString {
+            append("G:")
+            for (it in topItems) {
+                val p = ItemRepository.getCachedPrice(it.uniqueName)
+                val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
+                append("${it.uniqueName}=${it.quantity}@$p#$hasIcon;")
+            }
+        }
+        container.visibility = View.VISIBLE
+        if (sig == lastItemsSignature) return
+        lastItemsSignature = sig
+
+        container.removeAllViews()
+        for (it in topItems) {
+            val unit = ItemRepository.getCachedPrice(it.uniqueName)
+            val valText = if (unit > 0L) "~${fmt(unit * it.quantity)}" else null
+            container.addView(
+                createItemRow(
+                    uniqueName = it.uniqueName,
+                    label = "${it.displayName} ×${fmt(it.quantity)}",
+                    subLabel = valText
+                )
+            )
+        }
+    }
+
+    private fun renderLootTab() {
+        val logs = SessionTracker.lootLog.take(6)
+        val container = itemListContainer ?: return
+        if (logs.isEmpty()) {
+            txtBody?.visibility = View.VISIBLE
+            txtBody?.text = "🎒 Chưa ghi nhận lượt loot nào trong phiên."
+            container.visibility = View.GONE
+            return
+        }
+
+        txtBody?.visibility = View.GONE
+        val sig = buildString {
+            append("L:")
+            for (it in logs) {
+                val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
+                append("${it.timeText}|${it.looter}|${it.uniqueName}|${it.quantity}#$hasIcon;")
+            }
+        }
+        container.visibility = View.VISIBLE
+        if (sig == lastItemsSignature) return
+        lastItemsSignature = sig
+
+        container.removeAllViews()
+        for (it in logs) {
+            container.addView(
+                createItemRow(
+                    uniqueName = it.uniqueName,
+                    label = "[${it.timeText}] ${it.looter} ← ${it.itemName}",
+                    subLabel = "×${it.quantity}"
+                )
+            )
+        }
     }
 
     private fun buildMarketText(): String {
@@ -314,38 +490,6 @@ class FloatingOverlayController(
             "📡 Gói UDP: ${fmt(ScanStats.packetsScanned.get())}\n" +
             "💎 Giá bắt được: ${fmt(ScanStats.pricesCaptured.get())}\n" +
             "☁️ Đã gửi Bot: ${fmt(ScanStats.pricesUploaded.get())} · ${ScanStats.lastSyncText}"
-    }
-
-    private fun buildGatherText(): String {
-        val qty = SessionTracker.gatherCount.get()
-        val gFame = SessionTracker.gatherFame.get()
-        val profit = SessionTracker.getGatherProfit()
-        val profitH = SessionTracker.getGatherProfitPerHour()
-        val topItems = SessionTracker.getTopGatheredItems(4)
-
-        val sb = StringBuilder()
-        sb.appendLine("⛏️ Đã thu hoạch (gồm Cá): ${fmt(qty)} cái")
-        sb.appendLine("⭐ Fame Gather: ${fmt(gFame)}")
-        sb.appendLine("💵 Profit Gather: ${fmt(profit)} Silver")
-        sb.append("📈 Profit / giờ: ${fmt(profitH)} Silver/h")
-
-        if (topItems.isNotEmpty()) {
-            sb.appendLine()
-            for (it in topItems) {
-                val unit = ItemRepository.getCachedPrice(it.uniqueName)
-                val valText = if (unit > 0L) " (~${fmt(unit * it.quantity)})" else ""
-                sb.appendLine("• ${it.displayName} ×${fmt(it.quantity)}$valText")
-            }
-        }
-        return sb.toString().trimEnd()
-    }
-
-    private fun buildLootText(): String {
-        val logs = SessionTracker.lootLog.take(6)
-        if (logs.isEmpty()) return "🎒 Chưa ghi nhận lượt loot nào trong phiên."
-        return logs.joinToString("\n") {
-            "• [${it.timeText}] ${it.looter} ← ${it.quantity}× ${it.itemName}"
-        }
     }
 
     private fun buildFameSilverText(): String {

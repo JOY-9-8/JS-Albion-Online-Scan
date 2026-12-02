@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.4.0"
-          body: "Signed Release APK v2.4.0 - Luxury Obsidian/Gold UI, Tab Gather & Cau ca (Fame/Profit/h), Tu dien 12,255 ten vat pham tieng Anh chuan"
+          name: "JS Albion Online Scan v2.5.0"
+          body: "Signed Release APK v2.5.0 - Hien dung Icon vat pham Albion Online (Gather & Loot), gon nhan Da thu hoach:, tich hop tu dong cap nhat OTA 1 cham trong app"
           files: JS-Albion-Online-Scan.apk
           make_latest: true
