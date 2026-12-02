@@ -1,6 +1,7 @@
 package com.tnc.jsalbionscan
 
 import com.tnc.jsalbionscan.data.ItemRepository
+import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.MarketPriceUpdate
 import com.tnc.jsalbionscan.photon.Protocol18Decoder
 import org.json.JSONObject
@@ -79,6 +80,8 @@ object SessionTracker {
     @Volatile private var evOtherGrabbedLoot = 278
     @Volatile private var evFishingFinished = 357
     @Volatile private var evNewLootChest = 392
+    @Volatile private var evNewTunnelExit = 448
+    @Volatile private var evNewTunnelExitTemp = 524
 
     @Volatile private var opJoin = 2
     @Volatile private var opInventoryMoveItem = 30
@@ -324,6 +327,7 @@ object SessionTracker {
                 evUpdateReSpecPoints -> handleUpdateReSpecPoints(p)
                 evUpdateMoney -> handleUpdateMoney(p)
                 evOtherGrabbedLoot -> handleGrabbedLoot(p)
+                evNewTunnelExit, evNewTunnelExitTemp -> handleTunnelExit(p)
             }
         }
     }
@@ -426,10 +430,13 @@ object SessionTracker {
         }
 
         val mapIndex = p[8]?.toString()
+        val zoneNode = MapRepository.onEnteredCluster(mapIndex)
         val city = resolveCityFromCluster(mapIndex)
         if (city != null) {
             ScanStats.currentCity = city
             ScanStats.log("Tự động nhận diện: $city")
+        } else if (zoneNode != null) {
+            ScanStats.log("📍 Map: ${zoneNode.name}")
         }
 
         val rawSilver = (p[33] as? Number)?.toLong()
@@ -451,10 +458,22 @@ object SessionTracker {
         }
 
         val clusterRaw = p[0]?.toString()
+        val zoneNode = MapRepository.onEnteredCluster(clusterRaw)
         val city = resolveCityFromCluster(clusterRaw)
         if (city != null) {
             ScanStats.currentCity = city
             ScanStats.log("Đã di chuyển tới: $city")
+            ScanStats.notifyListeners()
+        } else if (zoneNode != null) {
+            ScanStats.log("📍 Đang ở: ${zoneNode.name}")
+            ScanStats.notifyListeners()
+        }
+    }
+
+    private fun handleTunnelExit(p: Map<Int, Any?>) {
+        val linkedDest = MapRepository.onSawTunnelExit(p)
+        if (!linkedDest.isNullOrEmpty()) {
+            ScanStats.log("🟣 Nối cổng Ava: ${MapRepository.currentZoneName} ↔ $linkedDest")
             ScanStats.notifyListeners()
         }
     }

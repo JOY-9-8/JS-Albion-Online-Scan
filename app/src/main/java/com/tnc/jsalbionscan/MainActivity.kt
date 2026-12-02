@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.tnc.jsalbionscan.data.ItemRepository
+import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.OtaUpdater
 import com.tnc.jsalbionscan.vpn.AlbionVpnService
 import java.text.NumberFormat
@@ -50,6 +51,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         ItemRepository.initAsync(this)
+        MapRepository.initAsync(this)
 
         btnToggleScan = findViewById(R.id.btnToggleScan)
         btnOtaUpdate = findViewById(R.id.btnOtaUpdate)

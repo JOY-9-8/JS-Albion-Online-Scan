@@ -23,6 +23,7 @@ import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
 import com.tnc.jsalbionscan.data.ItemIconLoader
 import com.tnc.jsalbionscan.data.ItemRepository
+import com.tnc.jsalbionscan.data.MapRepository
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -48,7 +49,7 @@ class FloatingOverlayController(
     private var params: WindowManager.LayoutParams? = null
     private var expanded = true
     private var settingsOpen = false
-    private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Fame, 4=DPS
+    private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Fame, 4=DPS, 5=Map
 
     private var uiScale = OverlayPrefs.getScale(context)
     private var uiAlpha = OverlayPrefs.getAlpha(context)
@@ -227,7 +228,7 @@ class FloatingOverlayController(
         header.addView(btnStop)
         attachDragAndClick(header, null)
 
-        // 5 Tab: Chợ | Gather | Loot | Fame | DPS
+        // 6 Tab: Chợ | Gather | Loot | Fame | DPS | Map
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -235,18 +236,18 @@ class FloatingOverlayController(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
-        val tabLabels = listOf("🏪Chợ", "⛏️Gather", "🎒Loot", "⭐Fame", "⚔️DPS")
+        val tabLabels = listOf("🏪Chợ", "⛏️Gath", "🎒Loot", "⭐Fame", "⚔️DPS", "🗺️Map")
         val builtTabs = ArrayList<TextView>()
         tabLabels.forEachIndexed { idx, label ->
             val tv = TextView(context).apply {
                 text = label
                 gravity = Gravity.CENTER
-                textSize = 10f
+                textSize = 9.2f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                setPadding(dp(2), dp(6), dp(2), dp(6))
+                setPadding(dp(1), dp(6), dp(1), dp(6))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) leftMargin = dp(3)
+                    if (idx > 0) leftMargin = dp(2)
                 }
                 setOnClickListener {
                     activeTab = idx
@@ -342,7 +343,12 @@ class FloatingOverlayController(
             ).apply { topMargin = dp(7) }
             visibility = View.GONE
             setOnClickListener {
-                SessionTracker.resetSession()
+                if (activeTab == 5) {
+                    MapRepository.clearAvaLinks()
+                    ScanStats.log("Đã xóa liên kết cổng Ava Road đã quét.")
+                } else {
+                    SessionTracker.resetSession()
+                }
                 lastItemsSignature = ""
                 updateUi()
             }
@@ -648,9 +654,14 @@ class FloatingOverlayController(
                 txtBody?.text = buildFameSilverText()
                 itemListContainer?.visibility = View.GONE
             }
-            else -> {
+            4 -> {
                 txtBody?.visibility = View.VISIBLE
                 txtBody?.text = buildDpsText()
+                itemListContainer?.visibility = View.GONE
+            }
+            else -> {
+                txtBody?.visibility = View.VISIBLE
+                txtBody?.text = buildMapText()
                 itemListContainer?.visibility = View.GONE
             }
         }
@@ -805,6 +816,67 @@ class FloatingOverlayController(
                 val pct = (m.damage * 100L) / allDmg
                 val healTag = if (m.healing > 0L) " | 💚${fmt(m.healing)} (${fmt(hps)}/s)" else ""
                 sb.appendLine("${idx + 1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
+            }
+        }
+
+        return sb.toString().trimEnd()
+    }
+
+    private fun buildMapText(): String {
+        val curId = MapRepository.currentClusterId
+        val curName = MapRepository.currentZoneName
+        val curBadge = MapRepository.getZoneBadge(MapRepository.currentZoneType)
+        val totalAva = MapRepository.getTotalActiveAvaLinks()
+
+        val sb = StringBuilder()
+        sb.appendLine("📍 Hiện tại: $curBadge $curName")
+        sb.appendLine("🟣 Cổng Ava đã nối hôm nay: $totalAva")
+
+        if (curId.isEmpty()) {
+            sb.append("👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.")
+            return sb.toString().trimEnd()
+        }
+
+        // 1) Tuyến đường thoát gank an toàn gần nhất (kết hợp Open World + Ava Road đã nối)
+        val routes = MapRepository.findSafeEscapeRoutes(curId)
+        if (routes.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("🛡️ TUYẾN ĐƯỜNG AN TOÀN:")
+            for (r in routes) {
+                val hopText = if (r.hops == 0) "đang an toàn" else "${r.hops} map"
+                sb.appendLine("${r.label} ($hopText):")
+                val chain = r.steps.joinToString(" → ") { st ->
+                    val prefix = if (st.viaAvaPortal) "🟣" else MapRepository.getZoneBadge(st.zoneType)
+                    "$prefix${st.zoneName}"
+                }
+                sb.appendLine("  $chain")
+            }
+        }
+
+        // 2) Cổng Ava Road đang nối trực tiếp với map hiện tại
+        val directAva = MapRepository.getDirectAvaConnections(curId)
+        if (directAva.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("🟣 Cổng Ava nối với map này:")
+            val now = System.currentTimeMillis()
+            for ((node, link) in directAva) {
+                val remMin = ((link.expiresAtMs - now) / 60_000L).coerceAtLeast(1L)
+                val h = remMin / 60L
+                val m = remMin % 60L
+                val b = MapRepository.getZoneBadge(node.type)
+                sb.appendLine("  ↔ $b ${node.name} (~${h}h${m}p)")
+            }
+        }
+
+        // 3) Cổng Open World lân cận
+        val curNode = MapRepository.getZone(curId)
+        if (curNode != null && curNode.staticNeighbors.isNotEmpty()) {
+            val neighborNames = curNode.staticNeighbors.mapNotNull { nid ->
+                MapRepository.getZone(nid)?.let { "${MapRepository.getZoneBadge(it.type)}${it.name}" }
+            }.take(6)
+            if (neighborNames.isNotEmpty()) {
+                sb.appendLine()
+                sb.append("🚪 Cổng Open World: ${neighborNames.joinToString(", ")}")
             }
         }
 

@@ -14,6 +14,7 @@ import com.tnc.jsalbionscan.MainActivity
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
 import com.tnc.jsalbionscan.data.ItemRepository
+import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.PriceUploader
 import com.tnc.jsalbionscan.photon.PhotonMarketParser
 import com.tnc.jsalbionscan.ui.FloatingOverlayController
@@ -117,6 +118,7 @@ class AlbionVpnService : VpnService() {
         ScanStats.isRunning.set(true)
         ScanStats.currentCity = fallbackCity
         ItemRepository.initAsync(this)
+        MapRepository.initAsync(this)
         SessionTracker.fetchOtaConfigAsync()
 
         val builder = Builder()
