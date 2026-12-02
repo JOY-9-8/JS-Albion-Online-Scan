@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.8.0"
-          body: "Signed Release APK v2.8.0 - Hien thi chi tiet Ava Road (Tier, Ruong Green/Blue/Gold, Bai Gather Lon/Nho, Cong Brecilien), tuyen duong an toan KHONG chi vao Static va tach rieng nhan Static: <Ten Static>"
+          name: "JS Albion Online Scan v2.9.0"
+          body: "Signed Release APK v2.9.0 - Chinh xac 100% tai nguyen Ava Road (Bai Lon tu minimapmarkers | Bai Nho tu distribution) va Luu lich su thong ke theo tung ngay toi da 30 ngay"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

@@ -295,10 +295,13 @@ object MapRepository {
     }
 
     fun formatGatherSpots(spots: List<GatherSpot>): String {
-        if (spots.isEmpty()) return "Không có bãi lớn"
-        return spots.joinToString(" · ") { s ->
-            val sizeTag = if (s.isLarge) "Lớn" else "Nhỏ"
-            "${getResourceIcon(s.resource)}${s.resource}($sizeTag)"
+        if (spots.isEmpty()) return "Không có bãi tài nguyên"
+        val large = spots.filter { it.isLarge }.joinToString(" ") { "${getResourceIcon(it.resource)}${it.resource}" }
+        val small = spots.filter { !it.isLarge }.joinToString(" ") { "${getResourceIcon(it.resource)}${it.resource}" }
+        return when {
+            large.isNotEmpty() && small.isNotEmpty() -> "Lớn: $large | Nhỏ: $small"
+            large.isNotEmpty() -> "Lớn: $large"
+            else -> "Nhỏ: $small"
         }
     }
 

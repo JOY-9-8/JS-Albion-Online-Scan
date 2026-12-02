@@ -1,5 +1,6 @@
 package com.tnc.jsalbionscan
 
+import com.tnc.jsalbionscan.data.DailyStatsRepository
 import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.MarketPriceUpdate
@@ -345,8 +346,17 @@ object SessionTracker {
         val stats = gatherItems.computeIfAbsent(uniqueName) { GatherItemStats(uniqueName, displayName) }
         stats.quantity += quantity
 
+        val cachedUnit = ItemRepository.getCachedPrice(uniqueName)
+        DailyStatsRepository.addGather(quantity, cachedUnit * quantity)
+
         if (entry != null) {
             ItemRepository.fetchEstimatedPriceAsync(entry.uniqueName) {
+                if (cachedUnit == 0L) {
+                    val fetchedUnit = ItemRepository.getCachedPrice(entry.uniqueName)
+                    if (fetchedUnit > 0L) {
+                        DailyStatsRepository.addGather(0L, fetchedUnit * quantity)
+                    }
+                }
                 ScanStats.notifyListeners()
             }
         }
@@ -625,8 +635,10 @@ object SessionTracker {
 
         if (gain > 0L) {
             redFame.addAndGet(gain)
+            DailyStatsRepository.addRedFame(gain)
             if (System.currentTimeMillis() - lastGatherActionMs <= 3_500L) {
                 gatherFame.addAndGet(gain)
+                DailyStatsRepository.addGatherFame(gain)
             }
             ScanStats.notifyListeners()
         }
@@ -637,6 +649,7 @@ object SessionTracker {
         val credits = rawCredits / 10_000L
         if (credits > 0L) {
             yellowFame.addAndGet(credits)
+            DailyStatsRepository.addYellowFame(credits)
             ScanStats.notifyListeners()
         }
     }
@@ -651,6 +664,7 @@ object SessionTracker {
             val delta = currentSilver - prev
             if (delta in 1L..500_000_000L) {
                 silverGained.addAndGet(delta)
+                DailyStatsRepository.addSilver(delta)
                 ScanStats.notifyListeners()
             }
         }
@@ -780,6 +794,9 @@ object SessionTracker {
         while (lootLog.size > 120) {
             lootLog.removeAt(lootLog.lastIndex)
         }
+        if (isSelf) {
+            DailyStatsRepository.addLoot(quantity.coerceAtLeast(1).toLong())
+        }
         ScanStats.notifyListeners()
     }
 
@@ -792,6 +809,7 @@ object SessionTracker {
             val silver = if (rawQty >= 10_000L) rawQty / 10_000L else rawQty
             if (silver > 0L) {
                 silverGained.addAndGet(silver)
+                DailyStatsRepository.addSilver(silver)
                 ScanStats.notifyListeners()
             }
             return

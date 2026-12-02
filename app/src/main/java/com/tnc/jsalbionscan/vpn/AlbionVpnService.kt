@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import com.tnc.jsalbionscan.MainActivity
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
+import com.tnc.jsalbionscan.data.DailyStatsRepository
 import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.PriceUploader
@@ -117,6 +118,7 @@ class AlbionVpnService : VpnService() {
         running = true
         ScanStats.isRunning.set(true)
         ScanStats.currentCity = fallbackCity
+        DailyStatsRepository.init(this)
         ItemRepository.initAsync(this)
         MapRepository.initAsync(this)
         SessionTracker.fetchOtaConfigAsync()
@@ -228,6 +230,7 @@ class AlbionVpnService : VpnService() {
         }
         uploader = null
 
+        DailyStatsRepository.flushNow()
         executor.shutdownNow()
         ScanStats.log("Đã dừng quét dữ liệu.")
     }

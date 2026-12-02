@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.tnc.jsalbionscan.data.DailyStatsRepository
 import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.OtaUpdater
@@ -30,8 +31,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtGatherTile: TextView
     private lateinit var txtFameTile: TextView
     private lateinit var txtStats: TextView
+    private lateinit var txtHistoryTitle: TextView
+    private lateinit var txtDailyHistory: TextView
+    private lateinit var btnPrevDay: TextView
+    private lateinit var btnNextDay: TextView
     private lateinit var txtLog: TextView
     private val numFmt = NumberFormat.getNumberInstance(Locale.US)
+    private var selectedHistoryIndex = 0 // 0 = Hôm nay, 1..N = các ngày trước, cuối = Tổng 30 ngày
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -50,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        DailyStatsRepository.init(this)
         ItemRepository.initAsync(this)
         MapRepository.initAsync(this)
 
@@ -61,7 +68,25 @@ class MainActivity : AppCompatActivity() {
         txtGatherTile = findViewById(R.id.txtGatherTile)
         txtFameTile = findViewById(R.id.txtFameTile)
         txtStats = findViewById(R.id.txtStats)
+        txtHistoryTitle = findViewById(R.id.txtHistoryTitle)
+        txtDailyHistory = findViewById(R.id.txtDailyHistory)
+        btnPrevDay = findViewById(R.id.btnPrevDay)
+        btnNextDay = findViewById(R.id.btnNextDay)
         txtLog = findViewById(R.id.txtLog)
+
+        btnPrevDay.setOnClickListener {
+            val maxIdx = DailyStatsRepository.getAllDaysDescending().size
+            if (selectedHistoryIndex < maxIdx) {
+                selectedHistoryIndex++
+                renderDailyHistory()
+            }
+        }
+        btnNextDay.setOnClickListener {
+            if (selectedHistoryIndex > 0) {
+                selectedHistoryIndex--
+                renderDailyHistory()
+            }
+        }
 
         btnToggleScan.setOnClickListener {
             if (ScanStats.isRunning.get()) {
@@ -159,5 +184,36 @@ class MainActivity : AppCompatActivity() {
             append("🎒 Loot: ${SessionTracker.lootLog.size} lượt · ⚔️ DPS Party: ${SessionTracker.getPartyCombatMembers(8).size} người")
         }
         txtLog.text = ScanStats.lastLog
+        renderDailyHistory()
+    }
+
+    private fun renderDailyHistory() {
+        val days = DailyStatsRepository.getAllDaysDescending()
+        val totals = DailyStatsRepository.get30DayTotals()
+        val totalDays = days.size
+
+        if (totalDays == 0) {
+            txtHistoryTitle.text = "📅 LỊCH SỬ NGÀY (0/30 NGÀY)"
+            txtDailyHistory.text = "Chưa có dữ liệu lưu theo ngày. Bấm BẮT ĐẦU QUÉT để tự động ghi nhận."
+            return
+        }
+
+        selectedHistoryIndex = selectedHistoryIndex.coerceIn(0, totalDays)
+        val rec = if (selectedHistoryIndex == totalDays) {
+            txtHistoryTitle.text = "📅 TỔNG $totalDays NGÀY GẦN NHẤT (TỐI ĐA 30)"
+            totals
+        } else {
+            val d = days[selectedHistoryIndex]
+            val tag = if (selectedHistoryIndex == 0) " · Hôm nay" else ""
+            txtHistoryTitle.text = "📅 NGÀY ${d.date}$tag ($totalDays/30)"
+            d
+        }
+
+        txtDailyHistory.text = buildString {
+            appendLine("⛏️ Đã thu hoạch: ${fmt(rec.gatherCount)} · Fame Gather: ${fmt(rec.gatherFame)}")
+            appendLine("💵 Profit Gather: ${fmt(rec.gatherProfit)} Silver")
+            appendLine("🔴 Fame Đỏ: ${fmt(rec.redFame)} · 🟡 Fame Vàng: ${fmt(rec.yellowFame)}")
+            append("💰 Silver nhặt: ${fmt(rec.silverGained)} · 🎒 Loot: ${fmt(rec.lootCount)} món")
+        }
     }
 }

@@ -21,6 +21,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.SessionTracker
+import com.tnc.jsalbionscan.data.DailyStatsRepository
 import com.tnc.jsalbionscan.data.ItemIconLoader
 import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
@@ -777,12 +778,17 @@ class FloatingOverlayController(
 
     private fun buildFameSilverText(): String {
         val elapsedMin = SessionTracker.getElapsedSeconds() / 60L
+        val today = DailyStatsRepository.getTodaySnapshot()
         return "🔴 Fame Đỏ (Combat): ${fmt(SessionTracker.redFame.get())}\n" +
             "🟡 Fame Vàng (Credit): ${fmt(SessionTracker.yellowFame.get())}\n" +
             "⚡ Fame / giờ: ${fmt(SessionTracker.getFamePerHour())}\n" +
             "💰 Silver nhặt: ${fmt(SessionTracker.silverGained.get())}\n" +
             "📈 Silver / giờ: ${fmt(SessionTracker.getSilverPerHour())}\n" +
-            "⏱️ Phiên: ${elapsedMin} phút"
+            "⏱️ Phiên: ${elapsedMin} phút\n" +
+            "─────────────\n" +
+            "📅 Hôm nay (${today.date}):\n" +
+            "⭐ Fame: ${fmt(today.redFame + today.yellowFame)} · 💰 Silver: ${fmt(today.silverGained)}\n" +
+            "⛏️ Gather: ${fmt(today.gatherCount)} (~${fmt(today.gatherProfit)} Silver)"
     }
 
     private fun buildDpsText(): String {
