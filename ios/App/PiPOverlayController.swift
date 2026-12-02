@@ -68,7 +68,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
 
     private func renderFrameNow() {
         let content = textProvider?() ?? ("JS ALBION SCAN", ["Đang chờ dữ liệu..."])
-        guard let sampleBuffer = createSampleBuffer(title: content.title, lines: content.lines) else { return }
+        guard let sampleBuffer = createSampleBuffer(title: content.0, lines: content.1) else { return }
         if displayLayer.status == .failed {
             displayLayer.flush()
         }
@@ -121,7 +121,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
             ]
             var y: CGFloat = 48
             for line in lines.prefix(9) {
-                (line as NSString).draw(in: CGRect(x: 18, y: y, width: width - 36, height: 22), withAttributes: bodyAttrs)
+                (line as NSString).draw(in: CGRect(x: CGFloat(18), y: y, width: CGFloat(width - 36), height: CGFloat(22)), withAttributes: bodyAttrs)
                 y += 23
             }
 
