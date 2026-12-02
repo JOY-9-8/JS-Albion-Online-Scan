@@ -206,9 +206,11 @@ class AlbionVpnService : VpnService() {
         if (payloadLen <= 0) return
 
         val key = "${clientPort}->${InetAddress.getByAddress(remoteIp).hostAddress}:${remotePort}"
-        val session = udpSessions.computeIfAbsent(key) {
-            createUdpSession(clientIp, clientPort, remoteIp, remotePort)
-        } ?: return
+        var session = udpSessions[key]
+        if (session == null) {
+            session = createUdpSession(clientIp, clientPort, remoteIp, remotePort) ?: return
+            udpSessions[key] = session
+        }
 
         session.lastActiveMs = System.currentTimeMillis()
         try {
