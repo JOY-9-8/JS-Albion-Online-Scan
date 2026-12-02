@@ -714,10 +714,10 @@ object SessionTracker {
 
     private fun mapChestQuality(rawCode: Int?): Pair<String, String>? {
         return when (rawCode) {
-            0 -> "GREEN" to "🟢 Phẩm Green (Common)"
-            1 -> "BLUE" to "🔵 Phẩm Blue (Uncommon)"
-            2 -> "PURPLE" to "🟣 Phẩm Purple (Rare)"
-            3 -> "GOLD" to "🟡 Phẩm Gold (Legendary)"
+            0 -> "GREEN" to "🟢 Green"
+            1 -> "BLUE" to "🔵 Blue"
+            2 -> "PURPLE" to "🟣 Purple"
+            3 -> "GOLD" to "🟡 Gold"
             else -> null
         }
     }
