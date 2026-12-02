@@ -3,22 +3,22 @@ package com.tnc.jsalbionscan
 import com.tnc.jsalbionscan.net.MarketPriceUpdate
 import com.tnc.jsalbionscan.photon.Protocol18Decoder
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
  * Bộ theo dõi phiên chơi trực tiếp chuẩn mã sự kiện từ Triky313/AlbionOnline-StatisticsAnalysis:
- * - Tự động nhận dạng thành phố khi di chuyển (Join = Op 2, ChangeCluster = Op 41)
- * - Market (AuctionGetOffers = Op 81, AuctionGetRequests = Op 82)
- * - Loot (OtherGrabbedLoot = Ev 278)
- * - Fame Đỏ (UpdateFame = Ev 82) + Fame Vàng (UpdateReSpecPoints = Ev 84) + Fame/giờ
- * - Silver (UpdateMoney = Ev 81 + Loot Silver Ev 278) + Silver/giờ
- * - DPS & Heal Meter Party (HealthUpdate = Ev 6, NewCharacter = Ev 29, PartyJoined = Ev 230/232)
+ * - Hỗ trợ cập nhật mã sự kiện từ xa (OTA Config) từ Bot JOY không cần cài lại APK
+ * - Chỉ ghi nhận DPS/Heal của NGƯỜI CHƠI THẬT (lọc bỏ 100% quái vật / Player #...)
+ * - Phân tách rõ 👥 Party của tôi và 👤 Người chơi ngoài Party trong cùng map
  */
 object SessionTracker {
 
@@ -33,28 +33,30 @@ object SessionTracker {
     data class CombatMemberStats(
         val id: Long,
         var name: String,
+        var isParty: Boolean = false,
         var damage: Long = 0L,
         var healing: Long = 0L,
         var lastActionMs: Long = System.currentTimeMillis()
     )
 
-    // Exact EventCodes from Triky313/AlbionOnline-StatisticsAnalysis (main)
-    private const val EV_HEALTH_UPDATE = 6
-    private const val EV_NEW_CHARACTER = 29
-    private const val EV_UPDATE_MONEY = 81
-    private const val EV_UPDATE_FAME = 82
-    private const val EV_UPDATE_RESPEC_POINTS = 84
-    private const val EV_PARTY_JOINED = 230
-    private const val EV_PARTY_PLAYER_JOINED = 232
-    private const val EV_OTHER_GRABBED_LOOT = 278
+    // Mã sự kiện có thể cập nhật từ xa (OTA) từ Bot JOY
+    @Volatile private var evHealthUpdate = 6
+    @Volatile private var evNewCharacter = 29
+    @Volatile private var evUpdateMoney = 81
+    @Volatile private var evUpdateFame = 82
+    @Volatile private var evUpdateReSpecPoints = 84
+    @Volatile private var evPartyJoined = 230
+    @Volatile private var evPartyPlayerJoined = 232
+    @Volatile private var evOtherGrabbedLoot = 278
 
-    // Exact OperationCodes from Triky313/AlbionOnline-StatisticsAnalysis (main)
-    private const val OP_JOIN = 2
-    private const val OP_CHANGE_CLUSTER = 41
-    private const val OP_AUCTION_GET_OFFERS = 81
-    private const val OP_AUCTION_GET_REQUESTS = 82
+    @Volatile private var opJoin = 2
+    @Volatile private var opChangeCluster = 41
+    @Volatile private var opAuctionGetOffers = 81
+    @Volatile private var opAuctionGetRequests = 82
 
-    // Bản đồ Cluster Index -> Thành phố chuẩn Albion Online (gồm cả Market / Bank / Portal sub-clusters)
+    private const val OTA_CONFIG_URL = "https://joy-6apy.onrender.com/api/scan-config"
+    private val otaExecutor = Executors.newSingleThreadExecutor()
+
     private val clusterToCity = mapOf(
         "0007" to "Thetford",
         "7" to "Thetford",
@@ -78,22 +80,80 @@ object SessionTracker {
     @Volatile var sessionStartMs: Long = System.currentTimeMillis()
     @Volatile var combatStartMs: Long = 0L
     @Volatile var lastKnownSilver: Long = -1L
+    @Volatile var selfObjectId: Long = -1L
+    @Volatile var selfName: String = ""
 
     val redFame = AtomicLong(0L)
     val yellowFame = AtomicLong(0L)
     val silverGained = AtomicLong(0L)
     val lootLog = CopyOnWriteArrayList<LootEntry>()
 
-    private val entityNames = ConcurrentHashMap<Long, String>()
+    // Chỉ chứa NGƯỜI CHƠI THẬT (không bao giờ chứa quái vật)
+    private val playerNames = ConcurrentHashMap<Long, String>()
+    private val playerGuids = ConcurrentHashMap<Long, String>()
+    private val partyGuids = ConcurrentHashMap.newKeySet<String>()
+    private val partyNames = ConcurrentHashMap.newKeySet<String>()
     private val combatStats = ConcurrentHashMap<Long, CombatMemberStats>()
+
+    fun fetchOtaConfigAsync() {
+        otaExecutor.execute {
+            try {
+                val conn = (URL(OTA_CONFIG_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val json = JSONObject(body)
+                    json.optJSONObject("eventCodes")?.let { ev ->
+                        evHealthUpdate = ev.optInt("healthUpdate", evHealthUpdate)
+                        evNewCharacter = ev.optInt("newCharacter", evNewCharacter)
+                        evUpdateMoney = ev.optInt("updateMoney", evUpdateMoney)
+                        evUpdateFame = ev.optInt("updateFame", evUpdateFame)
+                        evUpdateReSpecPoints = ev.optInt("updateReSpecPoints", evUpdateReSpecPoints)
+                        evPartyJoined = ev.optInt("partyJoined", evPartyJoined)
+                        evPartyPlayerJoined = ev.optInt("partyPlayerJoined", evPartyPlayerJoined)
+                        evOtherGrabbedLoot = ev.optInt("otherGrabbedLoot", evOtherGrabbedLoot)
+                    }
+                    json.optJSONObject("opCodes")?.let { op ->
+                        opJoin = op.optInt("join", opJoin)
+                        opChangeCluster = op.optInt("changeCluster", opChangeCluster)
+                        opAuctionGetOffers = op.optInt("auctionGetOffers", opAuctionGetOffers)
+                        opAuctionGetRequests = op.optInt("auctionGetRequests", opAuctionGetRequests)
+                    }
+                    ScanStats.log("Đã đồng bộ cấu hình OTA mới nhất từ server.")
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+                // Giữ cấu hình mặc định nếu mạng tạm chậm
+            }
+        }
+    }
+
+    private fun bytesToHex(bytes: ByteArray?): String {
+        if (bytes == null || bytes.isEmpty()) return ""
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            sb.append(String.format("%02x", b))
+        }
+        return sb.toString()
+    }
+
+    private fun isPartyMember(id: Long, name: String): Boolean {
+        if (id == selfObjectId && selfObjectId > 0L) return true
+        if (name.isNotEmpty() && name == selfName) return true
+        if (name.isNotEmpty() && partyNames.contains(name)) return true
+        val guid = playerGuids[id]
+        if (!guid.isNullOrEmpty() && partyGuids.contains(guid)) return true
+        return false
+    }
 
     fun resolveCityFromCluster(rawCluster: String?): String? {
         val clean = rawCluster?.trim().orEmpty()
         if (clean.isEmpty()) return null
-        // Trích mã cluster trước dấu '@' hoặc '-' (VD: "2004", "3005@...", "0007-Market")
         val base = clean.substringBefore('@').substringBefore('-').trim()
         clusterToCity[base]?.let { return it }
-        // Kiểm tra tên thành phố trực tiếp nếu có
         val lower = clean.lowercase()
         return when {
             lower.contains("blackmarket") || lower.contains("black market") -> "Black Market"
@@ -133,6 +193,20 @@ object SessionTracker {
 
     fun getSilverPerHour(): Long = (silverGained.get() * 3600L) / getElapsedSeconds()
 
+    fun getPartyCombatMembers(limit: Int = 5): List<CombatMemberStats> {
+        return combatStats.values
+            .filter { it.isParty && (it.damage > 0L || it.healing > 0L) }
+            .sortedByDescending { it.damage + it.healing }
+            .take(limit)
+    }
+
+    fun getOtherCombatMembers(limit: Int = 5): List<CombatMemberStats> {
+        return combatStats.values
+            .filter { !it.isParty && (it.damage > 0L || it.healing > 0L) }
+            .sortedByDescending { it.damage + it.healing }
+            .take(limit)
+    }
+
     fun getTopDamageMembers(limit: Int = 8): List<CombatMemberStats> {
         return combatStats.values
             .filter { it.damage > 0L || it.healing > 0L }
@@ -146,38 +220,48 @@ object SessionTracker {
     ) {
         val p = msg.params
         if (msg.msgType == 3) {
-            // OperationResponse: opCode nằm ở param[253] hoặc msg.code
             val opCode = (p[253] as? Number)?.toInt() ?: msg.code
             when (opCode) {
-                OP_JOIN -> handleJoinResponse(p)
-                OP_CHANGE_CLUSTER -> handleChangeClusterResponse(p)
-                OP_AUCTION_GET_OFFERS -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
-                OP_AUCTION_GET_REQUESTS -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
+                opJoin -> handleJoinResponse(p)
+                opChangeCluster -> handleChangeClusterResponse(p)
+                opAuctionGetOffers -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
+                opAuctionGetRequests -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
             }
             return
         }
 
         if (msg.msgType == 4) {
-            // EventData: eventCode nằm ở param[252] hoặc msg.code
             val eventCode = (p[252] as? Number)?.toInt() ?: msg.code
             when (eventCode) {
-                EV_NEW_CHARACTER -> handleNewCharacter(p)
-                EV_PARTY_JOINED, EV_PARTY_PLAYER_JOINED -> handlePartyInfo(p)
-                EV_HEALTH_UPDATE -> handleHealthUpdate(p)
-                EV_UPDATE_FAME -> handleUpdateFame(p)
-                EV_UPDATE_RESPEC_POINTS -> handleUpdateReSpecPoints(p)
-                EV_UPDATE_MONEY -> handleUpdateMoney(p)
-                EV_OTHER_GRABBED_LOOT -> handleGrabbedLoot(p)
+                evNewCharacter -> handleNewCharacter(p)
+                evPartyJoined -> handlePartyJoined(p)
+                evPartyPlayerJoined -> handlePartyPlayerJoined(p)
+                evHealthUpdate -> handleHealthUpdate(p)
+                evUpdateFame -> handleUpdateFame(p)
+                evUpdateReSpecPoints -> handleUpdateReSpecPoints(p)
+                evUpdateMoney -> handleUpdateMoney(p)
+                evOtherGrabbedLoot -> handleGrabbedLoot(p)
             }
         }
     }
 
     private fun handleJoinResponse(p: Map<Int, Any?>) {
         val userObjId = (p[0] as? Number)?.toLong()
+        val guidHex = bytesToHex(p[1] as? ByteArray)
         val username = (p[2] as? String)?.trim()
         if (userObjId != null && !username.isNullOrEmpty()) {
-            entityNames[userObjId] = username
-            combatStats[userObjId]?.name = username
+            selfObjectId = userObjId
+            selfName = username
+            playerNames[userObjId] = username
+            if (guidHex.isNotEmpty()) {
+                playerGuids[userObjId] = guidHex
+                partyGuids.add(guidHex)
+            }
+            partyNames.add(username)
+            combatStats[userObjId]?.let {
+                it.name = username
+                it.isParty = true
+            }
         }
 
         val mapIndex = p[8]?.toString()
@@ -195,6 +279,13 @@ object SessionTracker {
     }
 
     private fun handleChangeClusterResponse(p: Map<Int, Any?>) {
+        // Chuyển map mới -> làm mới danh sách người chơi xung quanh (giữ lại chính mình)
+        playerNames.clear()
+        playerGuids.clear()
+        if (selfObjectId > 0L && selfName.isNotEmpty()) {
+            playerNames[selfObjectId] = selfName
+        }
+
         val clusterRaw = p[0]?.toString()
         val city = resolveCityFromCluster(clusterRaw)
         if (city != null) {
@@ -227,9 +318,7 @@ object SessionTracker {
                 if (silverPrice <= 0L) continue
 
                 val locCity = resolveCityFromCluster(obj.optString("LocationId", ""))
-                if (locCity != null) {
-                    ScanStats.currentCity = locCity
-                }
+                if (locCity != null) ScanStats.currentCity = locCity
                 val city = locCity ?: ScanStats.currentCity
                 if (city.isBlank() || city == "Đang nhận diện...") continue
 
@@ -267,19 +356,50 @@ object SessionTracker {
     private fun handleNewCharacter(p: Map<Int, Any?>) {
         val id = (p[0] as? Number)?.toLong() ?: return
         val name = (p[1] as? String)?.trim() ?: return
-        if (name.isNotEmpty()) {
-            entityNames[id] = name
-            combatStats[id]?.name = name
+        if (name.isEmpty()) return
+
+        playerNames[id] = name
+        val guidHex = bytesToHex(p[7] as? ByteArray)
+        if (guidHex.isNotEmpty()) {
+            playerGuids[id] = guidHex
+        }
+
+        val inParty = isPartyMember(id, name)
+        combatStats[id]?.let {
+            it.name = name
+            it.isParty = inParty
         }
     }
 
-    private fun handlePartyInfo(p: Map<Int, Any?>) {
-        val names = (p[5] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
-        val singleName = (p[2] as? String)?.trim()
-        if (!singleName.isNullOrEmpty()) {
-            ScanStats.log("Party: $singleName đã tham gia.")
-        } else if (names.isNotEmpty()) {
-            ScanStats.log("Party (${names.size}): ${names.take(5).joinToString(", ")}")
+    private fun handlePartyJoined(p: Map<Int, Any?>) {
+        partyGuids.clear()
+        partyNames.clear()
+        if (selfName.isNotEmpty()) partyNames.add(selfName)
+
+        val guids = (p[4] as? List<*>)?.mapNotNull { bytesToHex(it as? ByteArray).takeIf { s -> s.isNotEmpty() } } ?: emptyList()
+        val names = (p[5] as? List<*>)?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } } ?: emptyList()
+        partyGuids.addAll(guids)
+        partyNames.addAll(names)
+
+        // Cập nhật lại trạng thái party cho các thành viên đang có trong bảng DPS
+        for (stat in combatStats.values) {
+            stat.isParty = isPartyMember(stat.id, stat.name)
+        }
+        if (names.isNotEmpty()) {
+            ScanStats.log("👥 Party (${names.size}): ${names.take(5).joinToString(", ")}")
+        }
+    }
+
+    private fun handlePartyPlayerJoined(p: Map<Int, Any?>) {
+        val guidHex = bytesToHex(p[1] as? ByteArray)
+        val name = (p[2] as? String)?.trim().orEmpty()
+        if (guidHex.isNotEmpty()) partyGuids.add(guidHex)
+        if (name.isNotEmpty()) {
+            partyNames.add(name)
+            for (stat in combatStats.values) {
+                if (stat.name == name) stat.isParty = true
+            }
+            ScanStats.log("👥 Party: $name vừa vào nhóm.")
         }
     }
 
@@ -288,13 +408,18 @@ object SessionTracker {
         val causerId = (p[6] as? Number)?.toLong() ?: return
         if (causerId <= 0L || delta == 0.0) return
 
+        // CHỈ tính DPS/Heal cho NGƯỜI CHƠI THẬT (lọc bỏ hoàn toàn quái vật / Player #...)
+        val realPlayerName = playerNames[causerId] ?: return
         val amount = abs(delta).toLong()
         if (amount <= 0L || amount > 500_000L) return
 
         if (combatStartMs == 0L) combatStartMs = System.currentTimeMillis()
-        val name = entityNames[causerId] ?: "Player #$causerId"
-        val entry = combatStats.computeIfAbsent(causerId) { CombatMemberStats(causerId, name) }
-        entry.name = entityNames[causerId] ?: entry.name
+        val inParty = isPartyMember(causerId, realPlayerName)
+        val entry = combatStats.computeIfAbsent(causerId) {
+            CombatMemberStats(causerId, realPlayerName, isParty = inParty)
+        }
+        entry.name = realPlayerName
+        entry.isParty = inParty
         entry.lastActionMs = System.currentTimeMillis()
 
         if (delta < 0.0) {

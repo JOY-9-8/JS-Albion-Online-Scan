@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import com.tnc.jsalbionscan.MainActivity
 import com.tnc.jsalbionscan.ScanStats
+import com.tnc.jsalbionscan.SessionTracker
 import com.tnc.jsalbionscan.net.PriceUploader
 import com.tnc.jsalbionscan.photon.PhotonMarketParser
 import com.tnc.jsalbionscan.ui.FloatingOverlayController
@@ -114,6 +115,7 @@ class AlbionVpnService : VpnService() {
         running = true
         ScanStats.isRunning.set(true)
         ScanStats.currentCity = fallbackCity
+        SessionTracker.fetchOtaConfigAsync()
 
         val builder = Builder()
             .setSession("JS Albion Online Scan")

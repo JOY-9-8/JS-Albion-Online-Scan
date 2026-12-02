@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.2.0"
-          body: "Signed Release APK v2.2.0 - Photon Protocol18 (GpBinaryV18) Decoder chuan Albion Online 2026"
+          name: "JS Albion Online Scan v2.3.0"
+          body: "Signed Release APK v2.3.0 - Hien ten nguoi choi that (Party & Ngoai Party), nut Rest duoi cung, ho tro OTA Config tu xa"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

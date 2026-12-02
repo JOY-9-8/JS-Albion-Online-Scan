@@ -201,11 +201,11 @@ class FloatingOverlayController(
         tabButtons = builtTabs
 
         val resetBtn = TextView(context).apply {
-            text = "🔄 Reset phiên"
+            text = "Rest"
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 11f
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            textSize = 11.5f
+            setPadding(dp(8), dp(5), dp(8), dp(5))
             background = roundedBg("#1E293B", 8)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -242,9 +242,9 @@ class FloatingOverlayController(
 
         panel.addView(header)
         panel.addView(tabBar)
-        panel.addView(resetBtn)
         panel.addView(body)
         panel.addView(logView)
+        panel.addView(resetBtn)
         panelContainer = panel
 
         root.addView(bubble)
@@ -311,17 +311,40 @@ class FloatingOverlayController(
     }
 
     private fun buildDpsText(): String {
-        val members = SessionTracker.getTopDamageMembers(6)
-        if (members.isEmpty()) return "⚔️ Chưa có dữ liệu Dame / Heal của Party."
+        val party = SessionTracker.getPartyCombatMembers(5)
+        val others = SessionTracker.getOtherCombatMembers(5)
+        if (party.isEmpty() && others.isEmpty()) {
+            return "⚔️ Chưa có dữ liệu Dame / Heal của người chơi trong map."
+        }
+
         val combatSec = SessionTracker.getCombatSeconds()
-        val totalDmg = members.sumOf { it.damage }.coerceAtLeast(1L)
-        return members.mapIndexed { idx, m ->
-            val dps = m.damage / combatSec
-            val hps = m.healing / combatSec
-            val pct = (m.damage * 100L) / totalDmg
-            val healTag = if (m.healing > 0L) " | 💚${fmt(m.healing)} (${fmt(hps)}/s)" else ""
-            "${idx + 1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag"
-        }.joinToString("\n")
+        val allDmg = (party.sumOf { it.damage } + others.sumOf { it.damage }).coerceAtLeast(1L)
+        val sb = StringBuilder()
+
+        if (party.isNotEmpty()) {
+            sb.appendLine("👥 Party của tôi:")
+            party.forEachIndexed { idx, m ->
+                val dps = m.damage / combatSec
+                val hps = m.healing / combatSec
+                val pct = (m.damage * 100L) / allDmg
+                val healTag = if (m.healing > 0L) " | 💚${fmt(m.healing)} (${fmt(hps)}/s)" else ""
+                sb.appendLine("${idx + 1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
+            }
+        }
+
+        if (others.isNotEmpty()) {
+            if (sb.isNotEmpty()) sb.appendLine()
+            sb.appendLine("👤 Ngoài Party (trong map):")
+            others.forEachIndexed { idx, m ->
+                val dps = m.damage / combatSec
+                val hps = m.healing / combatSec
+                val pct = (m.damage * 100L) / allDmg
+                val healTag = if (m.healing > 0L) " | 💚${fmt(m.healing)} (${fmt(hps)}/s)" else ""
+                sb.appendLine("${idx + 1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
+            }
+        }
+
+        return sb.toString().trimEnd()
     }
 
     private fun attachDragAndClick(view: View, onClick: (() -> Unit)?) {
