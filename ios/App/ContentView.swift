@@ -1,0 +1,434 @@
+import SwiftUI
+
+struct PiPHostView: UIViewRepresentable {
+    let controller: PiPOverlayController
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        v.backgroundColor = .clear
+        controller.attach(to: v)
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        controller.attach(to: uiView)
+    }
+}
+
+struct ContentView: View {
+    @StateObject private var vpn = VpnManager()
+    @StateObject private var pip = PiPOverlayController()
+
+    @State private var activeTab: Int = 0
+    @State private var selectedDayIndex: Int = 0
+
+    private let obsidian = Color(red: 0.035, green: 0.051, blue: 0.086)
+    private let cardBg = Color(red: 0.075, green: 0.106, blue: 0.180)
+    private let gold = Color(red: 0.831, green: 0.686, blue: 0.216)
+    private let goldLight = Color(red: 0.953, green: 0.843, blue: 0.490)
+    private let borderSlate = Color(red: 0.141, green: 0.196, blue: 0.302)
+
+    private let tabs = ["🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map"]
+
+    private func fmt(_ v: Int64) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US")
+        return f.string(from: NSNumber(value: v)) ?? "\(v)"
+    }
+
+    var body: some View {
+        ZStack {
+            obsidian.ignoresSafeArea()
+            PiPHostView(controller: pip).frame(width: 1, height: 1).opacity(0.01)
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    headerCard
+                    actionRow
+                    if !vpn.errorMessage.isEmpty {
+                        Text(vpn.errorMessage)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(cardBg)
+                            .cornerRadius(10)
+                    }
+                    tabBar
+                    activeTabCard
+                    dailyHistoryCard
+                    logCard
+                }
+                .padding(16)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var headerCard: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("JS ALBION SCAN")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundColor(.white)
+                Text("TNC Guild · iOS Companion v2.10.2")
+                    .font(.system(size: 12))
+                    .foregroundColor(gold)
+            }
+            Spacer()
+            Text(vpn.vpnStatusText)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(obsidian)
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(gold, lineWidth: 1))
+                .cornerRadius(16)
+        }
+        .padding(14)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(gold.opacity(0.6), lineWidth: 1))
+        .cornerRadius(14)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 10) {
+            Button(action: { vpn.toggleScan() }) {
+                Text(vpn.isConnected ? "⏹️ DỪNG QUÉT" : "▶️ BẮT ĐẦU QUÉT")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(vpn.isConnected ? .white : obsidian)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(vpn.isConnected ? Color.red.opacity(0.85) : gold)
+                    .cornerRadius(12)
+            }
+
+            Button(action: {
+                if pip.isPiPActive {
+                    pip.stopPiP()
+                } else {
+                    pip.startPiP { buildPiPContent() }
+                }
+            }) {
+                Text(pip.isPiPActive ? "📺 Tắt PiP" : "📺 Bật PiP")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(goldLight)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    .background(cardBg)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(gold, lineWidth: 1))
+                    .cornerRadius(12)
+            }
+        }
+    }
+
+    private var tabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(0..<tabs.count, id: \.self) { idx in
+                    Button(action: { activeTab = idx }) {
+                        Text(tabs[idx])
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(activeTab == idx ? obsidian : Color.white.opacity(0.85))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 8)
+                            .background(activeTab == idx ? gold : cardBg)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(borderSlate, lineWidth: activeTab == idx ? 0 : 1))
+                            .cornerRadius(8)
+                    }
+                }
+            }
+        }
+    }
+
+    private var activeTabCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch activeTab {
+            case 0: marketTabView
+            case 1: gatherTabView
+            case 2: lootTabView
+            case 3: chestTabView
+            case 4: fameTabView
+            case 5: dpsTabView
+            default: mapTabView
+            }
+
+            if activeTab != 0 {
+                Button(action: {
+                    vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
+                }) {
+                    Text("Rest")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(obsidian)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(gold)
+                        .cornerRadius(9)
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderSlate, lineWidth: 1))
+        .cornerRadius(14)
+    }
+
+    private var marketTabView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("🏙️ Thành phố: \(vpn.snapshot.currentCity)")
+            Text("📡 Gói UDP: \(fmt(vpn.snapshot.packetsScanned))")
+            Text("💎 Giá bắt được: \(fmt(vpn.snapshot.pricesCaptured))")
+            Text("☁️ Đã gửi Bot: \(fmt(vpn.snapshot.pricesUploaded)) · \(vpn.snapshot.lastSyncText)")
+        }
+        .font(.system(size: 13.5))
+        .foregroundColor(.white)
+    }
+
+    private var gatherTabView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("⛏️ Đã thu hoạch: \(fmt(vpn.snapshot.gatherCount))")
+            Text("⭐ Fame Gather: \(fmt(vpn.snapshot.gatherFame))")
+            Text("💵 Profit Gather: \(fmt(vpn.snapshot.gatherProfit)) Silver")
+            Text("📈 Profit / giờ: \(fmt(vpn.snapshot.gatherProfitPerHour)) Silver/h")
+
+            if !vpn.snapshot.topGathered.isEmpty {
+                Divider().background(borderSlate)
+                ForEach(vpn.snapshot.topGathered) { item in
+                    itemRow(uniqueName: item.uniqueName, title: "\(item.displayName) ×\(fmt(item.quantity))", trailing: item.estimatedValue > 0 ? "~\(fmt(item.estimatedValue))" : nil)
+                }
+            }
+        }
+        .font(.system(size: 13.5))
+        .foregroundColor(.white)
+    }
+
+    private var lootTabView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if vpn.snapshot.selfLoot.isEmpty && vpn.snapshot.otherLoot.isEmpty {
+                Text("🎒 Chưa ghi nhận lượt loot nào trong phiên.")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+            } else {
+                if !vpn.snapshot.selfLoot.isEmpty {
+                    Text("🎒 Tôi đã loot (\(vpn.snapshot.selfLoot.count)):")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(gold)
+                    ForEach(vpn.snapshot.selfLoot) { l in
+                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.itemName)", trailing: "×\(l.quantity)")
+                    }
+                }
+                if !vpn.snapshot.otherLoot.isEmpty {
+                    Text("👥 Người khác loot (\(vpn.snapshot.otherLoot.count)):")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(gold)
+                        .padding(.top, 4)
+                    ForEach(vpn.snapshot.otherLoot) { l in
+                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.looter) ← \(l.itemName)", trailing: "×\(l.quantity)")
+                    }
+                }
+            }
+        }
+    }
+
+    private var chestTabView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("📦 TỔNG PHẨM CHẤT RƯƠNG:")
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundColor(gold)
+            Text("🟢 Green: \(vpn.snapshot.chestGreen) · 🔵 Blue: \(vpn.snapshot.chestBlue) · 🟣 Purple: \(vpn.snapshot.chestPurple) · 🟡 Gold: \(vpn.snapshot.chestGold)")
+                .font(.system(size: 13))
+                .foregroundColor(.white)
+
+            if let latest = vpn.snapshot.chestLog.first {
+                Divider().background(borderSlate)
+                Text("✨ RƯƠNG GẦN NHẤT:")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(goldLight)
+                Text("Loại: \(latest.chestColor) (\(latest.chestType))")
+                Text("Phẩm chất: \(latest.qualityLabel)")
+                Text("⏱️ [\(latest.timeText)]").font(.caption).foregroundColor(.gray)
+            } else {
+                Text("👉 Khi gặp rương trong Dungeon, tool sẽ hiện rõ Loại rương và Phẩm chất rương (Green/Blue/Purple/Gold).")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.gray)
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundColor(.white)
+    }
+
+    private var fameTabView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("🔴 Fame Đỏ (Combat): \(fmt(vpn.snapshot.redFame))")
+            Text("🟡 Fame Vàng (Credit): \(fmt(vpn.snapshot.yellowFame))")
+            Text("⚡ Fame / giờ: \(fmt(vpn.snapshot.famePerHour))")
+            Text("💰 Silver nhặt: \(fmt(vpn.snapshot.silverGained))")
+            Text("📈 Silver / giờ: \(fmt(vpn.snapshot.silverPerHour))")
+            Text("⏱️ Phiên: \(vpn.snapshot.elapsedMinutes) phút")
+        }
+        .font(.system(size: 13.5))
+        .foregroundColor(.white)
+    }
+
+    private var dpsTabView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if vpn.snapshot.partyDps.isEmpty && vpn.snapshot.otherDps.isEmpty {
+                Text("⚔️ Chưa có dữ liệu Dame / Heal của người chơi trong map.")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+            } else {
+                if !vpn.snapshot.partyDps.isEmpty {
+                    Text("👥 Party của tôi:").font(.system(size: 12.5, weight: .bold)).foregroundColor(gold)
+                    ForEach(Array(vpn.snapshot.partyDps.enumerated()), id: \.element.id) { idx, m in
+                        Text("\(idx + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s · \(m.pct)%)\(m.healing > 0 ? " | 💚\(fmt(m.healing))" : "")")
+                            .font(.system(size: 12.5)).foregroundColor(.white)
+                    }
+                }
+                if !vpn.snapshot.otherDps.isEmpty {
+                    Text("👤 Ngoài Party:").font(.system(size: 12.5, weight: .bold)).foregroundColor(gold).padding(.top, 4)
+                    ForEach(Array(vpn.snapshot.otherDps.enumerated()), id: \.element.id) { idx, m in
+                        Text("\(idx + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s · \(m.pct)%)\(m.healing > 0 ? " | 💚\(fmt(m.healing))" : "")")
+                            .font(.system(size: 12.5)).foregroundColor(.white)
+                    }
+                }
+            }
+        }
+    }
+
+    private var mapTabView: some View {
+        Text(vpn.snapshot.mapSummaryText)
+            .font(.system(size: 12.8))
+            .foregroundColor(.white)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func itemRow(uniqueName: String, title: String, trailing: String?) -> some View {
+        HStack(spacing: 8) {
+            if let url = ItemRepository.iconURL(for: uniqueName) {
+                AsyncImage(url: url) { img in
+                    img.resizable().scaledToFit()
+                } placeholder: {
+                    RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
+                }
+                .frame(width: 26, height: 26)
+            }
+            Text(title)
+                .font(.system(size: 12.5))
+                .foregroundColor(.white)
+                .lineLimit(1)
+            Spacer()
+            if let t = trailing {
+                Text(t)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(goldLight)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(obsidian.opacity(0.75))
+        .cornerRadius(8)
+    }
+
+    private var dailyHistoryCard: some View {
+        let days = vpn.dailyHistory
+        let totalCount = days.count
+        let clampedIdx = min(selectedDayIndex, totalCount)
+        let rec: DailyRecordSnapshot? = totalCount == 0 ? nil : (clampedIdx == totalCount ? vpn.totals30Days : days[clampedIdx])
+        let headerText: String = {
+            if totalCount == 0 { return "📅 LỊCH SỬ NGÀY (0/30)" }
+            if clampedIdx == totalCount { return "📅 TỔNG \(totalCount) NGÀY (TỐI ĐA 30)" }
+            return "📅 NGÀY \(days[clampedIdx].date)\(clampedIdx == 0 ? " · Hôm nay" : "") (\(totalCount)/30)"
+        }()
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(headerText)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(gold)
+                Spacer()
+                Button("◀") { if selectedDayIndex < totalCount { selectedDayIndex += 1 } }
+                    .padding(.horizontal, 8).padding(.vertical, 4).background(obsidian).cornerRadius(6)
+                Button("▶") { if selectedDayIndex > 0 { selectedDayIndex -= 1 } }
+                    .padding(.horizontal, 8).padding(.vertical, 4).background(obsidian).cornerRadius(6)
+            }
+            if let r = rec {
+                Text("⛏️ Đã thu hoạch: \(fmt(r.gatherCount)) · Fame Gather: \(fmt(r.gatherFame))")
+                Text("💵 Profit Gather: \(fmt(r.gatherProfit)) Silver")
+                Text("🔴 Fame Đỏ: \(fmt(r.redFame)) · 🟡 Fame Vàng: \(fmt(r.yellowFame))")
+                Text("💰 Silver: \(fmt(r.silverGained)) · 🎒 Loot: \(fmt(r.lootCount)) món")
+            } else {
+                Text("Chưa có dữ liệu lưu theo ngày.").foregroundColor(.gray)
+            }
+        }
+        .font(.system(size: 12.5))
+        .foregroundColor(.white)
+        .padding(14)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderSlate, lineWidth: 1))
+        .cornerRadius(14)
+    }
+
+    private var logCard: some View {
+        Text(vpn.snapshot.lastLog)
+            .font(.system(size: 12))
+            .foregroundColor(Color(red: 0.22, green: 0.74, blue: 0.97))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(cardBg)
+            .cornerRadius(12)
+    }
+
+    private func buildPiPContent() -> (String, [String]) {
+        let s = vpn.snapshot
+        switch activeTab {
+        case 0:
+            return ("🟢 JS SCAN · CHỢ", [
+                "🏙️ Thành phố: \(s.currentCity)",
+                "📡 Gói UDP: \(fmt(s.packetsScanned))",
+                "💎 Giá bắt: \(fmt(s.pricesCaptured))",
+                "☁️ Đã gửi: \(fmt(s.pricesUploaded)) · \(s.lastSyncText)"
+            ])
+        case 1:
+            var lines = [
+                "⛏️ Đã thu hoạch: \(fmt(s.gatherCount))",
+                "⭐ Fame Gather: \(fmt(s.gatherFame))",
+                "💵 Profit: \(fmt(s.gatherProfit)) Silver",
+                "📈 Profit/h: \(fmt(s.gatherProfitPerHour)) Silver/h"
+            ]
+            for it in s.topGathered.prefix(4) {
+                lines.append("• \(it.displayName) ×\(fmt(it.quantity))")
+            }
+            return ("⛏️ JS SCAN · GATHER", lines)
+        case 2:
+            var lines = [String]()
+            for l in s.selfLoot.prefix(4) { lines.append("🎒 \(l.itemName) ×\(l.quantity)") }
+            for l in s.otherLoot.prefix(3) { lines.append("👥 \(l.looter) ← \(l.itemName) ×\(l.quantity)") }
+            if lines.isEmpty { lines.append("Chưa có lượt loot nào.") }
+            return ("🎒 JS SCAN · LOOT", lines)
+        case 3:
+            var lines = ["🟢\(s.chestGreen) · 🔵\(s.chestBlue) · 🟣\(s.chestPurple) · 🟡\(s.chestGold)"]
+            if let latest = s.chestLog.first {
+                lines.append("Loại: \(latest.chestColor) (\(latest.chestType))")
+                lines.append("Phẩm chất: \(latest.qualityLabel)")
+            }
+            return ("📦 JS SCAN · CHEST", lines)
+        case 4:
+            return ("⭐ JS SCAN · FAME", [
+                "🔴 Fame Đỏ: \(fmt(s.redFame))",
+                "🟡 Fame Vàng: \(fmt(s.yellowFame))",
+                "⚡ Fame/h: \(fmt(s.famePerHour))",
+                "💰 Silver: \(fmt(s.silverGained)) (\(fmt(s.silverPerHour))/h)"
+            ])
+        case 5:
+            var lines = [String]()
+            for (i, m) in s.partyDps.prefix(5).enumerated() {
+                lines.append("\(i + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s)")
+            }
+            if lines.isEmpty { lines.append("Chưa có dữ liệu DPS.") }
+            return ("⚔️ JS SCAN · DPS", lines)
+        default:
+            return ("🗺️ JS SCAN · MAP", s.mapSummaryText.split(separator: "\n").prefix(8).map(String.init))
+        }
+    }
+}

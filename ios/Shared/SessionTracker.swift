@@ -1,0 +1,944 @@
+import Foundation
+
+public struct MarketPriceUpdate {
+    public let itemId: String
+    public let city: String
+    public let sellPriceMin: Int64
+    public let buyPriceMax: Int64
+}
+
+/// Bộ theo dõi phiên chơi trực tiếp đầy đủ 7 tab cho iOS:
+/// Chợ · Gather & Câu cá · Loot (Tôi & Người khác) · Chest (Loại & Phẩm chất) · Fame/Silver · DPS · Map (Open World & Ava Road)
+public final class SessionTracker {
+    public static let shared = SessionTracker()
+
+    private struct DiscoveredItem {
+        let itemIndex: Int
+        let quantity: Int
+    }
+
+    private struct LootContainer {
+        let objectId: Int64
+        var slots: [Int64]
+    }
+
+    private struct GatherStats {
+        let uniqueName: String
+        let displayName: String
+        var quantity: Int64
+    }
+
+    private struct CombatStats {
+        let id: Int64
+        var name: String
+        var isParty: Bool
+        var damage: Int64
+        var healing: Int64
+    }
+
+    private let lock = NSLock()
+    private let serverUrl = "https://joy-6apy.onrender.com/api/albion-prices"
+    private let apiKey = "0634278"
+
+    private let clusterToCity: [String: String] = [
+        "0007": "Thetford", "7": "Thetford", "0301": "Thetford",
+        "1002": "Lymhurst", "1301": "Lymhurst",
+        "2004": "Bridgewatch", "2301": "Bridgewatch",
+        "3003": "Black Market", "3005": "Caerleon",
+        "3008": "Martlock", "3301": "Martlock",
+        "4002": "Fort Sterling", "4301": "Fort Sterling",
+        "5003": "Brecilien", "5000": "Brecilien"
+    ]
+
+    private var isRunning = false
+    private var currentCity = "Đang nhận diện..."
+    private var packetsScanned: Int64 = 0
+    private var pricesCaptured: Int64 = 0
+    private var pricesUploaded: Int64 = 0
+    private var lastSyncText = "Chưa gửi"
+    private var lastLog = "Sẵn sàng quét dữ liệu Albion Online."
+
+    private var sessionStartMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    private var combatStartMs: Int64 = 0
+    private var lastKnownSilver: Int64 = -1
+    private var selfObjectId: Int64 = -1
+    private var selfName: String = ""
+    private var selfInventoryGuid: String = ""
+    private var lastGatherActionMs: Int64 = 0
+    private var lastFishingFinishedMs: Int64 = 0
+
+    private var redFame: Int64 = 0
+    private var yellowFame: Int64 = 0
+    private var gatherFame: Int64 = 0
+    private var gatherCount: Int64 = 0
+    private var silverGained: Int64 = 0
+
+    private var chestGreen: Int64 = 0
+    private var chestBlue: Int64 = 0
+    private var chestPurple: Int64 = 0
+    private var chestGold: Int64 = 0
+
+    private var gatherItems: [String: GatherStats] = [:]
+    private var lootLog: [LootEntrySnapshot] = []
+    private var chestLog: [ChestEntrySnapshot] = []
+    private var chestByObjectId: [Int64: ChestEntrySnapshot] = [:]
+    private var discoveredItems: [Int64: DiscoveredItem] = [:]
+    private var lootBodies: [Int64: String] = [:]
+    private var itemContainers: [String: LootContainer] = [:]
+    private var lootContainerItems: [Int64: String] = [:]
+    private var recentSelfLootDedup: [String: Int64] = [:]
+
+    private var playerNames: [Int64: String] = [:]
+    private var playerGuids: [Int64: String] = [:]
+    private var partyGuids: Set<String> = []
+    private var partyNames: Set<String> = []
+    private var combatStats: [Int64: CombatStats] = [:]
+
+    private var pendingPrices: [String: MarketPriceUpdate] = [:]
+    private var lastSnapshotSaveMs: Int64 = 0
+    private var uploadTimer: DispatchSourceTimer?
+
+    private init() {}
+
+    private func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000.0) }
+
+    private func timeNowText() -> String {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm:ss"
+        return df.string(from: Date())
+    }
+
+    public func start() {
+        DailyStatsRepository.shared.initSync()
+        ItemRepository.shared.initAsync()
+        MapRepository.shared.initAsync()
+
+        lock.lock()
+        isRunning = true
+        lastLog = "🟢 Đang quét gói tin Albion Online (UDP 5055–5058)..."
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + 3, repeating: 3)
+        timer.setEventHandler { [weak self] in
+            self?.flushMarketPrices()
+            self?.forcePublishSnapshot()
+        }
+        timer.resume()
+        uploadTimer = timer
+    }
+
+    public func stop() {
+        uploadTimer?.cancel()
+        uploadTimer = nil
+        flushMarketPrices()
+
+        lock.lock()
+        isRunning = false
+        lastLog = "🔴 Đã dừng quét dữ liệu."
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    public func resetSession() {
+        lock.lock()
+        sessionStartMs = nowMs()
+        combatStartMs = 0
+        redFame = 0
+        yellowFame = 0
+        gatherFame = 0
+        gatherCount = 0
+        silverGained = 0
+        chestGreen = 0
+        chestBlue = 0
+        chestPurple = 0
+        chestGold = 0
+        gatherItems.removeAll()
+        lootLog.removeAll()
+        chestLog.removeAll()
+        chestByObjectId.removeAll()
+        combatStats.removeAll()
+        lastLog = "Đã reset phiên hiện tại."
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    public func incrementPackets() {
+        lock.lock()
+        packetsScanned += 1
+        if packetsScanned % 20 == 0 {
+            saveSnapshotLocked(force: false)
+        }
+        lock.unlock()
+    }
+
+    public func enqueueMarketPrice(_ update: MarketPriceUpdate) {
+        lock.lock()
+        pricesCaptured += 1
+        let key = "\(update.itemId)|\(update.city)"
+        pendingPrices[key] = update
+        lock.unlock()
+    }
+
+    public func resolveCityFromCluster(_ raw: String?) -> String? {
+        let clean = (raw ?? "").trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return nil }
+        let base = clean.split(separator: "@").first.map(String.init) ?? clean
+        let prefix = base.split(separator: "-").first.map(String.init) ?? base
+        if let city = clusterToCity[prefix] { return city }
+        let lower = clean.lowercased()
+        if lower.contains("blackmarket") || lower.contains("black market") { return "Black Market" }
+        if lower.contains("bridgewatch") { return "Bridgewatch" }
+        if lower.contains("fortsterling") || lower.contains("fort sterling") { return "Fort Sterling" }
+        if lower.contains("lymhurst") { return "Lymhurst" }
+        if lower.contains("martlock") { return "Martlock" }
+        if lower.contains("thetford") { return "Thetford" }
+        if lower.contains("caerleon") { return "Caerleon" }
+        if lower.contains("brecilien") { return "Brecilien" }
+        return nil
+    }
+
+    public func handleDecodedMessage(_ msg: Protocol18Decoder.DecodedMessage) {
+        let p = msg.params
+        if msg.msgType == 2 {
+            let opCode = intVal(p[253]) ?? msg.code
+            if opCode == 30 {
+                handleInventoryMoveItemRequest(p)
+            }
+            return
+        }
+        if msg.msgType == 3 {
+            let opCode = intVal(p[253]) ?? msg.code
+            switch opCode {
+            case 2: handleJoinResponse(p)
+            case 41: handleChangeClusterResponse(p)
+            case 81: handleAuctionResponse(p, isRequest: false)
+            case 82: handleAuctionResponse(p, isRequest: true)
+            default: break
+            }
+            return
+        }
+        if msg.msgType == 4 {
+            let evCode = intVal(p[252]) ?? msg.code
+            switch evCode {
+            case 6: handleHealthUpdate(p)
+            case 26: handleInventoryPutItem(p)
+            case 29: handleNewCharacter(p)
+            case 30, 32: handleDiscoveredItem(p)
+            case 61: handleHarvestFinished(p)
+            case 81: handleUpdateMoney(p)
+            case 82: handleUpdateFame(p)
+            case 84: handleUpdateReSpecPoints(p)
+            case 98: handleNewLoot(p)
+            case 99: handleAttachItemContainer(p)
+            case 100: handleDetachItemContainer(p)
+            case 117, 135, 392: handleNewLootChest(p)
+            case 230: handlePartyJoined(p)
+            case 232: handlePartyPlayerJoined(p)
+            case 278: handleGrabbedLoot(p)
+            case 357: handleFishingFinished(p)
+            case 393: handleUpdateLootChest(p)
+            case 448, 524: handleTunnelExit(p)
+            case 528: handleBrecilienPortal()
+            default: break
+            }
+        }
+    }
+
+    private func intVal(_ any: Any?) -> Int? {
+        if let n = any as? Int { return n }
+        if let n = any as? Int64 { return Int(n) }
+        if let n = any as? NSNumber { return n.intValue }
+        return nil
+    }
+
+    private func int64Val(_ any: Any?) -> Int64? {
+        if let n = any as? Int64 { return n }
+        if let n = any as? Int { return Int64(n) }
+        if let n = any as? NSNumber { return n.int64Value }
+        return nil
+    }
+
+    private func doubleVal(_ any: Any?) -> Double? {
+        if let n = any as? Double { return n }
+        if let n = any as? Float { return Double(n) }
+        if let n = any as? NSNumber { return n.doubleValue }
+        return nil
+    }
+
+    private func hexStr(_ any: Any?) -> String {
+        guard let data = any as? Data, !data.isEmpty else { return "" }
+        return data.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func isPartyMemberLocked(id: Int64, name: String) -> Bool {
+        if id == selfObjectId && selfObjectId > 0 { return true }
+        if !name.isEmpty && name == selfName { return true }
+        if !name.isEmpty && partyNames.contains(name) { return true }
+        if let guid = playerGuids[id], !guid.isEmpty, partyGuids.contains(guid) { return true }
+        return false
+    }
+
+    private func recordGatheredLocked(itemIndex: Int, quantity: Int64) {
+        guard itemIndex > 0, quantity > 0 else { return }
+        let entry = ItemRepository.shared.getEntry(itemIndex)
+        let uid = entry?.uniqueName ?? "ITEM_\(itemIndex)"
+        let displayName = ItemRepository.shared.getDisplayName(itemIndex)
+
+        lastGatherActionMs = nowMs()
+        gatherCount += quantity
+        var cur = gatherItems[uid] ?? GatherStats(uniqueName: uid, displayName: displayName, quantity: 0)
+        cur.quantity += quantity
+        gatherItems[uid] = cur
+
+        let cachedUnit = ItemRepository.shared.getCachedPrice(uid)
+        DailyStatsRepository.shared.addGather(qty: quantity, estProfit: cachedUnit * quantity)
+
+        if let e = entry {
+            ItemRepository.shared.fetchEstimatedPriceAsync(e.uniqueName) { [weak self] in
+                if cachedUnit == 0 {
+                    let fetched = ItemRepository.shared.getCachedPrice(e.uniqueName)
+                    if fetched > 0 {
+                        DailyStatsRepository.shared.addGather(qty: 0, estProfit: fetched * quantity)
+                    }
+                }
+                self?.forcePublishSnapshot()
+            }
+        }
+        saveSnapshotLocked(force: false)
+    }
+
+    private func handleHarvestFinished(_ p: [Int: Any]) {
+        guard let userId = int64Val(p[0]), let itemId = intVal(p[4]) else { return }
+        lock.lock()
+        if selfObjectId > 0 && userId != selfObjectId {
+            lock.unlock()
+            return
+        }
+        let total = max(1, (int64Val(p[5]) ?? 0) + (int64Val(p[6]) ?? 0) + (int64Val(p[7]) ?? 0))
+        recordGatheredLocked(itemIndex: itemId, quantity: total)
+        lock.unlock()
+    }
+
+    private func handleFishingFinished(_ p: [Int: Any]) {
+        if let ok = p[1] as? Bool, !ok { return }
+        lock.lock()
+        let now = nowMs()
+        lastFishingFinishedMs = now
+        lastGatherActionMs = now
+        if let fishId = intVal(p[2]) ?? intVal(p[3]), fishId > 0, ItemRepository.shared.getEntry(fishId) != nil {
+            recordGatheredLocked(itemIndex: fishId, quantity: 1)
+        }
+        lock.unlock()
+    }
+
+    private func handleInventoryPutItem(_ p: [Int: Any]) {
+        let objId = int64Val(p[0]) ?? 0
+        let targetGuid = hexStr(p[2])
+        lock.lock()
+        if !targetGuid.isEmpty && selfInventoryGuid.isEmpty { selfInventoryGuid = targetGuid }
+        if objId > 0, let source = lootContainerItems.removeValue(forKey: objId), let item = discoveredItems[objId] {
+            let uid = ItemRepository.shared.getUniqueName(item.itemIndex) ?? ""
+            let name = ItemRepository.shared.getDisplayName(item.itemIndex)
+            addLootEntryLocked(looter: selfName.isEmpty ? "Tôi" : selfName, itemName: name, uniqueName: uid, quantity: item.quantity, source: source, isSelf: true)
+        }
+        if nowMs() - lastFishingFinishedMs <= 4000,
+           let itemId = intVal(p[1]) ?? intVal(p[2]),
+           let uid = ItemRepository.shared.getUniqueName(itemId),
+           (uid.contains("_FISH_") || uid.contains("_SEAWEED")) {
+            let qty = min(20, max(1, int64Val(p[2]) ?? int64Val(p[3]) ?? 1))
+            recordGatheredLocked(itemIndex: itemId, quantity: qty)
+        }
+        lock.unlock()
+    }
+
+    private func handleJoinResponse(_ p: [Int: Any]) {
+        lock.lock()
+        let userId = int64Val(p[0])
+        let guidHex = hexStr(p[1])
+        let username = (p[2] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        if let uid = userId, !username.isEmpty {
+            selfObjectId = uid
+            selfName = username
+            playerNames[uid] = username
+            if !guidHex.isEmpty {
+                playerGuids[uid] = guidHex
+                partyGuids.insert(guidHex)
+            }
+            partyNames.insert(username)
+        }
+        let mapIndex = p[8].map { "\($0)" }
+        let zone = MapRepository.shared.onEnteredCluster(mapIndex)
+        if let city = resolveCityFromCluster(mapIndex) {
+            currentCity = city
+            lastLog = "Tự động nhận diện: \(city)"
+        } else if let z = zone {
+            lastLog = "📍 Map: \(z.name)"
+        }
+        if let rawSilver = int64Val(p[33]), rawSilver > 0 {
+            lastKnownSilver = rawSilver / 10000
+        }
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    private func handleChangeClusterResponse(_ p: [Int: Any]) {
+        lock.lock()
+        playerNames.removeAll()
+        playerGuids.removeAll()
+        lootBodies.removeAll()
+        itemContainers.removeAll()
+        lootContainerItems.removeAll()
+        chestByObjectId.removeAll()
+        if discoveredItems.count > 500 { discoveredItems.removeAll() }
+        if selfObjectId > 0 && !selfName.isEmpty { playerNames[selfObjectId] = selfName }
+
+        let clusterRaw = p[0].map { "\($0)" }
+        let zone = MapRepository.shared.onEnteredCluster(clusterRaw)
+        if let city = resolveCityFromCluster(clusterRaw) {
+            currentCity = city
+            lastLog = "Đã di chuyển tới: \(city)"
+        } else if let z = zone {
+            lastLog = "📍 Đang ở: \(z.name)"
+        }
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    private func handleTunnelExit(_ p: [Int: Any]) {
+        if let dest = MapRepository.shared.onSawTunnelExit(p) {
+            lock.lock()
+            lastLog = "🟣 Nối cổng Ava: \(MapRepository.shared.currentZoneName) ↔ \(dest)"
+            saveSnapshotLocked(force: true)
+            lock.unlock()
+        }
+    }
+
+    private func handleBrecilienPortal() {
+        if MapRepository.shared.markBrecilienPortalInCurrentZone() {
+            lock.lock()
+            lastLog = "🌀 Phát hiện cổng về Brecilien tại \(MapRepository.shared.currentZoneName)!"
+            saveSnapshotLocked(force: true)
+            lock.unlock()
+        }
+    }
+
+    private func handleAuctionResponse(_ p: [Int: Any], isRequest: Bool) {
+        guard let rawOrders = p[0] as? [Any] else { return }
+        var offers = [String: Int64]()
+        var requests = [String: Int64]()
+
+        lock.lock()
+        let fallbackCity = currentCity
+        lock.unlock()
+
+        for entry in rawOrders {
+            guard let jsonStr = entry as? String,
+                  let data = jsonStr.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            let itemId = (obj["ItemTypeId"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let quality = (obj["QualityLevel"] as? NSNumber)?.intValue ?? 1
+            guard !itemId.isEmpty, quality == 1 else { continue }
+            let rawPrice = (obj["UnitPriceSilver"] as? NSNumber)?.int64Value ?? 0
+            let silver = rawPrice >= 10000 ? rawPrice / 10000 : rawPrice
+            guard silver > 0 else { continue }
+
+            let locCity = resolveCityFromCluster(obj["LocationId"].map { "\($0)" })
+            if let lc = locCity {
+                lock.lock()
+                currentCity = lc
+                lock.unlock()
+            }
+            let city = locCity ?? fallbackCity
+            guard !city.isEmpty, city != "Đang nhận diện..." else { continue }
+
+            let aType = ((obj["AuctionType"] as? String) ?? (isRequest ? "request" : "offer")).lowercased()
+            let key = "\(itemId)|\(city)"
+            if aType == "request" {
+                requests[key] = max(requests[key] ?? 0, silver)
+            } else {
+                offers[key] = min(offers[key] ?? Int64.max, silver)
+            }
+        }
+
+        let allKeys = Set(offers.keys).union(requests.keys)
+        for key in allKeys {
+            let parts = key.split(separator: "|").map(String.init)
+            guard parts.count == 2 else { continue }
+            enqueueMarketPrice(MarketPriceUpdate(itemId: parts[0], city: parts[1], sellPriceMin: offers[key] ?? 0, buyPriceMax: requests[key] ?? 0))
+        }
+    }
+
+    private func handleNewCharacter(_ p: [Int: Any]) {
+        guard let id = int64Val(p[0]),
+              let name = (p[1] as? String)?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
+        let guidHex = hexStr(p[7])
+        lock.lock()
+        playerNames[id] = name
+        if !guidHex.isEmpty { playerGuids[id] = guidHex }
+        let inParty = isPartyMemberLocked(id: id, name: name)
+        if var st = combatStats[id] {
+            st.name = name
+            st.isParty = inParty
+            combatStats[id] = st
+        }
+        lock.unlock()
+    }
+
+    private func handlePartyJoined(_ p: [Int: Any]) {
+        lock.lock()
+        partyGuids.removeAll()
+        partyNames.removeAll()
+        if !selfName.isEmpty { partyNames.insert(selfName) }
+        if let guids = p[4] as? [Any] {
+            for g in guids {
+                let h = hexStr(g)
+                if !h.isEmpty { partyGuids.insert(h) }
+            }
+        }
+        if let names = p[5] as? [Any] {
+            for n in names {
+                if let s = (n as? String)?.trimmingCharacters(in: .whitespaces), !s.isEmpty {
+                    partyNames.insert(s)
+                }
+            }
+        }
+        for (id, var st) in combatStats {
+            st.isParty = isPartyMemberLocked(id: id, name: st.name)
+            combatStats[id] = st
+        }
+        lock.unlock()
+    }
+
+    private func handlePartyPlayerJoined(_ p: [Int: Any]) {
+        let guidHex = hexStr(p[1])
+        let name = (p[2] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        lock.lock()
+        if !guidHex.isEmpty { partyGuids.insert(guidHex) }
+        if !name.isEmpty {
+            partyNames.insert(name)
+            for (id, var st) in combatStats where st.name == name {
+                st.isParty = true
+                combatStats[id] = st
+            }
+        }
+        lock.unlock()
+    }
+
+    private func handleHealthUpdate(_ p: [Int: Any]) {
+        guard let delta = doubleVal(p[2]), delta != 0,
+              let causerId = int64Val(p[6]), causerId > 0 else { return }
+        let amount = Int64(abs(delta))
+        guard amount > 0 && amount <= 500_000 else { return }
+
+        lock.lock()
+        guard let realName = playerNames[causerId] else {
+            lock.unlock()
+            return
+        }
+        if combatStartMs == 0 { combatStartMs = nowMs() }
+        let inParty = isPartyMemberLocked(id: causerId, name: realName)
+        var st = combatStats[causerId] ?? CombatStats(id: causerId, name: realName, isParty: inParty, damage: 0, healing: 0)
+        st.name = realName
+        st.isParty = inParty
+        if delta < 0 { st.damage += amount } else { st.healing += amount }
+        combatStats[causerId] = st
+        saveSnapshotLocked(force: false)
+        lock.unlock()
+    }
+
+    private func handleUpdateFame(_ p: [Int: Any]) {
+        let rawZone = int64Val(p[2]) ?? 0
+        let isPrem = (p[5] as? Bool) == true
+        let rawSatchel = int64Val(p[10]) ?? 0
+        var gain = rawZone / 10000
+        if isPrem { gain = (gain * 15) / 10 }
+        gain += rawSatchel / 10000
+        guard gain > 0 else { return }
+
+        lock.lock()
+        redFame += gain
+        DailyStatsRepository.shared.addRedFame(gain)
+        if nowMs() - lastGatherActionMs <= 3500 {
+            gatherFame += gain
+            DailyStatsRepository.shared.addGatherFame(gain)
+        }
+        saveSnapshotLocked(force: false)
+        lock.unlock()
+    }
+
+    private func handleUpdateReSpecPoints(_ p: [Int: Any]) {
+        let credits = (int64Val(p[2]) ?? 0) / 10000
+        guard credits > 0 else { return }
+        lock.lock()
+        yellowFame += credits
+        DailyStatsRepository.shared.addYellowFame(credits)
+        saveSnapshotLocked(force: false)
+        lock.unlock()
+    }
+
+    private func handleUpdateMoney(_ p: [Int: Any]) {
+        guard let raw = int64Val(p[1]) else { return }
+        let current = raw / 10000
+        guard current >= 0 else { return }
+        lock.lock()
+        let prev = lastKnownSilver
+        lastKnownSilver = current
+        if prev >= 0 && current > prev {
+            let delta = current - prev
+            if delta > 0 && delta <= 500_000_000 {
+                silverGained += delta
+                DailyStatsRepository.shared.addSilver(delta)
+                saveSnapshotLocked(force: false)
+            }
+        }
+        lock.unlock()
+    }
+
+    private func handleDiscoveredItem(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]), objId > 0, let idx = intVal(p[1]), idx > 0 else { return }
+        let qty = max(1, intVal(p[2]) ?? 1)
+        lock.lock()
+        discoveredItems[objId] = DiscoveredItem(itemIndex: idx, quantity: qty)
+        if discoveredItems.count > 1500 { discoveredItems.removeAll() }
+        lock.unlock()
+    }
+
+    private func handleNewLoot(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]) else { return }
+        let body = (p[3] as? String)?.trimmingCharacters(in: .whitespaces)
+        lock.lock()
+        lootBodies[objId] = (body?.isEmpty == false) ? body! : "Quái / Xác"
+        lock.unlock()
+    }
+
+    private func handleAttachItemContainer(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]) else { return }
+        let guid = hexStr(p[1])
+        guard !guid.isEmpty else { return }
+        var slots = [Int64]()
+        if let arr = p[3] as? [Any] {
+            for el in arr { slots.append(int64Val(el) ?? 0) }
+        } else if let data = p[3] as? Data {
+            for b in data { slots.append(Int64(b)) }
+        }
+        guard !slots.isEmpty else { return }
+        lock.lock()
+        itemContainers[guid] = LootContainer(objectId: objId, slots: slots)
+        if guid != selfInventoryGuid {
+            let src = lootBodies[objId] ?? "Quái / Rương"
+            for id in slots where id > 0 { lootContainerItems[id] = src }
+        }
+        lock.unlock()
+    }
+
+    private func handleDetachItemContainer(_ p: [Int: Any]) {
+        let guid = hexStr(p[0])
+        guard !guid.isEmpty else { return }
+        lock.lock()
+        itemContainers.removeValue(forKey: guid)
+        lock.unlock()
+    }
+
+    private func handleInventoryMoveItemRequest(_ p: [Int: Any]) {
+        guard let fromSlot = intVal(p[0]) else { return }
+        let fromGuid = hexStr(p[1])
+        let toGuid = hexStr(p[4])
+        guard !fromGuid.isEmpty, fromGuid != toGuid else { return }
+
+        lock.lock()
+        guard fromGuid != selfInventoryGuid,
+              var container = itemContainers[fromGuid],
+              fromSlot >= 0 && fromSlot < container.slots.count else {
+            lock.unlock()
+            return
+        }
+        let itemObjId = container.slots[fromSlot]
+        guard itemObjId > 0, let item = discoveredItems[itemObjId] else {
+            lock.unlock()
+            return
+        }
+        if !toGuid.isEmpty { selfInventoryGuid = toGuid }
+        container.slots[fromSlot] = 0
+        itemContainers[fromGuid] = container
+        lootContainerItems.removeValue(forKey: itemObjId)
+
+        let src = lootBodies[container.objectId] ?? "Quái / Rương"
+        let uid = ItemRepository.shared.getUniqueName(item.itemIndex) ?? ""
+        let name = ItemRepository.shared.getDisplayName(item.itemIndex)
+        addLootEntryLocked(looter: selfName.isEmpty ? "Tôi" : selfName, itemName: name, uniqueName: uid, quantity: item.quantity, source: src, isSelf: true)
+        lock.unlock()
+    }
+
+    private func mapChestQuality(_ raw: Int?) -> (String, String)? {
+        switch raw {
+        case 0: return ("GREEN", "🟢 Green")
+        case 1: return ("BLUE", "🔵 Blue")
+        case 2: return ("PURPLE", "🟣 Purple")
+        case 3: return ("GOLD", "🟡 Gold")
+        default: return nil
+        }
+    }
+
+    private func incChestCountLocked(_ q: String) {
+        switch q {
+        case "GOLD": chestGold += 1
+        case "PURPLE": chestPurple += 1
+        case "BLUE": chestBlue += 1
+        case "GREEN": chestGreen += 1
+        default: break
+        }
+    }
+
+    private func handleNewLootChest(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]) else { return }
+        let uName = (p[3] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let uLoc = (p[4] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let combined = "\(uName) \(uLoc)".uppercased()
+
+        let chestColor: String
+        if combined.contains("LEGENDARY") { chestColor = "🟡 Rương Gold" }
+        else if combined.contains("RARE") { chestColor = "🟣 Rương Purple" }
+        else if combined.contains("UNCOMMON") { chestColor = "🔵 Rương Blue" }
+        else { chestColor = "🟢 Rương Green" }
+
+        let chestType: String
+        if combined.contains("BOOKCHEST") { chestType = "Sách" }
+        else if combined.contains("CORRUPTED") { chestType = "Corrupted" }
+        else if combined.contains("MISTS") { chestType = "Mists" }
+        else if combined.contains("STATIC") { chestType = "Static" }
+        else if combined.contains("AVALON") || combined.contains("ROADS") { chestType = "Ava" }
+        else if combined.contains("GROUP") { chestType = "Group" }
+        else if combined.contains("SOLO") { chestType = "Solo" }
+        else { chestType = "Dungeon" }
+
+        let rawQ = intVal(p[21]) ?? (uName.uppercased().hasPrefix("STATIC_") ? intVal(p[23]) : nil)
+        let mapped = mapChestQuality(rawQ)
+
+        lock.lock()
+        lootBodies[objId] = "Rương Loot"
+        if let existing = chestByObjectId[objId] {
+            if existing.quality == "PENDING", let m = mapped {
+                incChestCountLocked(m.0)
+                let updated = ChestEntrySnapshot(objectId: objId, timeText: existing.timeText, chestColor: existing.chestColor, chestType: existing.chestType, quality: m.0, qualityLabel: m.1, zoneName: existing.zoneName)
+                chestByObjectId[objId] = updated
+                if let idx = chestLog.firstIndex(where: { $0.objectId == objId }) { chestLog[idx] = updated }
+                lastLog = "📦 \(existing.chestColor) (\(existing.chestType)) → \(m.1)"
+                saveSnapshotLocked(force: true)
+            }
+            lock.unlock()
+            return
+        }
+
+        if let m = mapped { incChestCountLocked(m.0) }
+        let entry = ChestEntrySnapshot(
+            objectId: objId,
+            timeText: timeNowText(),
+            chestColor: chestColor,
+            chestType: chestType,
+            quality: mapped?.0 ?? "PENDING",
+            qualityLabel: mapped?.1 ?? "⏳ Chờ roll phẩm chất...",
+            zoneName: MapRepository.shared.currentZoneName
+        )
+        chestByObjectId[objId] = entry
+        chestLog.insert(entry, at: 0)
+        if chestLog.count > 40 { chestLog.removeLast() }
+        lastLog = "📦 \(chestColor) (\(chestType)) → \(entry.qualityLabel)"
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    private func handleUpdateLootChest(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]), let m = mapChestQuality(intVal(p[13])) else { return }
+        lock.lock()
+        if let existing = chestByObjectId[objId] {
+            if existing.quality != m.0 {
+                if existing.quality == "PENDING" { incChestCountLocked(m.0) }
+                let updated = ChestEntrySnapshot(objectId: objId, timeText: existing.timeText, chestColor: existing.chestColor, chestType: existing.chestType, quality: m.0, qualityLabel: m.1, zoneName: existing.zoneName)
+                chestByObjectId[objId] = updated
+                if let idx = chestLog.firstIndex(where: { $0.objectId == objId }) { chestLog[idx] = updated }
+                lastLog = "📦 \(existing.chestColor) (\(existing.chestType)) → \(m.1)"
+                saveSnapshotLocked(force: true)
+            }
+            lock.unlock()
+            return
+        }
+        incChestCountLocked(m.0)
+        let entry = ChestEntrySnapshot(objectId: objId, timeText: timeNowText(), chestColor: "📦 Rương Dungeon", chestType: "Dungeon", quality: m.0, qualityLabel: m.1, zoneName: MapRepository.shared.currentZoneName)
+        chestByObjectId[objId] = entry
+        chestLog.insert(entry, at: 0)
+        if chestLog.count > 40 { chestLog.removeLast() }
+        lastLog = "📦 Rương → \(m.1)"
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    private func addLootEntryLocked(looter: String, itemName: String, uniqueName: String, quantity: Int, source: String, isSelf: Bool) {
+        if isSelf {
+            let now = nowMs()
+            let key = "\(uniqueName)|\(itemName)|\(quantity)"
+            if let prev = recentSelfLootDedup[key], now - prev < 2500 { return }
+            recentSelfLootDedup[key] = now
+        }
+        let entry = LootEntrySnapshot(
+            id: UUID().uuidString,
+            timeText: timeNowText(),
+            looter: looter,
+            itemName: itemName,
+            uniqueName: uniqueName,
+            quantity: max(1, quantity),
+            source: source,
+            isSelf: isSelf
+        )
+        lootLog.insert(entry, at: 0)
+        if lootLog.count > 120 { lootLog.removeLast() }
+        if isSelf { DailyStatsRepository.shared.addLoot(Int64(max(1, quantity))) }
+        saveSnapshotLocked(force: true)
+    }
+
+    private func handleGrabbedLoot(_ p: [Int: Any]) {
+        let isSilver = (p[3] as? Bool) == true
+        guard let looter = (p[2] as? String)?.trimmingCharacters(in: .whitespaces), !looter.isEmpty else { return }
+        let rawQty = int64Val(p[5]) ?? 1
+
+        if isSilver {
+            let silver = rawQty >= 10000 ? rawQty / 10000 : rawQty
+            if silver > 0 {
+                lock.lock()
+                silverGained += silver
+                DailyStatsRepository.shared.addSilver(silver)
+                saveSnapshotLocked(force: false)
+                lock.unlock()
+            }
+            return
+        }
+
+        let source = ((p[1] as? String)?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 } ?? "Quái / Rương"
+        let itemNum = intVal(p[4])
+        let itemStr = (p[4] as? String)?.trimmingCharacters(in: .whitespaces)
+        let itemName = (itemNum != nil && itemNum! > 0) ? ItemRepository.shared.getDisplayName(itemNum) : (itemStr?.isEmpty == false ? itemStr! : "Unknown Item")
+        let uid = (itemNum != nil && itemNum! > 0) ? (ItemRepository.shared.getUniqueName(itemNum) ?? "") : ((itemStr?.hasPrefix("T") == true && itemStr?.contains("_") == true) ? itemStr! : "")
+
+        lock.lock()
+        let isSelf = !selfName.isEmpty && looter.caseInsensitiveCompare(selfName) == .orderedSame
+        if let num = itemNum, isSelf, nowMs() - lastFishingFinishedMs <= 5000,
+           (uid.contains("_FISH_") || uid.contains("_SEAWEED")) {
+            recordGatheredLocked(itemIndex: num, quantity: max(1, rawQty))
+        }
+        addLootEntryLocked(looter: looter, itemName: itemName, uniqueName: uid, quantity: Int(max(1, rawQty)), source: source, isSelf: isSelf)
+        lock.unlock()
+    }
+
+    private func flushMarketPrices() {
+        lock.lock()
+        if pendingPrices.isEmpty {
+            lock.unlock()
+            return
+        }
+        let batch = Array(pendingPrices.values)
+        pendingPrices.removeAll()
+        lock.unlock()
+
+        guard let url = URL(string: serverUrl) else { return }
+        let arr: [[String: Any]] = batch.map {
+            [
+                "item_id": $0.itemId,
+                "city": $0.city,
+                "sell_price_min": $0.sellPriceMin,
+                "buy_price_max": $0.buyPriceMax
+            ]
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["prices": arr]) else { return }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = body
+        req.timeoutInterval = 8
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, _ in
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), let self = self else { return }
+            self.lock.lock()
+            self.pricesUploaded += Int64(batch.count)
+            self.lastSyncText = self.timeNowText()
+            self.saveSnapshotLocked(force: true)
+            self.lock.unlock()
+        }.resume()
+    }
+
+    public func forcePublishSnapshot() {
+        lock.lock()
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+    }
+
+    private func saveSnapshotLocked(force: Bool) {
+        let now = nowMs()
+        if !force && now - lastSnapshotSaveMs < 600 { return }
+        lastSnapshotSaveMs = now
+
+        let elapsedSec = max(1, (now - sessionStartMs) / 1000)
+        let combatSec = combatStartMs > 0 ? max(1, (now - combatStartMs) / 1000) : 1
+
+        var gProfit: Int64 = 0
+        var topG = [GatherItemSnapshot]()
+        for item in gatherItems.values {
+            let unit = ItemRepository.shared.getCachedPrice(item.uniqueName)
+            let est = unit * item.quantity
+            gProfit += est
+            topG.append(GatherItemSnapshot(uniqueName: item.uniqueName, displayName: item.displayName, quantity: item.quantity, estimatedValue: est))
+        }
+        topG.sort { max(1, $0.estimatedValue) > max(1, $1.estimatedValue) }
+
+        let allDmg = max(1, combatStats.values.reduce(0) { $0 + $1.damage })
+        let partyList = combatStats.values.filter { $0.isParty && ($0.damage > 0 || $0.healing > 0) }
+            .sorted { ($0.damage + $0.healing) > ($1.damage + $1.healing) }
+            .prefix(10)
+            .map { CombatMemberSnapshot(id: $0.id, name: $0.name, isParty: true, damage: $0.damage, healing: $0.healing, dps: $0.damage / combatSec, hps: $0.healing / combatSec, pct: Int(($0.damage * 100) / allDmg)) }
+
+        let otherList = combatStats.values.filter { !$0.isParty && ($0.damage > 0 || $0.healing > 0) }
+            .sorted { ($0.damage + $0.healing) > ($1.damage + $1.healing) }
+            .prefix(10)
+            .map { CombatMemberSnapshot(id: $0.id, name: $0.name, isParty: false, damage: $0.damage, healing: $0.healing, dps: $0.damage / combatSec, hps: $0.healing / combatSec, pct: Int(($0.damage * 100) / allDmg)) }
+
+        var snap = LiveScanSnapshot()
+        snap.isRunning = isRunning
+        snap.currentCity = currentCity
+        snap.packetsScanned = packetsScanned
+        snap.pricesCaptured = pricesCaptured
+        snap.pricesUploaded = pricesUploaded
+        snap.lastSyncText = lastSyncText
+        snap.lastLog = lastLog
+
+        snap.gatherCount = gatherCount
+        snap.gatherFame = gatherFame
+        snap.gatherProfit = gProfit
+        snap.gatherProfitPerHour = (gProfit * 3600) / elapsedSec
+        snap.topGathered = Array(topG.prefix(20))
+
+        snap.selfLoot = Array(lootLog.filter { $0.isSelf }.prefix(25))
+        snap.otherLoot = Array(lootLog.filter { !$0.isSelf }.prefix(25))
+
+        snap.chestGreen = chestGreen
+        snap.chestBlue = chestBlue
+        snap.chestPurple = chestPurple
+        snap.chestGold = chestGold
+        snap.chestLog = Array(chestLog.prefix(25))
+
+        snap.redFame = redFame
+        snap.yellowFame = yellowFame
+        snap.famePerHour = ((redFame + yellowFame) * 3600) / elapsedSec
+        snap.silverGained = silverGained
+        snap.silverPerHour = (silverGained * 3600) / elapsedSec
+        snap.elapsedMinutes = elapsedSec / 60
+
+        snap.partyDps = Array(partyList)
+        snap.otherDps = Array(otherList)
+
+        snap.mapSummaryText = MapRepository.shared.buildMapSummaryText()
+        snap.updatedAtMs = now
+        SharedStore.saveSnapshot(snap)
+    }
+}

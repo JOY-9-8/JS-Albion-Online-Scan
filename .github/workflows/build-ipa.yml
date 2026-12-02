@@ -1,0 +1,70 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ipa.yml'
+      - 'app/src/main/assets/items_index.tsv'
+      - 'app/src/main/assets/world_graph.tsv'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare shared Albion datasets
+        run: |
+          mkdir -p ios/Resources
+          cp app/src/main/assets/items_index.tsv ios/Resources/items_index.tsv
+          cp app/src/main/assets/world_graph.tsv ios/Resources/world_graph.tsv
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned iOS Release app
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project JSAlbionScan.xcodeproj \
+            -scheme JSAlbionScan \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package IPA for Sideloadly
+        run: |
+          mkdir -p build_ipa/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/JSAlbionScan.app build_ipa/Payload/
+          cd build_ipa
+          zip -r ../JS-Albion-Online-Scan.ipa Payload
+          ls -lh ../JS-Albion-Online-Scan.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JS-Albion-Online-Scan-IPA
+          path: JS-Albion-Online-Scan.ipa
+
+      - name: Attach IPA to Latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: JS-Albion-Online-Scan.ipa
+          make_latest: true
