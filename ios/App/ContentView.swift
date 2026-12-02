@@ -108,7 +108,7 @@ struct ContentView: View {
                 if pip.isPiPActive {
                     pip.stopPiP()
                 } else {
-                    pip.startPiP { buildPiPContent() }
+                    pip.startPiP { self.buildPiPContent() }
                 }
             }) {
                 Text(pip.isPiPActive ? "📺 Tắt PiP" : "📺 Bật PiP")
