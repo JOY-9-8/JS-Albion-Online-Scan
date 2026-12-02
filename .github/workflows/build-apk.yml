@@ -32,13 +32,7 @@ jobs:
         if: steps.keystore-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p .keystore
-          keytool -genkeypair -v \
-            -keystore .keystore/release.jks \
-            -alias jsalbionscan \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass tncAlbionScan2026 \
-            -keypass tncAlbionScan2026 \
-            -dname "CN=JS Albion Online Scan, OU=TNC, O=TNC Guild, L=HoChiMinh, ST=HCM, C=VN"
+          keytool -genkeypair -v -keystore .keystore/release.jks -alias jsalbionscan -keyalg RSA -keysize 2048 -validity 10000 -storepass tncAlbionScan2026 -keypass tncAlbionScan2026 -dname "CN=JS Albion Online Scan, OU=TNC, O=TNC Guild, L=HoChiMinh, ST=HCM, C=VN"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -66,12 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: JS Albion Online Scan v2.0.0 (Signed Release APK)
-          body: |
-            Bản phát hành ký Release cố định (`v2.0.0`):
-            - Logo ứng dụng mới thiết kế bằng AI
-            - Bảng nổi 4 tab: Chợ · Loot · Fame (Đỏ/Vàng + /giờ) & Silver (+ /giờ) · DPS/Heal Meter Party
-            - Chuyển tiếp đầy đủ TCP + UDP
-            - Từ bản v2.0.0 trở đi dùng chung chữ ký Release cố định để cài đè mượt mà.
+          name: "JS Albion Online Scan v2.0.0"
+          body: "Signed Release APK v2.0.0 - Logo AI, Cho, Loot, Fame/h, Silver/h, DPS/Heal Meter Party"
           files: JS-Albion-Online-Scan.apk
           make_latest: true
