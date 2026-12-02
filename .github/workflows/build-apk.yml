@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.7.0"
-          body: "Signed Release APK v2.7.0 - Them tab Map (1,427 map Open World + Ava Road), tu dong noi cong Ava Road trong map dang o & goi y tuyen duong thoat gank an toan gan nhat"
+          name: "JS Albion Online Scan v2.8.0"
+          body: "Signed Release APK v2.8.0 - Hien thi chi tiet Ava Road (Tier, Ruong Green/Blue/Gold, Bai Gather Lon/Nho, Cong Brecilien), tuyen duong an toan KHONG chi vao Static va tach rieng nhan Static: <Ten Static>"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

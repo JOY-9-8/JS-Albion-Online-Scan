@@ -824,20 +824,33 @@ class FloatingOverlayController(
 
     private fun buildMapText(): String {
         val curId = MapRepository.currentClusterId
-        val curName = MapRepository.currentZoneName
-        val curBadge = MapRepository.getZoneBadge(MapRepository.currentZoneType)
+        val curNode = MapRepository.getZone(curId)
+        val curName = curNode?.name ?: MapRepository.currentZoneName
+        val curType = curNode?.type ?: MapRepository.currentZoneType
+        val curBadge = MapRepository.getZoneBadge(curType)
+        val tierSuffix = if (!curNode?.tier.isNullOrEmpty()) " [${curNode?.tier}]" else ""
         val totalAva = MapRepository.getTotalActiveAvaLinks()
 
         val sb = StringBuilder()
-        sb.appendLine("📍 Hiện tại: $curBadge $curName")
+        sb.appendLine("📍 Hiện tại: $curBadge $curName$tierSuffix")
         sb.appendLine("🟣 Cổng Ava đã nối hôm nay: $totalAva")
 
-        if (curId.isEmpty()) {
+        if (curId.isEmpty() || curNode == null) {
             sb.append("👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.")
             return sb.toString().trimEnd()
         }
 
-        // 1) Tuyến đường thoát gank an toàn gần nhất (kết hợp Open World + Ava Road đã nối)
+        // 1) Chi tiết map Ava Road (Rương Green/Blue/Gold, Bãi Gather Lớn|Nhỏ, Cổng Brecilien, Tier)
+        if (curNode.type == "AVA") {
+            val hasBrec = MapRepository.hasBrecilienPortal(curId)
+            sb.appendLine()
+            sb.appendLine("🟣 THÔNG TIN AVA ROAD (${curNode.tier.ifEmpty { "Ava" }}):")
+            sb.appendLine("  📦 Rương: 🟢Green ${curNode.greenChests} · 🔵Blue ${curNode.blueChests} · 🟡Gold ${curNode.goldChests}")
+            sb.appendLine("  ⛏️ Gather: ${MapRepository.formatGatherSpots(curNode.gatherSpots)}")
+            sb.appendLine("  🌀 Cổng Brecilien: ${if (hasBrec) "✅ CÓ cổng về Brecilien" else "❌ Chưa thấy trong map"}")
+        }
+
+        // 2) Tuyến đường thoát gank an toàn gần nhất (KHÔNG BAO GIỜ chỉ vào Static Dungeon)
         val routes = MapRepository.findSafeEscapeRoutes(curId)
         if (routes.isNotEmpty()) {
             sb.appendLine()
@@ -853,7 +866,7 @@ class FloatingOverlayController(
             }
         }
 
-        // 2) Cổng Ava Road đang nối trực tiếp với map hiện tại
+        // 3) Cổng Ava Road đang nối trực tiếp với map hiện tại (kèm sẵn Tier/Rương/Gather trước khi vào!)
         val directAva = MapRepository.getDirectAvaConnections(curId)
         if (directAva.isNotEmpty()) {
             sb.appendLine()
@@ -864,19 +877,35 @@ class FloatingOverlayController(
                 val h = remMin / 60L
                 val m = remMin % 60L
                 val b = MapRepository.getZoneBadge(node.type)
-                sb.appendLine("  ↔ $b ${node.name} (~${h}h${m}p)")
+                val tag = MapRepository.formatAvaCompactTag(node)
+                val tagStr = if (tag.isNotEmpty()) " [$tag]" else ""
+                sb.appendLine("  ↔ $b ${node.name}$tagStr (~${h}h${m}p)")
             }
         }
 
-        // 3) Cổng Open World lân cận
-        val curNode = MapRepository.getZone(curId)
-        if (curNode != null && curNode.staticNeighbors.isNotEmpty()) {
-            val neighborNames = curNode.staticNeighbors.mapNotNull { nid ->
-                MapRepository.getZone(nid)?.let { "${MapRepository.getZoneBadge(it.type)}${it.name}" }
-            }.take(6)
-            if (neighborNames.isNotEmpty()) {
+        // 4) Tách riêng Cổng Open World và Static Dungeon
+        if (curNode.staticNeighbors.isNotEmpty()) {
+            val openWorldExits = ArrayList<String>()
+            val staticExits = ArrayList<String>()
+            for (nid in curNode.staticNeighbors) {
+                val n = MapRepository.getZone(nid) ?: continue
+                when (n.type) {
+                    "STATIC" -> {
+                        val t = if (n.tier.isNotEmpty()) " (${n.tier})" else ""
+                        staticExits.add("Static: ${n.name}$t")
+                    }
+                    "OTHER" -> continue
+                    else -> {
+                        openWorldExits.add("${MapRepository.getZoneBadge(n.type)}${n.name}")
+                    }
+                }
+            }
+            if (openWorldExits.isNotEmpty()) {
                 sb.appendLine()
-                sb.append("🚪 Cổng Open World: ${neighborNames.joinToString(", ")}")
+                sb.appendLine("🚪 Cổng Open World: ${openWorldExits.take(6).joinToString(", ")}")
+            }
+            if (staticExits.isNotEmpty()) {
+                sb.append("⚔️ ${staticExits.joinToString(" · ")}")
             }
         }
 

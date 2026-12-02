@@ -82,6 +82,7 @@ object SessionTracker {
     @Volatile private var evNewLootChest = 392
     @Volatile private var evNewTunnelExit = 448
     @Volatile private var evNewTunnelExitTemp = 524
+    @Volatile private var evNewMistsCityRoadsEntrance = 528
 
     @Volatile private var opJoin = 2
     @Volatile private var opInventoryMoveItem = 30
@@ -328,6 +329,7 @@ object SessionTracker {
                 evUpdateMoney -> handleUpdateMoney(p)
                 evOtherGrabbedLoot -> handleGrabbedLoot(p)
                 evNewTunnelExit, evNewTunnelExitTemp -> handleTunnelExit(p)
+                evNewMistsCityRoadsEntrance -> handleBrecilienPortal()
             }
         }
     }
@@ -474,6 +476,13 @@ object SessionTracker {
         val linkedDest = MapRepository.onSawTunnelExit(p)
         if (!linkedDest.isNullOrEmpty()) {
             ScanStats.log("🟣 Nối cổng Ava: ${MapRepository.currentZoneName} ↔ $linkedDest")
+            ScanStats.notifyListeners()
+        }
+    }
+
+    private fun handleBrecilienPortal() {
+        if (MapRepository.markBrecilienPortalInCurrentZone()) {
+            ScanStats.log("🌀 Phát hiện cổng về Brecilien tại ${MapRepository.currentZoneName}!")
             ScanStats.notifyListeners()
         }
     }
