@@ -65,9 +65,10 @@ object SessionTracker {
     data class ChestEntry(
         val objectId: Long,
         val timeText: String,
-        val rarity: String,      // GREEN, BLUE, PURPLE, GOLD, UNKNOWN
-        val rarityLabel: String, // 🟢 GREEN, 🔵 BLUE, 🟣 PURPLE, 🟡 GOLD
-        val chestType: String,   // Rương Solo, Rương Group, Rương Sách, ...
+        val chestColor: String,       // 🟢 Rương Green, 🔵 Rương Blue, 🟣 Rương Purple, 🟡 Rương Gold
+        val chestType: String,        // Solo, Group, Sách, Static, Ava...
+        @Volatile var quality: String,      // GREEN, BLUE, PURPLE, GOLD, PENDING
+        @Volatile var qualityLabel: String, // 🟢 Phẩm Green, 🔵 Phẩm Blue, 🟣 Phẩm Purple, 🟡 Phẩm Gold
         val zoneName: String
     )
 
@@ -90,6 +91,7 @@ object SessionTracker {
     @Volatile private var evOtherGrabbedLoot = 278
     @Volatile private var evFishingFinished = 357
     @Volatile private var evNewLootChest = 392
+    @Volatile private var evUpdateLootChest = 393
     @Volatile private var evNewTunnelExit = 448
     @Volatile private var evNewTunnelExitTemp = 524
     @Volatile private var evNewMistsCityRoadsEntrance = 528
@@ -143,7 +145,7 @@ object SessionTracker {
     val chestPurpleCount = AtomicLong(0L)
     val chestGoldCount = AtomicLong(0L)
 
-    private val seenChestObjectIds = ConcurrentHashMap.newKeySet<Long>()
+    private val chestByObjectId = ConcurrentHashMap<Long, ChestEntry>()
     private val gatherItems = ConcurrentHashMap<String, GatherItemStats>()
     private val discoveredItems = ConcurrentHashMap<Long, DiscoveredItem>()
     private val lootBodies = ConcurrentHashMap<Long, String>()
@@ -244,7 +246,7 @@ object SessionTracker {
         chestBlueCount.set(0L)
         chestPurpleCount.set(0L)
         chestGoldCount.set(0L)
-        seenChestObjectIds.clear()
+        chestByObjectId.clear()
         combatStats.clear()
         ScanStats.log("Đã reset toàn bộ thống kê phiên.")
         ScanStats.notifyListeners()
@@ -338,6 +340,7 @@ object SessionTracker {
                 evNewEquipmentItem, evNewSimpleItem -> handleDiscoveredItem(p)
                 evNewLoot -> handleNewLoot(p)
                 evNewLootChest, evNewTreasureChest, evNewMatchLootChest -> handleNewLootChest(p)
+                evUpdateLootChest -> handleUpdateLootChest(p)
                 evAttachItemContainer -> handleAttachItemContainer(p)
                 evDetachItemContainer -> handleDetachItemContainer(p)
                 evPartyJoined -> handlePartyJoined(p)
@@ -485,7 +488,7 @@ object SessionTracker {
         lootBodies.clear()
         itemContainers.clear()
         lootContainerItems.clear()
-        seenChestObjectIds.clear()
+        chestByObjectId.clear()
         if (discoveredItems.size > 500) discoveredItems.clear()
         if (selfObjectId > 0L && selfName.isNotEmpty()) {
             playerNames[selfObjectId] = selfName
@@ -709,71 +712,129 @@ object SessionTracker {
         lootBodies[objectId] = bodyName
     }
 
+    private fun mapChestQuality(rawCode: Int?): Pair<String, String>? {
+        return when (rawCode) {
+            0 -> "GREEN" to "🟢 Phẩm Green (Common)"
+            1 -> "BLUE" to "🔵 Phẩm Blue (Uncommon)"
+            2 -> "PURPLE" to "🟣 Phẩm Purple (Rare)"
+            3 -> "GOLD" to "🟡 Phẩm Gold (Legendary)"
+            else -> null
+        }
+    }
+
+    private fun incrementChestQualityCount(quality: String) {
+        when (quality) {
+            "GOLD" -> chestGoldCount.incrementAndGet()
+            "PURPLE" -> chestPurpleCount.incrementAndGet()
+            "BLUE" -> chestBlueCount.incrementAndGet()
+            "GREEN" -> chestGreenCount.incrementAndGet()
+        }
+    }
+
     private fun handleNewLootChest(p: Map<Int, Any?>) {
         val objectId = (p[0] as? Number)?.toLong() ?: return
         lootBodies[objectId] = "Rương Loot"
-
-        if (!seenChestObjectIds.add(objectId)) return
 
         val uniqueName = (p[3] as? String)?.trim().orEmpty()
         val uniqueLoc = (p[4] as? String)?.trim().orEmpty()
         val combined = "$uniqueName $uniqueLoc".uppercase()
 
-        val rawRarity = (p[21] as? Number)?.toInt()
-            ?: if (uniqueName.startsWith("STATIC_", ignoreCase = true)) (p[23] as? Number)?.toInt() else null
-
-        val rarity = when (rawRarity) {
-            0 -> "GREEN"
-            1 -> "BLUE"
-            2 -> "PURPLE"
-            3 -> "GOLD"
-            else -> when {
-                combined.contains("LEGENDARY") -> "GOLD"
-                combined.contains("RARE") -> "PURPLE"
-                combined.contains("UNCOMMON") -> "BLUE"
-                combined.contains("STANDARD") || combined.contains("COMMON") -> "GREEN"
-                else -> "GREEN"
-            }
-        }
-
-        val rarityLabel = when (rarity) {
-            "GOLD" -> "🟡 GOLD (Legendary)"
-            "PURPLE" -> "🟣 PURPLE (Rare)"
-            "BLUE" -> "🔵 BLUE (Uncommon)"
-            else -> "🟢 GREEN (Common)"
+        // 1) Loại / Màu rương gốc (từ tên rương)
+        val chestColor = when {
+            combined.contains("LEGENDARY") -> "🟡 Rương Gold"
+            combined.contains("RARE") -> "🟣 Rương Purple"
+            combined.contains("UNCOMMON") -> "🔵 Rương Blue"
+            else -> "🟢 Rương Green"
         }
 
         val chestType = when {
-            combined.contains("BOOKCHEST") -> "Rương Sách"
-            combined.contains("CORRUPTED") -> "Rương Corrupted"
-            combined.contains("MISTS") -> "Rương Mists"
-            combined.contains("STATIC") -> "Rương Static"
-            combined.contains("AVALON") || combined.contains("ROADS") -> "Rương Ava"
-            combined.contains("GROUP") -> "Rương Group"
-            combined.contains("SOLO") -> "Rương Solo"
-            else -> "Rương Dungeon"
+            combined.contains("BOOKCHEST") -> "Sách"
+            combined.contains("CORRUPTED") -> "Corrupted"
+            combined.contains("MISTS") -> "Mists"
+            combined.contains("STATIC") -> "Static"
+            combined.contains("AVALON") || combined.contains("ROADS") -> "Ava"
+            combined.contains("GROUP") -> "Group"
+            combined.contains("SOLO") -> "Solo"
+            else -> "Dungeon"
         }
 
-        when (rarity) {
-            "GOLD" -> chestGoldCount.incrementAndGet()
-            "PURPLE" -> chestPurpleCount.incrementAndGet()
-            "BLUE" -> chestBlueCount.incrementAndGet()
-            else -> chestGreenCount.incrementAndGet()
+        // 2) Phẩm chất thật sự của rương (p[21] hoặc p[23] nếu Static)
+        val rawQuality = (p[21] as? Number)?.toInt()
+            ?: if (uniqueName.startsWith("STATIC_", ignoreCase = true)) (p[23] as? Number)?.toInt() else null
+        val mapped = mapChestQuality(rawQuality)
+        val quality = mapped?.first ?: "PENDING"
+        val qualityLabel = mapped?.second ?: "⏳ Chờ roll phẩm chất..."
+
+        val existing = chestByObjectId[objectId]
+        if (existing != null) {
+            if (existing.quality == "PENDING" && mapped != null) {
+                existing.quality = quality
+                existing.qualityLabel = qualityLabel
+                incrementChestQualityCount(quality)
+                ScanStats.log("📦 ${existing.chestColor} (${existing.chestType}) → $qualityLabel")
+                ScanStats.notifyListeners()
+            }
+            return
+        }
+
+        if (mapped != null) {
+            incrementChestQualityCount(quality)
         }
 
         val entry = ChestEntry(
             objectId = objectId,
             timeText = timeFormat.format(Date()),
-            rarity = rarity,
-            rarityLabel = rarityLabel,
+            chestColor = chestColor,
             chestType = chestType,
+            quality = quality,
+            qualityLabel = qualityLabel,
             zoneName = MapRepository.currentZoneName
         )
+        chestByObjectId[objectId] = entry
         chestLog.add(0, entry)
         while (chestLog.size > 40) {
             chestLog.removeAt(chestLog.lastIndex)
         }
-        ScanStats.log("📦 $rarityLabel · $chestType")
+        ScanStats.log("📦 $chestColor ($chestType) → $qualityLabel")
+        ScanStats.notifyListeners()
+    }
+
+    private fun handleUpdateLootChest(p: Map<Int, Any?>) {
+        val objectId = (p[0] as? Number)?.toLong() ?: return
+        val rawQuality = (p[13] as? Number)?.toInt() ?: return
+        val mapped = mapChestQuality(rawQuality) ?: return
+
+        val existing = chestByObjectId[objectId]
+        if (existing != null) {
+            if (existing.quality != mapped.first) {
+                if (existing.quality == "PENDING") {
+                    incrementChestQualityCount(mapped.first)
+                }
+                existing.quality = mapped.first
+                existing.qualityLabel = mapped.second
+                ScanStats.log("📦 ${existing.chestColor} (${existing.chestType}) → ${mapped.second}")
+                ScanStats.notifyListeners()
+            }
+            return
+        }
+
+        // Trường hợp UpdateLootChest về trước hoặc bỏ lỡ NewLootChest
+        incrementChestQualityCount(mapped.first)
+        val entry = ChestEntry(
+            objectId = objectId,
+            timeText = timeFormat.format(Date()),
+            chestColor = "📦 Rương Dungeon",
+            chestType = "Dungeon",
+            quality = mapped.first,
+            qualityLabel = mapped.second,
+            zoneName = MapRepository.currentZoneName
+        )
+        chestByObjectId[objectId] = entry
+        chestLog.add(0, entry)
+        while (chestLog.size > 40) {
+            chestLog.removeAt(chestLog.lastIndex)
+        }
+        ScanStats.log("📦 Rương → ${mapped.second}")
         ScanStats.notifyListeners()
     }
 

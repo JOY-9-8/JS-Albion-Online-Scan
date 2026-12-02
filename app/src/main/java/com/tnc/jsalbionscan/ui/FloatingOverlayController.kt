@@ -797,32 +797,34 @@ class FloatingOverlayController(
         val logs = SessionTracker.chestLog.take(25)
 
         val sb = StringBuilder()
-        sb.appendLine("📦 TỔNG RƯƠNG TRONG PHIÊN:")
+        sb.appendLine("📦 TỔNG PHẨM CHẤT RƯƠNG:")
         sb.appendLine("🟢 Green: $g · 🔵 Blue: $b · 🟣 Purple: $p · 🟡 Gold: $y")
 
         if (logs.isEmpty()) {
             sb.appendLine()
-            sb.append("👉 Khi vào Dungeon và lại gần phòng rương, phẩm rương sẽ tự hiện ngay tại đây.")
+            sb.append("👉 Khi gặp rương trong Dungeon, tool sẽ hiện rõ Loại rương và Phẩm chất rương (Green/Blue/Purple/Gold).")
             return sb.toString().trimEnd()
         }
 
         val latest = logs.first()
         sb.appendLine()
         sb.appendLine("✨ RƯƠNG GẦN NHẤT:")
-        sb.appendLine("  ${latest.rarityLabel}")
-        sb.appendLine("  📍 ${latest.chestType} · [${latest.timeText}]")
+        sb.appendLine("  Loại: ${latest.chestColor} (${latest.chestType})")
+        sb.appendLine("  Phẩm chất: ${latest.qualityLabel}")
+        sb.appendLine("  ⏱️ [${latest.timeText}]")
 
         if (logs.size > 1) {
             sb.appendLine()
             sb.appendLine("📋 Lịch sử rương (${logs.size}):")
             for (c in logs) {
-                val badge = when (c.rarity) {
+                val qTag = when (c.quality) {
                     "GOLD" -> "🟡Gold"
                     "PURPLE" -> "🟣Purple"
                     "BLUE" -> "🔵Blue"
-                    else -> "🟢Green"
+                    "GREEN" -> "🟢Green"
+                    else -> "⏳Chờ"
                 }
-                sb.appendLine("• [${c.timeText}] $badge · ${c.chestType}")
+                sb.appendLine("• [${c.timeText}] ${c.chestColor} (${c.chestType}) → Phẩm $qTag")
             }
         }
         return sb.toString().trimEnd()

@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.10.0"
-          body: "Signed Release APK v2.10.0 - Them tab Chest theo doi pham ruong Dungeon (Green / Blue / Purple / Gold) theo thoi gian thuc va lich su ruong trong phien"
+          name: "JS Albion Online Scan v2.10.1"
+          body: "Signed Release APK v2.10.1 - Tach ro Loai ruong (Green/Blue/Purple/Gold) va Pham chat roll cua ruong (Green/Blue/Purple/Gold) tu ca NewLootChest (392) va UpdateLootChest (393)"
           files: JS-Albion-Online-Scan.apk
           make_latest: true
