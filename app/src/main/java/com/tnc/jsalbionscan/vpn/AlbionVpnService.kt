@@ -14,6 +14,7 @@ import com.tnc.jsalbionscan.MainActivity
 import com.tnc.jsalbionscan.ScanStats
 import com.tnc.jsalbionscan.net.PriceUploader
 import com.tnc.jsalbionscan.photon.PhotonMarketParser
+import com.tnc.jsalbionscan.ui.FloatingOverlayController
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetAddress
@@ -37,7 +38,6 @@ class AlbionVpnService : VpnService() {
         private const val NOTIF_CHANNEL_ID = "js_albion_scan_channel"
         private const val NOTIF_ID = 1001
         private const val ALBION_PACKAGE = "com.albiononline"
-        private const val PHOTON_PORT = 5056
     }
 
     private data class UdpSession(
@@ -52,8 +52,11 @@ class AlbionVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private var uploader: PriceUploader? = null
     private var parser: PhotonMarketParser? = null
+    private var tcpForwarder: TcpForwarder? = null
+    private var overlay: FloatingOverlayController? = null
     private var executor = Executors.newFixedThreadPool(2)
     private var selector: Selector? = null
+    private var tunOutStream: FileOutputStream? = null
     private val udpSessions = ConcurrentHashMap<String, UdpSession>()
     private val tunWriteLock = Any()
 
@@ -61,7 +64,7 @@ class AlbionVpnService : VpnService() {
     private var running = false
 
     @Volatile
-    private var fallbackCity: String = "Tự động"
+    private var fallbackCity: String = "Bridgewatch"
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -75,7 +78,7 @@ class AlbionVpnService : VpnService() {
             ?: "https://joy-6apy.onrender.com/api/albion-prices"
         val apiKey = intent?.getStringExtra(EXTRA_API_KEY)?.trim().orEmpty()
         fallbackCity = intent?.getStringExtra(EXTRA_FALLBACK_CITY)?.trim().orEmpty()
-            .ifEmpty { "Tự động" }
+            .ifEmpty { "Bridgewatch" }
 
         startForeground(NOTIF_ID, buildNotification("Đang quét dữ liệu chợ Albion Online..."))
         startScanning(serverUrl, apiKey)
@@ -93,6 +96,16 @@ class AlbionVpnService : VpnService() {
         super.onRevoke()
     }
 
+    private fun writePacketToTun(packet: ByteArray) {
+        val out = tunOutStream ?: return
+        synchronized(tunWriteLock) {
+            try {
+                out.write(packet)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun startScanning(serverUrl: String, apiKey: String) {
         if (running) return
         running = true
@@ -105,24 +118,26 @@ class AlbionVpnService : VpnService() {
             .addAddress("10.111.0.2", 32)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("8.8.8.8")
+            .addDnsServer("1.1.1.1")
 
         // Chỉ định tuyến duy nhất gói tin của game Albion Online để không ảnh hưởng app khác
         try {
             packageManager.getPackageInfo(ALBION_PACKAGE, 0)
             builder.addAllowedApplication(ALBION_PACKAGE)
-            ScanStats.log("Đã khóa mục tiêu vào ứng dụng Albion Online ($ALBION_PACKAGE).")
+            ScanStats.log("Đã khóa mục tiêu: Albion Online ($ALBION_PACKAGE).")
         } catch (_: PackageManager.NameNotFoundException) {
             ScanStats.log("Chưa thấy Albion Online trên máy; đang chạy chế độ lắng nghe chung.")
         }
 
         val tun = builder.establish()
         if (tun == null) {
-            ScanStats.log("Không thể khởi tạo VpnService (người dùng chưa cấp quyền VPN).")
+            ScanStats.log("Không thể khởi tạo VPN (chưa cấp quyền).")
             stopScanning()
             stopSelf()
             return
         }
         vpnInterface = tun
+        tunOutStream = FileOutputStream(tun.fileDescriptor)
 
         val priceUploader = PriceUploader(serverUrl, apiKey).also { it.start() }
         uploader = priceUploader
@@ -131,18 +146,49 @@ class AlbionVpnService : VpnService() {
             onPriceFound = { priceUploader.enqueue(it) }
         )
 
-        selector = Selector.open()
+        val sel = Selector.open()
+        selector = sel
+        tcpForwarder = TcpForwarder(
+            protectSocket = { socket -> protect(socket) },
+            selector = sel,
+            writeToTun = { pkt -> writePacketToTun(pkt) }
+        )
+
+        overlay = FloatingOverlayController(
+            context = this,
+            onStopRequested = {
+                stopScanning()
+                stopSelf()
+            },
+            onCityChanged = { newCity ->
+                fallbackCity = newCity
+                ScanStats.log("Đã chọn thành phố: $newCity")
+            }
+        ).also { it.show() }
+
         executor = Executors.newFixedThreadPool(2)
         executor.execute { tunReadLoop(tun) }
-        executor.execute { udpReceiveLoop(tun) }
+        executor.execute { networkReceiveLoop() }
 
-        ScanStats.log("Bắt đầu chạy nền! Hãy mở Albion Online và lướt chợ bình thường.")
+        ScanStats.log("Sẵn sàng! Mở Albion Online (login & lướt chợ bình thường).")
     }
 
     private fun stopScanning() {
         if (!running && vpnInterface == null) return
         running = false
         ScanStats.isRunning.set(false)
+
+        try {
+            overlay?.hide()
+        } catch (_: Exception) {
+        }
+        overlay = null
+
+        try {
+            tcpForwarder?.closeAll()
+        } catch (_: Exception) {
+        }
+        tcpForwarder = null
 
         try {
             selector?.wakeup()
@@ -158,6 +204,12 @@ class AlbionVpnService : VpnService() {
             }
         }
         udpSessions.clear()
+
+        try {
+            tunOutStream?.close()
+        } catch (_: Exception) {
+        }
+        tunOutStream = null
 
         try {
             vpnInterface?.close()
@@ -194,11 +246,17 @@ class AlbionVpnService : VpnService() {
         if (version != 4) return
         val ipHeaderLen = (packet[0].toInt() and 0x0F) * 4
         val protocol = packet[9].toInt() and 0xFF
-        // Tập trung chuyển tiếp UDP (giao thức Photon của Albion Online chạy trên UDP 5056)
-        if (protocol != 17 || length < ipHeaderLen + 8) return
-
         val clientIp = packet.copyOfRange(12, 16)
         val remoteIp = packet.copyOfRange(16, 20)
+
+        // Chuyển tiếp TCP (giúp login HTTPS, cập nhật & kết nối server bình thường)
+        if (protocol == 6) {
+            tcpForwarder?.handleOutgoingTcp(packet, ipHeaderLen, length, clientIp, remoteIp)
+            return
+        }
+
+        // Chuyển tiếp UDP (DNS + Photon game/market 5055–5058)
+        if (protocol != 17 || length < ipHeaderLen + 8) return
         val clientPort = ((packet[ipHeaderLen].toInt() and 0xFF) shl 8) or (packet[ipHeaderLen + 1].toInt() and 0xFF)
         val remotePort = ((packet[ipHeaderLen + 2].toInt() and 0xFF) shl 8) or (packet[ipHeaderLen + 3].toInt() and 0xFF)
         val udpPayloadOffset = ipHeaderLen + 8
@@ -246,14 +304,13 @@ class AlbionVpnService : VpnService() {
         }
     }
 
-    private fun udpReceiveLoop(tun: ParcelFileDescriptor) {
-        val tunOut = FileOutputStream(tun.fileDescriptor)
+    private fun networkReceiveLoop() {
         val recvBuf = ByteBuffer.allocate(32767)
 
         while (running) {
             val sel = selector ?: break
             val ready = try {
-                sel.select(1000L)
+                sel.select(500L)
             } catch (_: Exception) {
                 break
             }
@@ -266,7 +323,14 @@ class AlbionVpnService : VpnService() {
             while (it.hasNext()) {
                 val key = it.next()
                 it.remove()
-                if (!key.isValid || !key.isReadable) continue
+                if (!key.isValid) continue
+
+                // Ưu tiên xử lý TCP nếu key thuộc TcpForwarder
+                if (tcpForwarder?.handleSelectedKey(key, recvBuf) == true) {
+                    continue
+                }
+
+                if (!key.isReadable) continue
                 val session = key.attachment() as? UdpSession ?: continue
 
                 recvBuf.clear()
@@ -282,15 +346,14 @@ class AlbionVpnService : VpnService() {
                 recvBuf.flip()
                 recvBuf.get(udpPayload)
 
-                // Giải mã gói tin từ server Albion (port 5056) trước khi trả về game
-                if (session.remotePort == PHOTON_PORT || session.clientPort == PHOTON_PORT) {
+                // Quét gói tin Photon (port 5055–5058)
+                if (session.remotePort in 5055..5058 || session.clientPort in 5055..5058) {
                     try {
                         parser?.feedUdpPayload(udpPayload)
                     } catch (_: Exception) {
                     }
                 }
 
-                // Dựng lại gói IPv4 + UDP trả về cho game Albion
                 val ipPacket = buildIpv4UdpPacket(
                     srcIp = session.remoteIp,
                     srcPort = session.remotePort,
@@ -298,17 +361,13 @@ class AlbionVpnService : VpnService() {
                     dstPort = session.clientPort,
                     payload = udpPayload
                 )
-                synchronized(tunWriteLock) {
-                    try {
-                        tunOut.write(ipPacket)
-                    } catch (_: Exception) {
-                    }
-                }
+                writePacketToTun(ipPacket)
             }
         }
     }
 
     private fun cleanupIdleSessions() {
+        tcpForwarder?.cleanupIdle()
         val now = System.currentTimeMillis()
         val expired = udpSessions.entries.filter { now - it.value.lastActiveMs > 60_000L }
         for ((k, s) in expired) {
@@ -331,19 +390,17 @@ class AlbionVpnService : VpnService() {
         val packet = ByteArray(totalLen)
         val buf = ByteBuffer.wrap(packet)
 
-        // IPv4 Header (20 bytes)
-        buf.put(0x45.toByte()) // Version 4, IHL 5
-        buf.put(0x00.toByte()) // TOS
+        buf.put(0x45.toByte())
+        buf.put(0x00.toByte())
         buf.putShort(totalLen.toShort())
-        buf.putShort(0) // Identification
-        buf.putShort(0x4000.toShort()) // Don't Fragment
-        buf.put(64.toByte()) // TTL
-        buf.put(17.toByte()) // Protocol = UDP
-        buf.putShort(0) // Header Checksum placeholder
+        buf.putShort(0)
+        buf.putShort(0x4000.toShort())
+        buf.put(64.toByte())
+        buf.put(17.toByte()) // UDP
+        buf.putShort(0)
         buf.put(srcIp)
         buf.put(dstIp)
 
-        // Tính IPv4 Header Checksum
         var sum = 0
         for (i in 0 until 20 step 2) {
             val word = ((packet[i].toInt() and 0xFF) shl 8) or (packet[i + 1].toInt() and 0xFF)
@@ -356,12 +413,11 @@ class AlbionVpnService : VpnService() {
         packet[10] = ((checksum ushr 8) and 0xFF).toByte()
         packet[11] = (checksum and 0xFF).toByte()
 
-        // UDP Header (8 bytes)
         buf.position(20)
         buf.putShort(srcPort.toShort())
         buf.putShort(dstPort.toShort())
         buf.putShort((8 + payload.size).toShort())
-        buf.putShort(0) // UDP Checksum = 0 (hợp lệ trên IPv4)
+        buf.putShort(0)
         buf.put(payload)
 
         return packet

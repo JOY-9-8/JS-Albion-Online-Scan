@@ -3,9 +3,11 @@ package com.tnc.jsalbionscan
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -27,7 +29,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtLog: TextView
 
     private val cities = listOf(
-        "Tự động",
         "Bridgewatch",
         "Fort Sterling",
         "Lymhurst",
@@ -72,7 +73,7 @@ class MainActivity : AppCompatActivity() {
             prefs.getString("server_url", "https://joy-6apy.onrender.com/api/albion-prices")
         )
         edtApiKey.setText(prefs.getString("api_key", "0634278"))
-        val savedCityIdx = cities.indexOf(prefs.getString("fallback_city", "Tự động")).coerceAtLeast(0)
+        val savedCityIdx = cities.indexOf(prefs.getString("fallback_city", "Bridgewatch")).coerceAtLeast(0)
         spnCity.setSelection(savedCityIdx)
 
         btnToggleScan.setOnClickListener {
@@ -83,6 +84,16 @@ class MainActivity : AppCompatActivity() {
                 startService(stopIntent)
             } else {
                 saveConfig()
+                if (!Settings.canDrawOverlays(this)) {
+                    ScanStats.log("Hãy bật quyền 'Hiển thị trên ứng dụng khác' để hiện bảng nổi rồi bấm lại BẮT ĐẦU QUÉT!")
+                    val overlayIntent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(overlayIntent)
+                    return@setOnClickListener
+                }
+
                 val prepareIntent = VpnService.prepare(this)
                 if (prepareIntent != null) {
                     vpnPermissionLauncher.launch(prepareIntent)
@@ -106,7 +117,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit()
             .putString("server_url", edtServerUrl.text.toString().trim())
             .putString("api_key", edtApiKey.text.toString().trim())
-            .putString("fallback_city", spnCity.selectedItem?.toString() ?: "Tự động")
+            .putString("fallback_city", spnCity.selectedItem?.toString() ?: "Bridgewatch")
             .apply()
     }
 
@@ -115,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             action = AlbionVpnService.ACTION_START
             putExtra(AlbionVpnService.EXTRA_SERVER_URL, edtServerUrl.text.toString().trim())
             putExtra(AlbionVpnService.EXTRA_API_KEY, edtApiKey.text.toString().trim())
-            putExtra(AlbionVpnService.EXTRA_FALLBACK_CITY, spnCity.selectedItem?.toString() ?: "Tự động")
+            putExtra(AlbionVpnService.EXTRA_FALLBACK_CITY, spnCity.selectedItem?.toString() ?: "Bridgewatch")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ContextCompat.startForegroundService(this, intent)
@@ -126,7 +137,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderStats() {
         val active = ScanStats.isRunning.get()
-        txtStatus.text = if (active) "🟢 ĐANG CHẠY NỀN QUÉT CHỢ" else "⚪ ĐANG DỪNG"
+        txtStatus.text = if (active) "🟢 ĐANG CHẠY NỀN + BẢNG NỔI" else "⚪ ĐANG DỪNG"
         btnToggleScan.text = if (active) "⏹️ DỪNG QUÉT" else "▶️ BẮT ĐẦU QUÉT"
         txtStats.text = buildString {
             appendLine("🏙️ Thành phố: ${ScanStats.currentCity}")
