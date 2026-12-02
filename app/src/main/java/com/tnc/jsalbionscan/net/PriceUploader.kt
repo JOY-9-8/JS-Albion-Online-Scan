@@ -1,0 +1,114 @@
+package com.tnc.jsalbionscan.net
+
+import com.tnc.jsalbionscan.ScanStats
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+data class MarketPriceUpdate(
+    val itemId: String,
+    val city: String,
+    val sellPriceMin: Long = 0L,
+    val buyPriceMax: Long = 0L
+)
+
+class PriceUploader(
+    private val serverUrl: String,
+    private val apiKey: String
+) {
+    private val pending = ConcurrentHashMap<String, MarketPriceUpdate>()
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    private var task: ScheduledFuture<*>? = null
+
+    fun start() {
+        task = scheduler.scheduleWithFixedDelay(
+            { flush() },
+            5L,
+            5L,
+            TimeUnit.SECONDS
+        )
+    }
+
+    fun stop() {
+        flush()
+        task?.cancel(false)
+        scheduler.shutdownNow()
+    }
+
+    fun enqueue(update: MarketPriceUpdate) {
+        if (update.itemId.isBlank() || update.city.isBlank()) return
+        if (update.sellPriceMin <= 0L && update.buyPriceMax <= 0L) return
+
+        val key = "${update.itemId}|${update.city}"
+        pending.compute(key) { _, prev ->
+            if (prev == null) {
+                update
+            } else {
+                val bestSell = when {
+                    prev.sellPriceMin <= 0L -> update.sellPriceMin
+                    update.sellPriceMin <= 0L -> prev.sellPriceMin
+                    else -> minOf(prev.sellPriceMin, update.sellPriceMin)
+                }
+                val bestBuy = maxOf(prev.buyPriceMax, update.buyPriceMax)
+                MarketPriceUpdate(update.itemId, update.city, bestSell, bestBuy)
+            }
+        }
+        ScanStats.pricesCaptured.incrementAndGet()
+        ScanStats.notifyListeners()
+    }
+
+    fun flush() {
+        if (pending.isEmpty()) return
+        val snapshot = ArrayList<MarketPriceUpdate>()
+        val keys = pending.keys.toList()
+        for (k in keys) {
+            pending.remove(k)?.let { snapshot.add(it) }
+        }
+        if (snapshot.isEmpty()) return
+
+        try {
+            val arr = JSONArray()
+            for (item in snapshot) {
+                val obj = JSONObject()
+                obj.put("item_id", item.itemId)
+                obj.put("city", item.city)
+                obj.put("sell_price_min", item.sellPriceMin)
+                obj.put("buy_price_max", item.buyPriceMax)
+                arr.put(obj)
+            }
+            val payload = JSONObject().put("prices", arr).toString()
+
+            val conn = (URL(serverUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8000
+                readTimeout = 8000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("x-api-key", apiKey)
+            }
+
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(payload)
+                writer.flush()
+            }
+
+            val code = conn.responseCode
+            conn.disconnect()
+
+            if (code in 200..299) {
+                ScanStats.markSyncSuccess(snapshot.size)
+                ScanStats.log("Đã đồng bộ ${snapshot.size} mức giá lên Bot JOY.")
+            } else {
+                ScanStats.log("Lỗi đồng bộ HTTP $code (kiểm tra lại URL / Mã bảo mật).")
+            }
+        } catch (e: Exception) {
+            ScanStats.log("Lỗi kết nối server: ${e.message ?: "network error"}")
+        }
+    }
+}
