@@ -1078,7 +1078,8 @@ public sealed class PcEngine
 
     private void RecordManualInspectLocked(string guid, string? fallbackName, List<string> equipNames, int ip)
     {
-        bool hasProf = guid.Length > 0 && _playerProfilesByGuid.TryGetValue(guid, out var prof);
+        (string Name, string Guild, string Alliance) prof = default;
+        bool hasProf = guid.Length > 0 && _playerProfilesByGuid.TryGetValue(guid, out prof);
         var finalEquip = equipNames.Count > 0 ? equipNames : (guid.Length > 0 && _playerEquipByGuid.TryGetValue(guid, out var cachedEq) ? new List<string>(cachedEq) : new List<string>());
         if (finalEquip.Count == 0 && !hasProf && string.IsNullOrWhiteSpace(fallbackName)) return;
 
