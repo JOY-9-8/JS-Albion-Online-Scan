@@ -555,54 +555,107 @@ struct ContentView: View {
 
     private func buildPiPContent() -> (String, [String], Int) {
         let s = vpn.snapshot
+        let statusDot = vpn.isConnected ? "🟢 ONLINE" : "🔴 OFFLINE"
         switch activeTab {
         case 0:
-            return ("🟢 JS SCAN · CHỢ", [
+            return ("\(statusDot) · CHỢ", [
                 "🏙️ Thành phố: \(s.currentCity)",
-                "📡 Gói UDP: \(fmt(s.packetsScanned))",
-                "💎 Giá bắt: \(fmt(s.pricesCaptured))",
-                "☁️ Đã gửi: \(fmt(s.pricesUploaded)) · \(s.lastSyncText)"
+                "📡 Gói UDP đã quét: \(fmt(s.packetsScanned))",
+                "💎 Giá bắt được: \(fmt(s.pricesCaptured))",
+                "☁️ Đã gửi Bot: \(fmt(s.pricesUploaded)) · \(s.lastSyncText)",
+                "",
+                "📋 Nhật ký: \(s.lastLog)"
             ], 0)
         case 1:
             var lines = [
                 "⛏️ Đã thu hoạch: \(fmt(s.gatherCount))",
                 "⭐ Fame Gather: \(fmt(s.gatherFame))",
-                "💵 Profit: \(fmt(s.gatherProfit)) Silver",
-                "📈 Profit/h: \(fmt(s.gatherProfitPerHour)) Silver/h"
+                "💵 Profit Gather: \(fmt(s.gatherProfit)) Silver",
+                "📈 Profit / giờ: \(fmt(s.gatherProfitPerHour)) Silver/h"
             ]
-            for it in s.topGathered.prefix(4) {
-                lines.append("• \(it.displayName) ×\(fmt(it.quantity))")
+            if !s.topGathered.isEmpty {
+                lines.append("")
+                for it in s.topGathered.prefix(9) {
+                    let val = it.estimatedValue > 0 ? " (~\(fmt(it.estimatedValue)))" : ""
+                    lines.append("• \(it.displayName) ×\(fmt(it.quantity))\(val)")
+                }
             }
-            return ("⛏️ JS SCAN · GATHER", lines, 1)
+            return ("\(statusDot) · GATHER", lines, 1)
         case 2:
             var lines = [String]()
-            for l in s.selfLoot.prefix(4) { lines.append("🎒 \(l.itemName) ×\(l.quantity)") }
-            for l in s.otherLoot.prefix(3) { lines.append("👥 \(l.looter) ← \(l.itemName) ×\(l.quantity)") }
-            if lines.isEmpty { lines.append("Chưa có lượt loot nào.") }
-            return ("🎒 JS SCAN · LOOT", lines, 2)
-        case 3:
-            var lines = ["🟢\(s.chestGreen) · 🔵\(s.chestBlue) · 🟣\(s.chestPurple) · 🟡\(s.chestGold)"]
-            if let latest = s.chestLog.first {
-                lines.append("Loại: \(latest.chestColor) (\(latest.chestType))")
-                lines.append("Phẩm chất: \(latest.qualityLabel)")
+            if !s.selfLoot.isEmpty {
+                lines.append("🎒 Tôi đã loot (\(s.selfLoot.count)):")
+                for l in s.selfLoot.prefix(6) {
+                    lines.append("• [\(l.timeText)] \(l.itemName) ×\(l.quantity)")
+                }
             }
-            return ("📦 JS SCAN · CHEST", lines, 3)
+            if !s.otherLoot.isEmpty {
+                if !lines.isEmpty { lines.append("") }
+                lines.append("👥 Người khác loot (\(s.otherLoot.count)):")
+                for l in s.otherLoot.prefix(6) {
+                    lines.append("• [\(l.timeText)] \(l.looter) ← \(l.itemName) ×\(l.quantity)")
+                }
+            }
+            if lines.isEmpty { lines.append("🎒 Chưa ghi nhận lượt loot nào trong phiên.") }
+            return ("\(statusDot) · LOOT", lines, 2)
+        case 3:
+            var lines = [
+                "🟢 Green: \(s.chestGreen) · 🔵 Blue: \(s.chestBlue) · 🟣 Purple: \(s.chestPurple) · 🟡 Gold: \(s.chestGold)"
+            ]
+            if let latest = s.chestLog.first {
+                lines.append("")
+                lines.append("✨ RƯƠNG GẦN NHẤT:")
+                lines.append("  Loại: \(latest.chestColor) (\(latest.chestType))")
+                lines.append("  Phẩm chất: \(latest.qualityLabel) · [\(latest.timeText)]")
+                if s.chestLog.count > 1 {
+                    lines.append("")
+                    lines.append("📋 Lịch sử rương (\(s.chestLog.count)):")
+                    for c in s.chestLog.prefix(7) {
+                        lines.append("• [\(c.timeText)] \(c.chestColor) (\(c.chestType)) → \(c.qualityLabel)")
+                    }
+                }
+            } else {
+                lines.append("👉 Khi gặp rương trong Dungeon, loại rương & phẩm chất sẽ tự hiện.")
+            }
+            return ("\(statusDot) · CHEST", lines, 3)
         case 4:
-            return ("⭐ JS SCAN · FAME", [
-                "🔴 Fame Đỏ: \(fmt(s.redFame))",
-                "🟡 Fame Vàng: \(fmt(s.yellowFame))",
-                "⚡ Fame/h: \(fmt(s.famePerHour))",
-                "💰 Silver: \(fmt(s.silverGained)) (\(fmt(s.silverPerHour))/h)"
-            ], 4)
+            var lines = [
+                "🔴 Fame Đỏ (Combat): \(fmt(s.redFame))",
+                "🟡 Fame Vàng (Credit): \(fmt(s.yellowFame))",
+                "⚡ Fame / giờ: \(fmt(s.famePerHour))",
+                "💰 Silver nhặt: \(fmt(s.silverGained))",
+                "📈 Silver / giờ: \(fmt(s.silverPerHour))",
+                "⏱️ Phiên: \(s.elapsedMinutes) phút"
+            ]
+            if let today = vpn.dailyHistory.first {
+                lines.append("")
+                lines.append("📅 Hôm nay (\(today.date)):")
+                lines.append("⭐ Fame: \(fmt(today.redFame + today.yellowFame)) · 💰 Silver: \(fmt(today.silverGained))")
+                lines.append("⛏️ Gather: \(fmt(today.gatherCount)) (~\(fmt(today.gatherProfit)) Silver) · 🎒 Loot: \(fmt(today.lootCount))")
+            }
+            return ("\(statusDot) · FAME", lines, 4)
         case 5:
             var lines = [String]()
-            for (i, m) in s.partyDps.prefix(5).enumerated() {
-                lines.append("\(i + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s)")
+            if !s.partyDps.isEmpty {
+                lines.append("👥 Party của tôi:")
+                for (i, m) in s.partyDps.prefix(6).enumerated() {
+                    let heal = m.healing > 0 ? " | 💚\(fmt(m.healing))" : ""
+                    lines.append("\(i + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s · \(m.pct)%)\(heal)")
+                }
             }
-            if lines.isEmpty { lines.append("Chưa có dữ liệu DPS.") }
-            return ("⚔️ JS SCAN · DPS", lines, 5)
+            if !s.otherDps.isEmpty {
+                if !lines.isEmpty { lines.append("") }
+                lines.append("👤 Ngoài Party (trong map):")
+                for (i, m) in s.otherDps.prefix(5).enumerated() {
+                    let heal = m.healing > 0 ? " | 💚\(fmt(m.healing))" : ""
+                    lines.append("\(i + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s · \(m.pct)%)\(heal)")
+                }
+            }
+            if lines.isEmpty { lines.append("⚔️ Chưa có dữ liệu Dame / Heal của người chơi trong map.") }
+            return ("\(statusDot) · DPS", lines, 5)
         default:
-            return ("🗺️ JS SCAN · MAP", s.mapSummaryText.split(separator: "\n").prefix(7).map(String.init), 6)
+            let mapLines = s.mapSummaryText.components(separatedBy: "\n")
+            return ("\(statusDot) · MAP", mapLines, 6)
         }
     }
 }

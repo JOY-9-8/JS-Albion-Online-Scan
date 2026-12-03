@@ -107,8 +107,8 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     }
 
     private func createSampleBuffer(title: String, lines: [String], activeTab: Int) -> CMSampleBuffer? {
-        let width = 480
-        let height = 280
+        let width = 640
+        let height = 440
         var pixelBuffer: CVPixelBuffer?
         let attrs: [CFString: Any] = [
             kCVPixelBufferCGImageCompatibilityKey: true,
@@ -136,38 +136,71 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
             UIColor(red: 0.035, green: 0.051, blue: 0.086, alpha: 1.0).setFill()
             UIRectFill(CGRect(x: 0, y: 0, width: width, height: height))
 
-            let borderPath = UIBezierPath(roundedRect: CGRect(x: 4, y: 4, width: width - 8, height: height - 8), cornerRadius: 16)
+            let borderPath = UIBezierPath(roundedRect: CGRect(x: 4, y: 4, width: width - 8, height: height - 8), cornerRadius: 18)
             UIColor(red: 0.831, green: 0.686, blue: 0.216, alpha: 1.0).setStroke()
-            borderPath.lineWidth = 2.5
+            borderPath.lineWidth = 3.0
             borderPath.stroke()
 
             let titleAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: 18),
+                .font: UIFont.boldSystemFont(ofSize: 20),
                 .foregroundColor: UIColor(red: 0.831, green: 0.686, blue: 0.216, alpha: 1.0)
             ]
-            (title as NSString).draw(in: CGRect(x: CGFloat(18), y: CGFloat(14), width: CGFloat(width - 36), height: CGFloat(26)), withAttributes: titleAttrs)
+            (title as NSString).draw(in: CGRect(x: CGFloat(18), y: CGFloat(14), width: CGFloat(width - 36), height: CGFloat(28)), withAttributes: titleAttrs)
 
-            let bodyAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 15, weight: .medium),
-                .foregroundColor: UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1.0)
+            // Đường kẻ phân cách nhẹ
+            UIColor(red: 0.141, green: 0.196, blue: 0.302, alpha: 1.0).setFill()
+            UIRectFill(CGRect(x: 16, y: 44, width: width - 32, height: 1))
+
+            let pStyle = NSMutableParagraphStyle()
+            pStyle.lineBreakMode = .byWordWrapping
+            pStyle.lineSpacing = 2
+
+            let headerAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.boldSystemFont(ofSize: 14.5),
+                .foregroundColor: UIColor(red: 0.953, green: 0.843, blue: 0.490, alpha: 1.0),
+                .paragraphStyle: pStyle
             ]
-            var y: CGFloat = 46
-            for line in lines.prefix(8) {
-                (line as NSString).draw(in: CGRect(x: CGFloat(18), y: y, width: CGFloat(width - 36), height: CGFloat(22)), withAttributes: bodyAttrs)
-                y += 23
+            let bodyAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 14, weight: .medium),
+                .foregroundColor: UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1.0),
+                .paragraphStyle: pStyle
+            ]
+
+            let maxY: CGFloat = CGFloat(height - 46)
+            var y: CGFloat = 52
+            let contentWidth = CGFloat(width - 36)
+
+            for rawLine in lines {
+                if y >= maxY - 14 { break }
+                if rawLine.isEmpty {
+                    y += 6
+                    continue
+                }
+                let isSectionHeader = rawLine.hasPrefix("🛡️") || rawLine.hasPrefix("✨") || rawLine.hasPrefix("📋") || rawLine.hasPrefix("👥") || rawLine.hasPrefix("👤") || rawLine.hasPrefix("🎒 Tôi") || rawLine.hasPrefix("🟣 THÔNG TIN") || rawLine.hasPrefix("📅")
+                let attrsToUse = isSectionHeader ? headerAttrs : bodyAttrs
+                let ns = rawLine as NSString
+                let measured = ns.boundingRect(
+                    with: CGSize(width: contentWidth, height: maxY - y),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: attrsToUse,
+                    context: nil
+                )
+                let drawH = min(ceil(measured.height) + 2, maxY - y)
+                ns.draw(in: CGRect(x: CGFloat(18), y: y, width: contentWidth, height: drawH), withAttributes: attrsToUse)
+                y += drawH + 3
             }
 
             // Thanh chỉ báo 7 tab ở đáy khung PiP (dùng ⏪ / ⏩ để chuyển tab ngay trong game)
-            let tabY: CGFloat = CGFloat(height - 34)
+            let tabY: CGFloat = CGFloat(height - 38)
             let tabW: CGFloat = CGFloat(width - 28) / CGFloat(shortTabNames.count)
             for (idx, name) in shortTabNames.enumerated() {
-                let rect = CGRect(x: CGFloat(14) + CGFloat(idx) * tabW, y: tabY, width: tabW - 4, height: 22)
+                let rect = CGRect(x: CGFloat(14) + CGFloat(idx) * tabW, y: tabY, width: tabW - 5, height: 26)
                 let isSel = (idx == activeTab)
-                let pill = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+                let pill = UIBezierPath(roundedRect: rect, cornerRadius: 7)
                 (isSel ? UIColor(red: 0.831, green: 0.686, blue: 0.216, alpha: 1.0) : UIColor(red: 0.086, green: 0.125, blue: 0.20, alpha: 1.0)).setFill()
                 pill.fill()
                 let tAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.boldSystemFont(ofSize: 12),
+                    .font: UIFont.boldSystemFont(ofSize: 13.5),
                     .foregroundColor: isSel ? UIColor(red: 0.035, green: 0.051, blue: 0.086, alpha: 1.0) : UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1.0)
                 ]
                 let ns = name as NSString
