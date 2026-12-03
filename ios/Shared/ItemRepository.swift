@@ -18,6 +18,7 @@ public final class ItemRepository {
 
     private let lock = NSLock()
     private var byIndex: [Int: ItemEntry] = [:]
+    private var spellByIndex: [Int: String] = [:]
     private var priceCache: [String: CachedPrice] = [:]
     private var inFlight: Set<String> = []
     private var loaded = false
@@ -59,7 +60,28 @@ public final class ItemRepository {
             self.lock.lock()
             self.byIndex = map
             self.lock.unlock()
+
+            if let spUrl = Bundle.main.url(forResource: "spells_index", withExtension: "tsv"),
+               let spContent = try? String(contentsOf: spUrl, encoding: .utf8) {
+                var spMap = [Int: String](minimumCapacity: 10000)
+                spContent.enumerateLines { line, _ in
+                    let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+                    guard parts.count >= 2, let idx = Int(parts[0]) else { return }
+                    let u = String(parts[1]).trimmingCharacters(in: .whitespaces)
+                    if !u.isEmpty { spMap[idx] = u }
+                }
+                self.lock.lock()
+                self.spellByIndex = spMap
+                self.lock.unlock()
+            }
         }
+    }
+
+    public func getSpellUniqueName(_ index: Int?) -> String? {
+        guard let idx = index, idx > 0 else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return spellByIndex[idx]
     }
 
     public func getEntry(_ index: Int?) -> ItemEntry? {
@@ -185,5 +207,10 @@ public final class ItemRepository {
     public static func iconURL(for uniqueName: String) -> URL? {
         guard !uniqueName.isEmpty, !uniqueName.hasPrefix("ITEM_") else { return nil }
         return URL(string: "https://render.albiononline.com/v1/item/\(uniqueName).png?size=64")
+    }
+
+    public static func spellIconURL(for spellUniqueName: String) -> URL? {
+        guard !spellUniqueName.isEmpty else { return nil }
+        return URL(string: "https://render.albiononline.com/v1/spell/\(spellUniqueName).png?size=64")
     }
 }

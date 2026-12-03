@@ -97,6 +97,7 @@ public final class SessionTracker {
     private var playerGuids: [Int64: String] = [:]
     private var playerProfilesByGuid: [String: (name: String, guild: String, alliance: String)] = [:]
     private var playerEquipByGuid: [String: [String]] = [:]
+    private var playerSpellsByGuid: [String: [String]] = [:]
     private var checkLog: [CheckEntrySnapshot] = []
     private var checkLeftRangeMs: [String: Int64] = [:]
     private var partyGuids: Set<String> = []
@@ -687,6 +688,8 @@ public final class SessionTracker {
             if playerProfilesByGuid.count > 600 { playerProfilesByGuid.removeAll() }
             let eq = resolveEquipmentUniqueNamesLocked(extractIntArray(p[40]))
             if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
+            let sp = resolveActiveSpellUniqueNames(extractIntArray(p[43]))
+            if !sp.isEmpty { playerSpellsByGuid[guidHex] = sp }
             checkLeftRangeMs.removeValue(forKey: guidHex)
         }
         let inParty = isPartyMemberLocked(id: id, name: name)
@@ -704,8 +707,22 @@ public final class SessionTracker {
         if let guidHex = playerGuids[id], !guidHex.isEmpty {
             let eq = resolveEquipmentUniqueNamesLocked(extractIntArray(p[2]))
             if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
+            let sp = resolveActiveSpellUniqueNames(extractIntArray(p[7]))
+            if !sp.isEmpty { playerSpellsByGuid[guidHex] = sp }
         }
         lock.unlock()
+    }
+
+    private func resolveActiveSpellUniqueNames(_ rawSpells: [Int]) -> [String] {
+        var out = [String]()
+        let limit = min(6, rawSpells.count)
+        for i in 0..<limit {
+            let idx = rawSpells[i]
+            if idx > 0, let u = ItemRepository.shared.getSpellUniqueName(idx), !u.isEmpty, !out.contains(u) {
+                out.append(u)
+            }
+        }
+        return out
     }
 
     private func extractIntArray(_ raw: Any?) -> [Int] {
@@ -730,15 +747,17 @@ public final class SessionTracker {
         return out
     }
 
-    private func recordManualInspectLocked(guidHex: String, fallbackName: String?, equipNames: [String], ip: Int) {
+    private func recordManualInspectLocked(guidHex: String, fallbackName: String?, equipNames: [String], spellNames: [String], ip: Int) {
         let prof = !guidHex.isEmpty ? playerProfilesByGuid[guidHex] : nil
         let finalEquip = !equipNames.isEmpty ? equipNames : (playerEquipByGuid[guidHex] ?? [])
+        let finalSpells = !spellNames.isEmpty ? spellNames : (playerSpellsByGuid[guidHex] ?? [])
         if finalEquip.isEmpty && prof == nil && (fallbackName?.isEmpty ?? true) { return }
 
         let pName = prof?.name ?? (fallbackName?.isEmpty == false ? fallbackName! : (guidHex.count >= 6 ? "Player #\(guidHex.prefix(6))" : "Player"))
         let keyGuid = guidHex.isEmpty ? pName : guidHex
-        let prevIp = checkLog.first(where: { $0.guid == keyGuid })?.itemPower ?? 0
-        let finalIp = ip > 0 ? ip : prevIp
+        let prev = checkLog.first(where: { $0.guid == keyGuid })
+        let finalIp = ip > 0 ? ip : (prev?.itemPower ?? 0)
+        let mergedSpells = !finalSpells.isEmpty ? finalSpells : (prev?.activeSpellUniqueNames ?? [])
 
         checkLog.removeAll { $0.guid == keyGuid }
         checkLeftRangeMs.removeValue(forKey: keyGuid)
@@ -749,7 +768,8 @@ public final class SessionTracker {
             guildName: prof?.guild ?? "",
             allianceName: prof?.alliance ?? "",
             itemPower: finalIp,
-            equipmentUniqueNames: finalEquip
+            equipmentUniqueNames: finalEquip,
+            activeSpellUniqueNames: mergedSpells
         )
         checkLog.insert(entry, at: 0)
         if checkLog.count > 40 { checkLog.removeLast() }
@@ -767,7 +787,7 @@ public final class SessionTracker {
         if guidHex.count != 32 { guidHex = hexStr(p[1]) }
         lock.lock()
         if guidHex.count == 32 && playerProfilesByGuid[guidHex] != nil {
-            recordManualInspectLocked(guidHex: guidHex, fallbackName: nil, equipNames: [], ip: 0)
+            recordManualInspectLocked(guidHex: guidHex, fallbackName: nil, equipNames: [], spellNames: [], ip: 0)
             lock.unlock()
             return
         }
@@ -775,7 +795,7 @@ public final class SessionTracker {
             ?? ((p[1] as? String)?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
         if let tn = targetName,
            let match = playerProfilesByGuid.first(where: { $0.value.name.caseInsensitiveCompare(tn) == .orderedSame }) {
-            recordManualInspectLocked(guidHex: match.key, fallbackName: tn, equipNames: [], ip: 0)
+            recordManualInspectLocked(guidHex: match.key, fallbackName: tn, equipNames: [], spellNames: [], ip: 0)
         }
         lock.unlock()
     }
@@ -786,11 +806,13 @@ public final class SessionTracker {
         let ip = Int(doubleVal(p[3]) ?? doubleVal(p[2]) ?? 0)
         lock.lock()
         let equipNames = resolveEquipmentUniqueNamesLocked(rawEquip)
+        var spellNames = resolveActiveSpellUniqueNames(extractIntArray(p[2]))
+        if spellNames.isEmpty { spellNames = resolveActiveSpellUniqueNames(extractIntArray(p[4])) }
         if equipNames.isEmpty && (guidHex.isEmpty || playerProfilesByGuid[guidHex] == nil) {
             lock.unlock()
             return
         }
-        recordManualInspectLocked(guidHex: guidHex, fallbackName: nil, equipNames: equipNames, ip: ip)
+        recordManualInspectLocked(guidHex: guidHex, fallbackName: nil, equipNames: equipNames, spellNames: spellNames, ip: ip)
         lock.unlock()
     }
 
@@ -1344,7 +1366,7 @@ public final class SessionTracker {
 
         let refreshedChecks: [CheckEntrySnapshot] = checkLog.prefix(30).map { c in
             let gv = c.equipmentUniqueNames.reduce(Int64(0)) { $0 + ItemRepository.shared.getCachedPrice($1) }
-            return CheckEntrySnapshot(guid: c.guid, timeText: c.timeText, playerName: c.playerName, guildName: c.guildName, allianceName: c.allianceName, itemPower: c.itemPower, equipmentUniqueNames: c.equipmentUniqueNames, estimatedGearValue: gv)
+            return CheckEntrySnapshot(guid: c.guid, timeText: c.timeText, playerName: c.playerName, guildName: c.guildName, allianceName: c.allianceName, itemPower: c.itemPower, equipmentUniqueNames: c.equipmentUniqueNames, activeSpellUniqueNames: c.activeSpellUniqueNames, estimatedGearValue: gv)
         }
 
         snap.mapSummaryText = MapRepository.shared.buildMapSummaryText()

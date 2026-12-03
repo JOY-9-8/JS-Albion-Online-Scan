@@ -19,5 +19,6 @@
   <ItemGroup>
     <EmbeddedResource Include="..\app\src\main\assets\items_index.tsv" LogicalName="items_index.tsv" />
     <EmbeddedResource Include="..\app\src\main\assets\world_graph.tsv" LogicalName="world_graph.tsv" />
+    <EmbeddedResource Include="..\app\src\main\assets\spells_index.tsv" LogicalName="spells_index.tsv" />
   </ItemGroup>
 </Project>

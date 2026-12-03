@@ -260,7 +260,8 @@ async function tick(){
       const ip=c.itemPower>0?`${fmt(c.itemPower)} IP`:'-- IP';
       const gVal=c.estimatedGearValue>0?` · 💰~${fmt(c.estimatedGearValue)}`:'';
       const icons=(c.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:34px;height:34px;margin-right:4px;border-radius:5px;background:#090D16" title="${u}">`).join('');
-      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">👤 ${c.playerName} — 🛡️ ${guild} — ⚡ ${ip}${gVal}</div><div>${icons}</div></div>`;
+      const spells=(c.activeSpellUniqueNames||[]).length?`<div style="margin-top:4px"><span style="color:#38BDF8;font-size:12px;margin-right:4px">⚡</span>`+(c.activeSpellUniqueNames||[]).map(s=>`<img src="https://render.albiononline.com/v1/spell/${encodeURIComponent(s)}.png?size=64" style="width:26px;height:26px;margin-right:4px;border-radius:5px;background:#090D16;border:1px solid #38BDF8" title="${s}">`).join('')+`</div>`:'';
+      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">👤 ${c.playerName} — 🛡️ ${guild} — ⚡ ${ip}${gVal}</div><div>${icons}</div>${spells}</div>`;
     }).join(''):'Bấm Inspect vào người chơi trong game để lưu Tên - Guild - IP & icon gear tại đây.';
   }catch(e){}
 }

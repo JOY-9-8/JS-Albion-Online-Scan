@@ -571,6 +571,24 @@ struct ContentView: View {
                                 }
                             }
                         }
+                        if let spells = c.activeSpellUniqueNames, !spells.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 5) {
+                                    Text("⚡").font(.system(size: 11)).foregroundColor(Color(red: 0.22, green: 0.74, blue: 0.97))
+                                    ForEach(Array(spells.enumerated()), id: \.offset) { _, sp in
+                                        if let url = ItemRepository.spellIconURL(for: sp) {
+                                            AsyncImage(url: url) { img in
+                                                img.resizable().scaledToFit()
+                                            } placeholder: {
+                                                RoundedRectangle(cornerRadius: 4).fill(Color.blue.opacity(0.2))
+                                            }
+                                            .frame(width: 24, height: 24)
+                                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.6), lineWidth: 1))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     .padding(8)
                     .background(obsidian.opacity(0.75))
@@ -779,6 +797,9 @@ struct ContentView: View {
                     lines.append("👤 \(c.playerName) — 🛡️ \(guild) — ⚡ \(ip)\(gVal)")
                     if !c.equipmentUniqueNames.isEmpty {
                         lines.append("@@ICONS@@" + c.equipmentUniqueNames.joined(separator: ","))
+                    }
+                    if let spells = c.activeSpellUniqueNames, !spells.isEmpty {
+                        lines.append("@@SPELLS@@" + spells.joined(separator: ","))
                     }
                 }
             }

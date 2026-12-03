@@ -69,6 +69,7 @@ public sealed class CheckEntryDto
     [JsonPropertyName("allianceName")] public string AllianceName { get; set; } = "";
     [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
     [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
+    [JsonPropertyName("activeSpellUniqueNames")] public List<string> ActiveSpellUniqueNames { get; set; } = new();
     [JsonPropertyName("estimatedGearValue")] public long EstimatedGearValue { get; set; }
     [JsonIgnore] public long LeftRangeAtMs { get; set; }
 }
@@ -159,6 +160,7 @@ public sealed class PcEngine
 
     private readonly object _lock = new();
     private readonly Dictionary<int, ItemEntry> _items = new();
+    private readonly Dictionary<int, string> _spells = new();
     private readonly ConcurrentDictionary<string, CachedPrice> _priceCache = new();
     private readonly ConcurrentDictionary<string, byte> _inFlightPrices = new();
     private readonly string _marketPriceFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_market_prices.json");
@@ -225,6 +227,7 @@ public sealed class PcEngine
     private readonly Dictionary<long, string> _playerGuids = new();
     private readonly Dictionary<string, (string Name, string Guild, string Alliance)> _playerProfilesByGuid = new();
     private readonly Dictionary<string, List<string>> _playerEquipByGuid = new();
+    private readonly Dictionary<string, List<string>> _playerSpellsByGuid = new();
     private readonly List<CheckEntryDto> _checkLog = new();
     private readonly HashSet<string> _partyGuids = new();
     private readonly HashSet<string> _partyNames = new();
@@ -237,6 +240,7 @@ public sealed class PcEngine
     public void Initialize()
     {
         LoadEmbeddedItems();
+        LoadEmbeddedSpells();
         LoadEmbeddedWorldGraph();
         LoadDailyStats();
         LoadMarketPriceCache();
@@ -289,6 +293,20 @@ public sealed class PcEngine
             var p = line.Split('\t');
             if (p.Length >= 3 && int.TryParse(p[0], out int idx))
                 _items[idx] = new ItemEntry(p[1], p[2]);
+        }
+    }
+
+    private void LoadEmbeddedSpells()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream("spells_index.tsv");
+        if (stream == null) return;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+        {
+            var p = line.Split('\t');
+            if (p.Length >= 2 && int.TryParse(p[0], out int idx) && p[1].Length > 0)
+                _spells[idx] = p[1].Trim();
         }
     }
 
@@ -1034,6 +1052,8 @@ public sealed class PcEngine
                 if (_playerProfilesByGuid.Count > 600) _playerProfilesByGuid.Clear();
                 var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(40)));
                 if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
+                var sp = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(43)));
+                if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
                 foreach (var ch in _checkLog) if (ch.Guid == guid) ch.LeftRangeAtMs = 0;
             }
             if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
@@ -1049,7 +1069,22 @@ public sealed class PcEngine
             if (!_playerGuids.TryGetValue(id.Value, out var guid) || guid.Length == 0) return;
             var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(2)));
             if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
+            var sp = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(7)));
+            if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
         }
+    }
+
+    private List<string> ResolveActiveSpellUniqueNamesLocked(List<int> rawSpells)
+    {
+        var outList = new List<string>();
+        int limit = Math.Min(6, rawSpells.Count);
+        for (int i = 0; i < limit; i++)
+        {
+            int idx = rawSpells[i];
+            if (idx > 0 && _spells.TryGetValue(idx, out var u) && u.Length > 0 && !outList.Contains(u))
+                outList.Add(u);
+        }
+        return outList;
     }
 
     private List<string> ResolveEquipmentUniqueNamesLocked(List<int> rawEquip)
@@ -1077,25 +1112,27 @@ public sealed class PcEngine
         return outList;
     }
 
-    private void RecordManualInspectLocked(string guid, string? fallbackName, List<string> equipNames, int ip)
+    private void RecordManualInspectLocked(string guid, string? fallbackName, List<string> equipNames, List<string> spellNames, int ip)
     {
         (string Name, string Guild, string Alliance) prof = default;
         bool hasProf = guid.Length > 0 && _playerProfilesByGuid.TryGetValue(guid, out prof);
         var finalEquip = equipNames.Count > 0 ? equipNames : (guid.Length > 0 && _playerEquipByGuid.TryGetValue(guid, out var cachedEq) ? new List<string>(cachedEq) : new List<string>());
+        var finalSpells = spellNames.Count > 0 ? spellNames : (guid.Length > 0 && _playerSpellsByGuid.TryGetValue(guid, out var cachedSp) ? new List<string>(cachedSp) : new List<string>());
         if (finalEquip.Count == 0 && !hasProf && string.IsNullOrWhiteSpace(fallbackName)) return;
 
         string pName = hasProf && !string.IsNullOrEmpty(prof.Name) ? prof.Name
             : (!string.IsNullOrWhiteSpace(fallbackName) ? fallbackName.Trim() : (guid.Length >= 6 ? $"Player #{guid[..6]}" : "Player"));
         string keyGuid = guid.Length > 0 ? guid : pName;
-        int prevIp = _checkLog.FirstOrDefault(x => x.Guid == keyGuid)?.ItemPower ?? 0;
-        int finalIp = ip > 0 ? ip : prevIp;
+        var prev = _checkLog.FirstOrDefault(x => x.Guid == keyGuid);
+        int finalIp = ip > 0 ? ip : (prev?.ItemPower ?? 0);
+        var mergedSpells = finalSpells.Count > 0 ? finalSpells : (prev?.ActiveSpellUniqueNames ?? new List<string>());
 
         _checkLog.RemoveAll(x => x.Guid == keyGuid);
         _checkLog.Insert(0, new CheckEntryDto
         {
             Guid = keyGuid, TimeText = TimeNow(), PlayerName = pName,
             GuildName = hasProf ? (prof.Guild ?? "") : "", AllianceName = hasProf ? (prof.Alliance ?? "") : "",
-            ItemPower = finalIp, EquipmentUniqueNames = finalEquip
+            ItemPower = finalIp, EquipmentUniqueNames = finalEquip, ActiveSpellUniqueNames = mergedSpells
         });
         if (_checkLog.Count > 40) _checkLog.RemoveAt(_checkLog.Count - 1);
         foreach (var uid in finalEquip) FetchPriceAsync(uid, 0);
@@ -1110,7 +1147,7 @@ public sealed class PcEngine
         {
             if (guid.Length == 32 && _playerProfilesByGuid.ContainsKey(guid))
             {
-                RecordManualInspectLocked(guid, null, new List<string>(), 0);
+                RecordManualInspectLocked(guid, null, new List<string>(), new List<string>(), 0);
                 return;
             }
             var targetName = (p.GetValueOrDefault(0) as string)?.Trim();
@@ -1119,7 +1156,7 @@ public sealed class PcEngine
             {
                 var match = _playerProfilesByGuid.FirstOrDefault(kv => kv.Value.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
                 if (!string.IsNullOrEmpty(match.Key))
-                    RecordManualInspectLocked(match.Key, targetName, new List<string>(), 0);
+                    RecordManualInspectLocked(match.Key, targetName, new List<string>(), new List<string>(), 0);
             }
         }
     }
@@ -1132,8 +1169,10 @@ public sealed class PcEngine
         lock (_lock)
         {
             var equipNames = ResolveEquipmentUniqueNamesLocked(rawEquip);
+            var spellNames = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(2)));
+            if (spellNames.Count == 0) spellNames = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(4)));
             if (equipNames.Count == 0 && (guid.Length == 0 || !_playerProfilesByGuid.ContainsKey(guid))) return;
-            RecordManualInspectLocked(guid, null, equipNames, ip);
+            RecordManualInspectLocked(guid, null, equipNames, spellNames, ip);
         }
     }
 

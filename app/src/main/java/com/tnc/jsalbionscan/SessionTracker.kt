@@ -92,6 +92,7 @@ object SessionTracker {
         val allianceName: String,
         val itemPower: Int,
         val equipmentUniqueNames: List<String>,
+        val activeSpellUniqueNames: List<String> = emptyList(),
         @Volatile var leftRangeAtMs: Long = 0L
     ) {
         fun getEstimatedGearValue(): Long {
@@ -212,6 +213,7 @@ object SessionTracker {
     private val playerGuids = ConcurrentHashMap<Long, String>()
     private val playerProfilesByGuid = ConcurrentHashMap<String, PlayerProfile>()
     private val playerEquipByGuid = ConcurrentHashMap<String, List<String>>()
+    private val playerSpellsByGuid = ConcurrentHashMap<String, List<String>>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
     private val partyNames = ConcurrentHashMap.newKeySet<String>()
     private val combatStats = ConcurrentHashMap<Long, CombatMemberStats>()
@@ -904,6 +906,8 @@ object SessionTracker {
             if (playerProfilesByGuid.size > 600) playerProfilesByGuid.clear()
             val eq = resolveEquipmentUniqueNames(extractIntArray(p[40]))
             if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
+            val sp = resolveActiveSpellUniqueNames(extractIntArray(p[43]))
+            if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
             for (c in checkLog) {
                 if (c.guid == guidHex) c.leftRangeAtMs = 0L
             }
@@ -921,6 +925,20 @@ object SessionTracker {
         val guidHex = playerGuids[id] ?: return
         val eq = resolveEquipmentUniqueNames(extractIntArray(p[2]))
         if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
+        val sp = resolveActiveSpellUniqueNames(extractIntArray(p[7]))
+        if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
+    }
+
+    private fun resolveActiveSpellUniqueNames(rawSpells: List<Int>): List<String> {
+        val out = ArrayList<String>()
+        // Slots 0..5 = Q, W, E, R (Armor), D (Head), F (Shoes)
+        for (slot in 0 until minOf(6, rawSpells.size)) {
+            val idx = rawSpells[slot]
+            if (idx <= 0) continue
+            val u = ItemRepository.getSpellUniqueName(idx)
+            if (!u.isNullOrEmpty() && !out.contains(u)) out.add(u)
+        }
+        return out
     }
 
     private fun resolveEquipmentUniqueNames(rawEquip: List<Int>): List<String> {
@@ -951,9 +969,10 @@ object SessionTracker {
         return out
     }
 
-    private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, ip: Int) {
+    private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, spellNames: List<String>, ip: Int) {
         val profile = if (guidHex.isNotEmpty()) playerProfilesByGuid[guidHex] else null
         val finalEquip = if (equipNames.isNotEmpty()) equipNames else (playerEquipByGuid[guidHex] ?: emptyList())
+        val finalSpells = if (spellNames.isNotEmpty()) spellNames else (playerSpellsByGuid[guidHex] ?: emptyList())
         if (finalEquip.isEmpty() && profile == null && fallbackName.isNullOrBlank()) return
 
         val playerName = profile?.name ?: fallbackName?.takeIf { it.isNotBlank() }
@@ -962,8 +981,9 @@ object SessionTracker {
         val allianceName = profile?.alliance.orEmpty()
         val keyGuid = guidHex.ifEmpty { playerName }
 
-        val prevIp = checkLog.firstOrNull { it.guid == keyGuid }?.itemPower ?: 0
-        val finalIp = if (ip > 0) ip else prevIp
+        val prevEntry = checkLog.firstOrNull { it.guid == keyGuid }
+        val finalIp = if (ip > 0) ip else (prevEntry?.itemPower ?: 0)
+        val mergedSpells = if (finalSpells.isNotEmpty()) finalSpells else (prevEntry?.activeSpellUniqueNames ?: emptyList())
         checkLog.removeAll { it.guid == keyGuid }
         checkLog.add(
             0,
@@ -974,7 +994,8 @@ object SessionTracker {
                 guildName = guildName,
                 allianceName = allianceName,
                 itemPower = finalIp,
-                equipmentUniqueNames = finalEquip
+                equipmentUniqueNames = finalEquip,
+                activeSpellUniqueNames = mergedSpells
             )
         )
         while (checkLog.size > 40) {
@@ -993,7 +1014,7 @@ object SessionTracker {
     private fun handleInspectRequest(p: Map<Int, Any?>) {
         val guidHex = bytesToHex(p[0] as? ByteArray).ifEmpty { bytesToHex(p[1] as? ByteArray) }
         if (guidHex.length == 32 && playerProfilesByGuid.containsKey(guidHex)) {
-            recordManualInspect(guidHex, null, emptyList(), 0)
+            recordManualInspect(guidHex, null, emptyList(), emptyList(), 0)
             return
         }
         val targetName = (p[0] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -1001,7 +1022,7 @@ object SessionTracker {
         if (targetName != null) {
             val match = playerProfilesByGuid.entries.firstOrNull { it.value.name.equals(targetName, ignoreCase = true) }
             if (match != null) {
-                recordManualInspect(match.key, targetName, emptyList(), 0)
+                recordManualInspect(match.key, targetName, emptyList(), emptyList(), 0)
             }
         }
     }
@@ -1009,9 +1030,12 @@ object SessionTracker {
     private fun handleInspectEquipmentResponse(p: Map<Int, Any?>) {
         val guidHex = bytesToHex(p[0] as? ByteArray)
         val equipNames = resolveEquipmentUniqueNames(extractIntArray(p[1]))
+        val spellNames = resolveActiveSpellUniqueNames(extractIntArray(p[2])).ifEmpty {
+            resolveActiveSpellUniqueNames(extractIntArray(p[4]))
+        }
         val ip = ((p[3] as? Number)?.toDouble() ?: (p[2] as? Number)?.toDouble() ?: 0.0).toInt()
         if (equipNames.isEmpty() && (guidHex.isEmpty() || !playerProfilesByGuid.containsKey(guidHex))) return
-        recordManualInspect(guidHex, null, equipNames, ip)
+        recordManualInspect(guidHex, null, equipNames, spellNames, ip)
     }
 
     private fun handlePartyJoined(p: Map<Int, Any?>) {

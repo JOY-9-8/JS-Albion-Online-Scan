@@ -17,6 +17,7 @@ final class VpnManager: ObservableObject {
     private var manager: NETunnelProviderManager?
     private var pollTimer: Timer?
     private var pcPollingActive = false
+    private var pcPollInFlight = false
 
     init() {
         DailyStatsRepository.shared.initSync()
@@ -146,12 +147,15 @@ final class VpnManager: ObservableObject {
     }
 
     private func pollPcOnce() {
-        guard pcPollingActive, let url = pcUrl(path: "/api/snapshot") else { return }
+        guard pcPollingActive, !pcPollInFlight, let url = pcUrl(path: "/api/snapshot") else { return }
+        pcPollInFlight = true
         var req = URLRequest(url: url)
-        req.timeoutInterval = 2.5
+        req.timeoutInterval = 2.0
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
             DispatchQueue.main.async {
-                guard let self = self, self.pcPollingActive else { return }
+                guard let self = self else { return }
+                self.pcPollInFlight = false
+                guard self.pcPollingActive else { return }
                 if let err = err {
                     self.vpnStatusText = "🟡 CHỜ PC..."
                     self.errorMessage = "Chưa kết nối được PC (\(self.pcAddress)): \(err.localizedDescription)"
@@ -200,7 +204,7 @@ final class VpnManager: ObservableObject {
     }
 
     private func startPolling() {
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.85, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.30, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             if self.usePcHotspot {
                 if self.pcPollingActive { self.pollPcOnce() }

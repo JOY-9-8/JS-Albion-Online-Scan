@@ -740,6 +740,10 @@ class FloatingOverlayController(
                     val hasIcon = ItemIconLoader.getCached(u) != null
                     append("$u#$hasIcon,")
                 }
+                for (sp in c.activeSpellUniqueNames) {
+                    val hasSp = ItemIconLoader.getCachedSpell(sp) != null
+                    append("S:$sp#$hasSp,")
+                }
                 append(";")
             }
         }
@@ -808,6 +812,53 @@ class FloatingOverlayController(
             }
             iconScroll.addView(iconRow)
             card.addView(iconScroll)
+
+            if (c.activeSpellUniqueNames.isNotEmpty()) {
+                val spellScroll = HorizontalScrollView(context).apply {
+                    isHorizontalScrollBarEnabled = false
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                }
+                val spellRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val spLbl = TextView(context).apply {
+                    text = "⚡"
+                    setTextColor(Color.parseColor("#38BDF8"))
+                    textSize = sp(10f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { rightMargin = dp(4) }
+                }
+                spellRow.addView(spLbl)
+                val spSize = sdp(22).coerceIn(dp(18), dp(26))
+                for (spUid in c.activeSpellUniqueNames) {
+                    val siv = ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = LinearLayout.LayoutParams(spSize, spSize).apply {
+                            rightMargin = dp(4)
+                        }
+                    }
+                    val sbmp = ItemIconLoader.getOrLoadSpell(context, spUid) {
+                        mainHandler.post {
+                            lastItemsSignature = ""
+                            updateUi()
+                        }
+                    }
+                    if (sbmp != null) {
+                        siv.setImageBitmap(sbmp)
+                    } else {
+                        siv.background = roundedBg("#1E293B", 5, "#38BDF8")
+                    }
+                    spellRow.addView(siv)
+                }
+                spellScroll.addView(spellRow)
+                card.addView(spellScroll)
+            }
             container.addView(card)
         }
     }

@@ -29,6 +29,7 @@ object ItemRepository {
     )
 
     private val byIndex = ConcurrentHashMap<Int, ItemEntry>()
+    private val spellByIndex = ConcurrentHashMap<Int, String>()
     private val priceCache = ConcurrentHashMap<String, CachedPrice>()
     private val inFlightPrices = ConcurrentHashMap.newKeySet<String>()
     private val loaded = AtomicBoolean(false)
@@ -70,7 +71,26 @@ object ItemRepository {
                 }
             } catch (_: Exception) {
             }
+            try {
+                appCtx.assets.open("spells_index.tsv").use { stream ->
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
+                        for (line in lines) {
+                            val parts = line.split('\t')
+                            if (parts.size < 2) continue
+                            val idx = parts[0].toIntOrNull() ?: continue
+                            val u = parts[1].trim()
+                            if (u.isNotEmpty()) spellByIndex[idx] = u
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
+    }
+
+    fun getSpellUniqueName(index: Int?): String? {
+        if (index == null || index <= 0) return null
+        return spellByIndex[index]
     }
 
     fun getEntry(index: Int?): ItemEntry? {

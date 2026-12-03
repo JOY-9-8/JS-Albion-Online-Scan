@@ -23,28 +23,35 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     private var iconCache: [String: UIImage] = [:]
     private var iconInFlight: Set<String> = []
 
-    private func getCachedIcon(_ uniqueName: String) -> UIImage? {
+    private func getCachedIcon(_ uniqueName: String, isSpell: Bool = false) -> UIImage? {
         guard !uniqueName.isEmpty else { return nil }
+        let cacheKey = isSpell ? "SPELL_\(uniqueName)" : uniqueName
         iconLock.lock()
-        if let img = iconCache[uniqueName] {
+        if let img = iconCache[cacheKey] {
             iconLock.unlock()
             return img
         }
-        let shouldFetch = !iconInFlight.contains(uniqueName)
-        if shouldFetch { iconInFlight.insert(uniqueName) }
+        let shouldFetch = !iconInFlight.contains(cacheKey)
+        if shouldFetch { iconInFlight.insert(cacheKey) }
         iconLock.unlock()
 
-        if shouldFetch, let url = URL(string: "https://render.albiononline.com/v1/item/\(uniqueName).png?size=64") {
+        let urlStr = isSpell
+            ? "https://render.albiononline.com/v1/spell/\(uniqueName).png?size=64"
+            : "https://render.albiononline.com/v1/item/\(uniqueName).png?size=64"
+        if shouldFetch, let url = URL(string: urlStr) {
             URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
                 guard let self = self else { return }
                 let loaded = data.flatMap { UIImage(data: $0) }
                 self.iconLock.lock()
-                self.iconInFlight.remove(uniqueName)
+                self.iconInFlight.remove(cacheKey)
                 if let img = loaded {
-                    if self.iconCache.count > 160 { self.iconCache.removeAll() }
-                    self.iconCache[uniqueName] = img
+                    if self.iconCache.count > 260 { self.iconCache.removeAll() }
+                    self.iconCache[cacheKey] = img
                 }
                 self.iconLock.unlock()
+                if loaded != nil {
+                    DispatchQueue.main.async { self.renderFrameNow() }
+                }
             }.resume()
         }
         return nil
@@ -89,7 +96,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
 
         if renderTimer == nil {
             renderFrameNow()
-            renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            renderTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
                 self?.renderFrameNow()
             }
         }
@@ -206,23 +213,35 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
                     y += 6
                     continue
                 }
-                if rawLine.hasPrefix("@@ICONS@@") {
-                    let uids = rawLine.dropFirst("@@ICONS@@".count).split(separator: ",").map(String.init)
-                    let iconSz: CGFloat = 32
-                    let gap: CGFloat = 6
+                if rawLine.hasPrefix("@@ICONS@@") || rawLine.hasPrefix("@@SPELLS@@") {
+                    let isSpell = rawLine.hasPrefix("@@SPELLS@@")
+                    let prefixLen = isSpell ? "@@SPELLS@@".count : "@@ICONS@@".count
+                    let uids = rawLine.dropFirst(prefixLen).split(separator: ",").map(String.init)
+                    let iconSz: CGFloat = isSpell ? 26 : 32
+                    let gap: CGFloat = 5
                     var ix: CGFloat = 18
+                    if isSpell {
+                        let bolt = "⚡" as NSString
+                        bolt.draw(at: CGPoint(x: ix, y: y + 4), withAttributes: headerAttrs)
+                        ix += 22
+                    }
                     for uid in uids.prefix(10) {
                         if ix + iconSz > CGFloat(width - 18) { break }
                         let rect = CGRect(x: ix, y: y, width: iconSz, height: iconSz)
                         let bg = UIBezierPath(roundedRect: rect, cornerRadius: 6)
                         UIColor(red: 0.086, green: 0.125, blue: 0.20, alpha: 1.0).setFill()
                         bg.fill()
-                        if let img = getCachedIcon(uid) {
+                        if isSpell {
+                            UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 0.7).setStroke()
+                            bg.lineWidth = 1.2
+                            bg.stroke()
+                        }
+                        if let img = getCachedIcon(uid, isSpell: isSpell) {
                             img.draw(in: rect.insetBy(dx: 1, dy: 1))
                         }
                         ix += iconSz + gap
                     }
-                    y += iconSz + 6
+                    y += iconSz + 5
                     continue
                 }
                 let isSectionHeader = rawLine.hasPrefix("🛡️") || rawLine.hasPrefix("✨") || rawLine.hasPrefix("📋") || rawLine.hasPrefix("👥") || rawLine.hasPrefix("👤") || rawLine.hasPrefix("🎒 Tôi") || rawLine.hasPrefix("🟣 THÔNG TIN") || rawLine.hasPrefix("📅") || rawLine.hasPrefix("🔍")

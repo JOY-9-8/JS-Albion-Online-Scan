@@ -17,10 +17,10 @@ import java.util.concurrent.Executors
  */
 object ItemIconLoader {
 
-    private val memoryCache = object : LruCache<String, Bitmap>(180) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(320) {}
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val failedKeys = ConcurrentHashMap.newKeySet<String>()
-    private val executor = Executors.newFixedThreadPool(3)
+    private val executor = Executors.newFixedThreadPool(8)
 
     private fun safeFileName(uniqueName: String): String {
         return uniqueName.replace(Regex("[^A-Za-z0-9_@-]"), "_") + ".png"
@@ -29,6 +29,58 @@ object ItemIconLoader {
     fun getCached(uniqueName: String?): Bitmap? {
         if (uniqueName.isNullOrBlank() || uniqueName.startsWith("ITEM_")) return null
         return memoryCache.get(uniqueName)
+    }
+
+    fun getCachedSpell(spellUniqueName: String?): Bitmap? {
+        if (spellUniqueName.isNullOrBlank()) return null
+        return memoryCache.get("SPELL_$spellUniqueName")
+    }
+
+    fun getOrLoadSpell(context: Context, spellUniqueName: String?, onLoaded: () -> Unit): Bitmap? {
+        if (spellUniqueName.isNullOrBlank()) return null
+        val cacheKey = "SPELL_$spellUniqueName"
+        memoryCache.get(cacheKey)?.let { return it }
+        if (failedKeys.contains(cacheKey) || !inFlight.add(cacheKey)) return null
+        val appCtx = context.applicationContext
+        executor.execute {
+            try {
+                val cacheDir = File(appCtx.cacheDir, "albion_icons").apply { if (!exists()) mkdirs() }
+                val cacheFile = File(cacheDir, safeFileName(cacheKey))
+                if (cacheFile.exists() && cacheFile.length() > 100L) {
+                    val bmp = BitmapFactory.decodeFile(cacheFile.absolutePath)
+                    if (bmp != null) {
+                        memoryCache.put(cacheKey, bmp)
+                        onLoaded()
+                        return@execute
+                    }
+                }
+                val url = "https://render.albiononline.com/v1/spell/$spellUniqueName.png?size=64"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    setRequestProperty("User-Agent", "JS-Albion-Online-Scan/2.17")
+                }
+                if (conn.responseCode in 200..299) {
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) {
+                        memoryCache.put(cacheKey, bmp)
+                        try { FileOutputStream(cacheFile).use { it.write(bytes) } } catch (_: Exception) {}
+                        onLoaded()
+                    } else {
+                        failedKeys.add(cacheKey)
+                    }
+                } else {
+                    failedKeys.add(cacheKey)
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            } finally {
+                inFlight.remove(cacheKey)
+            }
+        }
+        return null
     }
 
     fun getOrLoad(context: Context, uniqueName: String?, onLoaded: () -> Unit): Bitmap? {
