@@ -581,11 +581,15 @@ struct ContentView: View {
                         let ally = c.allianceName.isEmpty ? "" : "[\(c.allianceName)] "
                         let guild = c.guildName.isEmpty ? "Không Guild" : "\(ally)\(c.guildName)"
                         let ip = c.itemPower > 0 ? "\(fmt(Int64(c.itemPower))) IP" : "-- IP"
-                        let gVal = (c.estimatedGearValue ?? 0) > 0 ? " · 💰~\(fmt(c.estimatedGearValue ?? 0))" : ""
-                        Text("👤 \(c.playerName) — 🛡️ \(guild) — ⚡ \(ip)\(gVal)")
-                            .font(.system(size: 12.2, weight: .bold))
+                        let gVal = (c.estimatedGearValue ?? 0) > 0 ? " · 💰 Est: \(fmt(c.estimatedGearValue ?? 0))" : ""
+                        Text("👤 \(c.playerName)  ·  🛡️ \(guild)")
+                            .font(.system(size: 12.8, weight: .bold))
                             .foregroundColor(goldLight)
-                            .lineLimit(2)
+                            .lineLimit(1)
+                        Text("⚡ \(ip)\(gVal)")
+                            .font(.system(size: 11.8, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.9))
+                            .lineLimit(1)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 5) {
                                 ForEach(Array(c.equipmentUniqueNames.enumerated()), id: \.offset) { _, uid in
@@ -819,8 +823,9 @@ struct ContentView: View {
                     let ally = c.allianceName.isEmpty ? "" : "[\(c.allianceName)] "
                     let guild = c.guildName.isEmpty ? "Không Guild" : "\(ally)\(c.guildName)"
                     let ip = c.itemPower > 0 ? "\(fmt(Int64(c.itemPower))) IP" : "-- IP"
-                    let gVal = (c.estimatedGearValue ?? 0) > 0 ? " · 💰~\(fmt(c.estimatedGearValue ?? 0))" : ""
-                    lines.append("👤 \(c.playerName) — 🛡️ \(guild) — ⚡ \(ip)\(gVal)")
+                    let gVal = (c.estimatedGearValue ?? 0) > 0 ? " · 💰 Est: \(fmt(c.estimatedGearValue ?? 0))" : ""
+                    lines.append("👤 \(c.playerName)  ·  🛡️ \(guild)")
+                    lines.append("⚡ \(ip)\(gVal)")
                     if !c.equipmentUniqueNames.isEmpty {
                         lines.append("@@ICONS@@" + c.equipmentUniqueNames.joined(separator: ","))
                     }

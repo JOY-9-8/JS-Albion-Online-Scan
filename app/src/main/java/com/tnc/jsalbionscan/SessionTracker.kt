@@ -39,7 +39,8 @@ object SessionTracker {
 
     private data class DiscoveredItem(
         val itemIndex: Int,
-        val quantity: Int
+        val quantity: Int,
+        val estMarketValue: Long = 0L
     )
 
     private data class LootContainer(
@@ -93,9 +94,11 @@ object SessionTracker {
         val itemPower: Int,
         val equipmentUniqueNames: List<String>,
         val activeSpellUniqueNames: List<String> = emptyList(),
+        val inspectEstValue: Long = 0L,
         @Volatile var leftRangeAtMs: Long = 0L
     ) {
         fun getEstimatedGearValue(): Long {
+            if (inspectEstValue > 0L) return inspectEstValue
             var sum = 0L
             for (uid in equipmentUniqueNames) {
                 val p = ItemRepository.getCachedPrice(uid)
@@ -904,12 +907,18 @@ object SessionTracker {
             val alliance = (p[51] as? String)?.trim().orEmpty()
             playerProfilesByGuid[guidHex] = PlayerProfile(name, guild, alliance)
             if (playerProfilesByGuid.size > 600) playerProfilesByGuid.clear()
-            val eq = resolveEquipmentUniqueNames(extractIntArray(p[40]))
+            val eq = resolveEquipmentUniqueNames(extractIntArray(p[40])).first
             if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
             val sp = resolveActiveSpellUniqueNames(findSpellArray(p, 43, 40))
             if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
-            for (c in checkLog) {
-                if (c.guid == guidHex) c.leftRangeAtMs = 0L
+            for (i in checkLog.indices) {
+                val c = checkLog[i]
+                if (c.guid == guidHex) {
+                    c.leftRangeAtMs = 0L
+                    if (c.playerName.startsWith("Player #") || (c.guildName.isEmpty() && guild.isNotEmpty())) {
+                        checkLog[i] = c.copy(playerName = name, guildName = guild, allianceName = alliance)
+                    }
+                }
             }
         }
 
@@ -923,7 +932,7 @@ object SessionTracker {
     private fun handleCharacterEquipmentChanged(p: Map<Int, Any?>) {
         val id = (p[0] as? Number)?.toLong() ?: return
         val guidHex = playerGuids[id] ?: return
-        val eq = resolveEquipmentUniqueNames(extractIntArray(p[2]))
+        val eq = resolveEquipmentUniqueNames(extractIntArray(p[2])).first
         if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
         val sp = resolveActiveSpellUniqueNames(findSpellArray(p, 7, 2))
         if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
@@ -968,20 +977,26 @@ object SessionTracker {
         return out
     }
 
-    private fun resolveEquipmentUniqueNames(rawEquip: List<Int>): List<String> {
+    private fun resolveEquipmentUniqueNames(rawEquip: List<Int>): Pair<List<String>, Long> {
         val out = ArrayList<String>()
+        var estTotal = 0L
         for (idx in rawEquip) {
             if (idx <= 0) continue
+            val disc = discoveredItems[idx.toLong()]
+            if (disc != null) {
+                val viaObj = ItemRepository.getUniqueName(disc.itemIndex)
+                if (!viaObj.isNullOrEmpty()) {
+                    out.add(viaObj)
+                    if (disc.estMarketValue > 0L) estTotal += disc.estMarketValue * disc.quantity
+                    continue
+                }
+            }
             val direct = ItemRepository.getUniqueName(idx)
             if (!direct.isNullOrEmpty()) {
                 out.add(direct)
-            } else {
-                val disc = discoveredItems[idx.toLong()]
-                val viaObj = disc?.let { ItemRepository.getUniqueName(it.itemIndex) }
-                if (!viaObj.isNullOrEmpty()) out.add(viaObj)
             }
         }
-        return out
+        return out to estTotal
     }
 
     private fun extractIntArray(raw: Any?): List<Int> {
@@ -996,7 +1011,7 @@ object SessionTracker {
         return out
     }
 
-    private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, spellNames: List<String>, ip: Int) {
+    private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, spellNames: List<String>, ip: Int, inspectEstValue: Long = 0L) {
         val profile = if (guidHex.isNotEmpty()) playerProfilesByGuid[guidHex] else null
         val finalEquip = if (equipNames.isNotEmpty()) equipNames else (playerEquipByGuid[guidHex] ?: emptyList())
         val finalSpells = if (spellNames.isNotEmpty()) spellNames else (playerSpellsByGuid[guidHex] ?: emptyList())
@@ -1010,6 +1025,7 @@ object SessionTracker {
 
         val prevEntry = checkLog.firstOrNull { it.guid == keyGuid }
         val finalIp = if (ip > 0) ip else (prevEntry?.itemPower ?: 0)
+        val finalEst = if (inspectEstValue > 0L) inspectEstValue else (prevEntry?.inspectEstValue ?: 0L)
         val mergedSpells = if (finalSpells.isNotEmpty()) finalSpells else (prevEntry?.activeSpellUniqueNames ?: emptyList())
         checkLog.removeAll { it.guid == keyGuid }
         checkLog.add(
@@ -1022,15 +1038,18 @@ object SessionTracker {
                 allianceName = allianceName,
                 itemPower = finalIp,
                 equipmentUniqueNames = finalEquip,
-                activeSpellUniqueNames = mergedSpells
+                activeSpellUniqueNames = mergedSpells,
+                inspectEstValue = finalEst
             )
         )
         while (checkLog.size > 40) {
             checkLog.removeAt(checkLog.lastIndex)
         }
-        for (uid in finalEquip) {
-            ItemRepository.fetchEstimatedPriceAsync(uid) {
-                ScanStats.notifyListeners()
+        if (finalEst == 0L) {
+            for (uid in finalEquip) {
+                ItemRepository.fetchEstimatedPriceAsync(uid) {
+                    ScanStats.notifyListeners()
+                }
             }
         }
         val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
@@ -1041,7 +1060,7 @@ object SessionTracker {
     private fun handleInspectRequest(p: Map<Int, Any?>) {
         val guidHex = bytesToHex(p[0] as? ByteArray).ifEmpty { bytesToHex(p[1] as? ByteArray) }
         if (guidHex.length == 32 && playerProfilesByGuid.containsKey(guidHex)) {
-            recordManualInspect(guidHex, null, emptyList(), emptyList(), 0)
+            recordManualInspect(guidHex, null, emptyList(), emptyList(), 0, 0L)
             return
         }
         val targetName = (p[0] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -1049,18 +1068,18 @@ object SessionTracker {
         if (targetName != null) {
             val match = playerProfilesByGuid.entries.firstOrNull { it.value.name.equals(targetName, ignoreCase = true) }
             if (match != null) {
-                recordManualInspect(match.key, targetName, emptyList(), emptyList(), 0)
+                recordManualInspect(match.key, targetName, emptyList(), emptyList(), 0, 0L)
             }
         }
     }
 
     private fun handleInspectEquipmentResponse(p: Map<Int, Any?>) {
         val guidHex = bytesToHex(p[0] as? ByteArray)
-        val equipNames = resolveEquipmentUniqueNames(extractIntArray(p[1]))
+        val (equipNames, estTotal) = resolveEquipmentUniqueNames(extractIntArray(p[1]))
         val spellNames = resolveActiveSpellUniqueNames(findSpellArray(p, 2, 1))
         val ip = ((p[3] as? Number)?.toDouble() ?: (p[2] as? Number)?.toDouble() ?: 0.0).toInt()
         if (equipNames.isEmpty() && (guidHex.isEmpty() || !playerProfilesByGuid.containsKey(guidHex))) return
-        recordManualInspect(guidHex, null, equipNames, spellNames, ip)
+        recordManualInspect(guidHex, null, equipNames, spellNames, ip, estTotal)
     }
 
     private fun handlePartyJoined(p: Map<Int, Any?>) {
@@ -1167,8 +1186,10 @@ object SessionTracker {
         val itemIndex = (p[1] as? Number)?.toInt() ?: return
         if (objectId <= 0L || itemIndex <= 0) return
         val qty = (p[2] as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
-        discoveredItems[objectId] = DiscoveredItem(itemIndex, qty)
-        if (discoveredItems.size > 1500) {
+        val rawEst = (p[4] as? Number)?.toLong() ?: 0L
+        val estSilver = if (rawEst >= 10_000L) rawEst / 10_000L else rawEst
+        discoveredItems[objectId] = DiscoveredItem(itemIndex, qty, estSilver)
+        if (discoveredItems.size > 2000) {
             discoveredItems.clear()
         }
     }

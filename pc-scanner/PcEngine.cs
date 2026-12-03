@@ -71,6 +71,7 @@ public sealed class CheckEntryDto
     [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
     [JsonPropertyName("activeSpellUniqueNames")] public List<string> ActiveSpellUniqueNames { get; set; } = new();
     [JsonPropertyName("estimatedGearValue")] public long EstimatedGearValue { get; set; }
+    [JsonIgnore] public long InspectEstValue { get; set; }
     [JsonIgnore] public long LeftRangeAtMs { get; set; }
 }
 
@@ -133,7 +134,7 @@ public sealed class PcEngine
     private sealed record GatherSpot(string Resource, bool IsLarge);
     private sealed record ZoneNode(string Id, string Name, string Type, string Tier, int G, int B, int Y, List<GatherSpot> Spots, List<string> Neighbors);
     private sealed record AvaLink(string FromId, string ToId, long DiscoveredAtMs, long ExpiresAtMs);
-    private sealed record DiscoveredItem(int ItemIndex, int Quantity);
+    private sealed record DiscoveredItem(int ItemIndex, int Quantity, long EstMarketValue);
     private sealed class LootContainer(long objId, List<long> slots) { public long ObjectId = objId; public List<long> Slots = slots; }
     private sealed class GatherStats(string uid, string name) { public string UniqueName = uid; public string DisplayName = name; public long Quantity; }
     private sealed class CombatStats(long id, string name, bool isParty) { public long Id = id; public string Name = name; public bool IsParty = isParty; public long Damage; public long Healing; }
@@ -1050,11 +1051,23 @@ public sealed class PcEngine
                 _playerGuids[id.Value] = guid;
                 _playerProfilesByGuid[guid] = (name, guild, alliance);
                 if (_playerProfilesByGuid.Count > 600) _playerProfilesByGuid.Clear();
-                var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(40)));
+                var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(40))).Items;
                 if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
                 var sp = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 43, 40));
                 if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
-                foreach (var ch in _checkLog) if (ch.Guid == guid) ch.LeftRangeAtMs = 0;
+                foreach (var ch in _checkLog)
+                {
+                    if (ch.Guid == guid)
+                    {
+                        ch.LeftRangeAtMs = 0;
+                        if (ch.PlayerName.StartsWith("Player #", StringComparison.Ordinal) || (ch.GuildName.Length == 0 && guild.Length > 0))
+                        {
+                            ch.PlayerName = name;
+                            ch.GuildName = guild;
+                            ch.AllianceName = alliance;
+                        }
+                    }
+                }
             }
             if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
         }
@@ -1067,7 +1080,7 @@ public sealed class PcEngine
         lock (_lock)
         {
             if (!_playerGuids.TryGetValue(id.Value, out var guid) || guid.Length == 0) return;
-            var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(2)));
+            var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(2))).Items;
             if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
             var sp = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 7, 2));
             if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
@@ -1114,18 +1127,24 @@ public sealed class PcEngine
         return outList;
     }
 
-    private List<string> ResolveEquipmentUniqueNamesLocked(List<int> rawEquip)
+    private (List<string> Items, long EstTotal) ResolveEquipmentUniqueNamesLocked(List<int> rawEquip)
     {
         var outList = new List<string>();
+        long estTotal = 0;
         foreach (var idx in rawEquip)
         {
             if (idx <= 0) continue;
-            if (_items.TryGetValue(idx, out var it) && it.UniqueName.Length > 0)
-                outList.Add(it.UniqueName);
-            else if (_discoveredItems.TryGetValue(idx, out var disc) && _items.TryGetValue(disc.ItemIndex, out var it2) && it2.UniqueName.Length > 0)
+            if (_discoveredItems.TryGetValue(idx, out var disc) && _items.TryGetValue(disc.ItemIndex, out var it2) && it2.UniqueName.Length > 0)
+            {
                 outList.Add(it2.UniqueName);
+                if (disc.EstMarketValue > 0) estTotal += disc.EstMarketValue * disc.Quantity;
+            }
+            else if (_items.TryGetValue(idx, out var it) && it.UniqueName.Length > 0)
+            {
+                outList.Add(it.UniqueName);
+            }
         }
-        return outList;
+        return (outList, estTotal);
     }
 
     private static List<int> ExtractIntList(object? raw)
@@ -1139,7 +1158,7 @@ public sealed class PcEngine
         return outList;
     }
 
-    private void RecordManualInspectLocked(string guid, string? fallbackName, List<string> equipNames, List<string> spellNames, int ip)
+    private void RecordManualInspectLocked(string guid, string? fallbackName, List<string> equipNames, List<string> spellNames, int ip, long inspectEstValue = 0)
     {
         (string Name, string Guild, string Alliance) prof = default;
         bool hasProf = guid.Length > 0 && _playerProfilesByGuid.TryGetValue(guid, out prof);
@@ -1152,6 +1171,7 @@ public sealed class PcEngine
         string keyGuid = guid.Length > 0 ? guid : pName;
         var prev = _checkLog.FirstOrDefault(x => x.Guid == keyGuid);
         int finalIp = ip > 0 ? ip : (prev?.ItemPower ?? 0);
+        long finalEst = inspectEstValue > 0 ? inspectEstValue : (prev?.InspectEstValue ?? 0);
         var mergedSpells = finalSpells.Count > 0 ? finalSpells : (prev?.ActiveSpellUniqueNames ?? new List<string>());
 
         _checkLog.RemoveAll(x => x.Guid == keyGuid);
@@ -1159,10 +1179,11 @@ public sealed class PcEngine
         {
             Guid = keyGuid, TimeText = TimeNow(), PlayerName = pName,
             GuildName = hasProf ? (prof.Guild ?? "") : "", AllianceName = hasProf ? (prof.Alliance ?? "") : "",
-            ItemPower = finalIp, EquipmentUniqueNames = finalEquip, ActiveSpellUniqueNames = mergedSpells
+            ItemPower = finalIp, EquipmentUniqueNames = finalEquip, ActiveSpellUniqueNames = mergedSpells,
+            InspectEstValue = finalEst, EstimatedGearValue = finalEst
         });
         if (_checkLog.Count > 40) _checkLog.RemoveAt(_checkLog.Count - 1);
-        foreach (var uid in finalEquip) FetchPriceAsync(uid, 0);
+        if (finalEst == 0) foreach (var uid in finalEquip) FetchPriceAsync(uid, 0);
         _lastLog = $"🔍 Đã lưu Inspect: {pName}{(finalIp > 0 ? $" ({finalIp} IP)" : "")}";
     }
 
@@ -1174,7 +1195,7 @@ public sealed class PcEngine
         {
             if (guid.Length == 32 && _playerProfilesByGuid.ContainsKey(guid))
             {
-                RecordManualInspectLocked(guid, null, new List<string>(), new List<string>(), 0);
+                RecordManualInspectLocked(guid, null, new List<string>(), new List<string>(), 0, 0);
                 return;
             }
             var targetName = (p.GetValueOrDefault(0) as string)?.Trim();
@@ -1183,7 +1204,7 @@ public sealed class PcEngine
             {
                 var match = _playerProfilesByGuid.FirstOrDefault(kv => kv.Value.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase));
                 if (!string.IsNullOrEmpty(match.Key))
-                    RecordManualInspectLocked(match.Key, targetName, new List<string>(), new List<string>(), 0);
+                    RecordManualInspectLocked(match.Key, targetName, new List<string>(), new List<string>(), 0, 0);
             }
         }
     }
@@ -1195,10 +1216,10 @@ public sealed class PcEngine
         int ip = (int)(ToDouble(p.GetValueOrDefault(3)) ?? ToDouble(p.GetValueOrDefault(2)) ?? 0);
         lock (_lock)
         {
-            var equipNames = ResolveEquipmentUniqueNamesLocked(rawEquip);
+            var (equipNames, estTotal) = ResolveEquipmentUniqueNamesLocked(rawEquip);
             var spellNames = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 2, 1));
             if (equipNames.Count == 0 && (guid.Length == 0 || !_playerProfilesByGuid.ContainsKey(guid))) return;
-            RecordManualInspectLocked(guid, null, equipNames, spellNames, ip);
+            RecordManualInspectLocked(guid, null, equipNames, spellNames, ip, estTotal);
         }
     }
 
@@ -1294,10 +1315,12 @@ public sealed class PcEngine
         var idx = ToInt(p.GetValueOrDefault(1));
         if (objId is not > 0 || idx is not > 0) return;
         int qty = Math.Max(1, ToInt(p.GetValueOrDefault(2)) ?? 1);
+        long rawEst = ToLong(p.GetValueOrDefault(4)) ?? 0;
+        long estSilver = rawEst >= 10_000 ? rawEst / 10_000 : rawEst;
         lock (_lock)
         {
-            _discoveredItems[objId.Value] = new DiscoveredItem(idx.Value, qty);
-            if (_discoveredItems.Count > 1500) _discoveredItems.Clear();
+            _discoveredItems[objId.Value] = new DiscoveredItem(idx.Value, qty, estSilver);
+            if (_discoveredItems.Count > 2000) _discoveredItems.Clear();
         }
     }
 
@@ -1848,9 +1871,16 @@ public sealed class PcEngine
             _checkLog.RemoveAll(c => c.LeftRangeAtMs > 0 && now - c.LeftRangeAtMs >= 30_000);
             foreach (var c in _checkLog)
             {
-                long gearVal = 0;
-                foreach (var u in c.EquipmentUniqueNames) gearVal += GetCachedPrice(u);
-                c.EstimatedGearValue = gearVal;
+                if (c.InspectEstValue > 0)
+                {
+                    c.EstimatedGearValue = c.InspectEstValue;
+                }
+                else
+                {
+                    long gearVal = 0;
+                    foreach (var u in c.EquipmentUniqueNames) gearVal += GetCachedPrice(u);
+                    c.EstimatedGearValue = gearVal;
+                }
             }
 
             return new LiveSnapshotDto

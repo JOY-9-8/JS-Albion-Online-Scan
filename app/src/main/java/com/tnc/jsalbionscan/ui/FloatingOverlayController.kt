@@ -764,16 +764,23 @@ class FloatingOverlayController(
             val guildText = if (c.guildName.isNotBlank()) "$allyTag${c.guildName}" else "Không Guild"
             val ipText = if (c.itemPower > 0) "${fmt(c.itemPower.toLong())} IP" else "-- IP"
             val gearVal = c.getEstimatedGearValue()
-            val valSuffix = if (gearVal > 0L) " · 💰~${fmt(gearVal)}" else ""
+            val estText = if (gearVal > 0L) " · 💰 Est: ${fmt(gearVal)}" else ""
             val headerTv = TextView(context).apply {
-                text = "👤 ${c.playerName} — 🛡️ $guildText — ⚡ $ipText$valSuffix"
+                text = "👤 ${c.playerName}  ·  🛡️ $guildText"
                 setTextColor(Color.parseColor("#F3D77D"))
                 typeface = Typeface.DEFAULT_BOLD
-                textSize = sp(10.5f)
-                maxLines = 2
+                textSize = sp(10.8f)
+                maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
+            val subTv = TextView(context).apply {
+                text = "⚡ $ipText$estText"
+                setTextColor(Color.parseColor("#E2E8F0"))
+                textSize = sp(10.2f)
+                maxLines = 1
+            }
             card.addView(headerTv)
+            card.addView(subTv)
 
             val iconScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false

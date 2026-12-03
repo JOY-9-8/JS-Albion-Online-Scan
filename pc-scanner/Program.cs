@@ -260,9 +260,9 @@ async function tick(){
       const ally=c.allianceName?`[${c.allianceName}] `:'';
       const guild=c.guildName?`${ally}${c.guildName}`:'Không Guild';
       const ip=c.itemPower>0?`${fmt(c.itemPower)} IP`:'-- IP';
-      const gVal=c.estimatedGearValue>0?` · 💰~${fmt(c.estimatedGearValue)}`:'';
+      const gVal=c.estimatedGearValue>0?` · 💰 Est: ${fmt(c.estimatedGearValue)}`:'';
       const icons=(c.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:34px;height:34px;margin-right:4px;border-radius:5px;background:#090D16" title="${u}">`).join('');
-      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">👤 ${c.playerName} — 🛡️ ${guild} — ⚡ ${ip}${gVal}</div><div>${icons}</div></div>`;
+      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700">👤 ${c.playerName} · 🛡️ ${guild}</div><div style="color:#E2E8F0;font-size:12px;margin:2px 0 5px">⚡ ${ip}${gVal}</div><div>${icons}</div></div>`;
     }).join(''):'Bấm Inspect vào người chơi trong game để lưu Tên - Guild - IP & icon gear tại đây.';
   }catch(e){}
 }
