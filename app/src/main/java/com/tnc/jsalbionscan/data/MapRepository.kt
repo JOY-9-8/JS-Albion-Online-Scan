@@ -232,9 +232,16 @@ object MapRepository {
         activeZoneObjectives.remove(key)
     }
 
+    fun removePublicObjectivesByPrefix(prefix: String) {
+        activeZoneObjectives.entries.removeIf { it.key.startsWith(prefix) }
+    }
+
     fun getActiveZoneObjectives(): List<ZoneObjective> {
         val now = System.currentTimeMillis()
-        activeZoneObjectives.entries.removeIf { now - it.value.updatedAtMs > 45L * 60_000L }
+        activeZoneObjectives.entries.removeIf { (_, obj) ->
+            (now - obj.updatedAtMs > 12L * 60_000L) ||
+                (obj.unlockAtMs > 0L && now - obj.unlockAtMs > 10L * 60_000L)
+        }
         return activeZoneObjectives.values
             .sortedWith(compareBy<ZoneObjective> { if (it.unlockAtMs > now) it.unlockAtMs else Long.MAX_VALUE }.thenByDescending { it.updatedAtMs })
     }

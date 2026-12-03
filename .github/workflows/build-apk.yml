@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.12.3"
-          body: "Signed Release APK v2.12.3 - Nhan dien chuan Resource Treasure tren ban do M (vd Wood 4.2, Ore 6.1, Fiber 7.4) va tach ro Small/Medium/Large Chest kem dem nguoc"
+          name: "JS Albion Online Scan v2.12.4"
+          body: "Signed Release APK v2.12.4 - Hien gon Chest / Node kem dem nguoc va tu dong xoa ngay dong su kien khi su kien bien mat tren map"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

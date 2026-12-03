@@ -234,14 +234,16 @@ public final class SessionTracker {
             case 99: handleAttachItemContainer(p)
             case 100: handleDetachItemContainer(p)
             case 111, 131: handlePublicVortex(p)
-            case 132: handlePublicVortexClaimed(p)
+            case 132, 133: handlePublicVortexClaimed(p)
             case 117, 135, 392: handleNewLootChest(p)
             case 230: handlePartyJoined(p)
             case 232: handlePartyPlayerJoined(p)
             case 278: handleGrabbedLoot(p)
-            case 284, 395, 447: handleLocalTreasures(p)
+            case 284: handleLocalTreasures(p, replaceSnapshot: true)
+            case 395, 447: handleLocalTreasures(p, replaceSnapshot: false)
             case 357: handleFishingFinished(p)
             case 393: handleUpdateLootChest(p)
+            case 394: handleLootChestOpened(p)
             case 448, 524: handleTunnelExit(p)
             case 486, 487: handlePublicCore(p)
             case 528: handleBrecilienPortal()
@@ -465,6 +467,12 @@ public final class SessionTracker {
         forcePublishSnapshot()
     }
 
+    private func handleLootChestOpened(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]) else { return }
+        MapRepository.shared.removePublicObjective(key: "chest_\(objId)")
+        forcePublishSnapshot()
+    }
+
     private func handlePublicCore(_ p: [Int: Any]) {
         let objId = int64Val(p[0]) ?? 0
         let st = parseObjStrength(p)
@@ -536,25 +544,28 @@ public final class SessionTracker {
         return nil
     }
 
-    private func handleLocalTreasures(_ p: [Int: Any]) {
+    private func handleLocalTreasures(_ p: [Int: Any], replaceSnapshot: Bool) {
+        if replaceSnapshot {
+            MapRepository.shared.removePublicObjectives(prefix: "local_")
+        }
+        let now = nowMs()
         let strings = MapRepository.shared.extractAllStrings(p)
         let times = MapRepository.shared.extractDotNetUnlockTimesMs(p)
         var added = 0
         for (idx, s) in strings.enumerated() {
             guard let (icon, label) = classifyObjectiveString(s) else { continue }
             let unlockMs = idx < times.count ? times[idx] : (times.first ?? 0)
-            MapRepository.shared.recordPublicObjective(key: "local_\(label)_\(unlockMs / 60000)_\(idx)", icon: icon, title: label, unlockAtMs: unlockMs)
-            lock.lock(); lastLog = "\(icon) Map có \(label)"; lock.unlock()
+            MapRepository.shared.recordPublicObjective(key: "local_\(idx)_\(label)", icon: icon, title: label, unlockAtMs: unlockMs)
             added += 1
         }
         if added == 0 && !times.isEmpty {
             for (idx, t) in times.enumerated() {
-                MapRepository.shared.recordPublicObjective(key: "local_chest_\(t / 60000)_\(idx)", icon: "📦", title: "Rương / Sự kiện Map", unlockAtMs: t)
+                let isTimedChest = t > now
+                MapRepository.shared.recordPublicObjective(key: "local_ev_\(idx)", icon: isTimedChest ? "📦" : "⛏️", title: isTimedChest ? "Chest" : "Node", unlockAtMs: t)
             }
-            lock.lock(); lastLog = "📦 Phát hiện \(times.count) sự kiện/rương công khai trên map!"; lock.unlock()
             added = times.count
         }
-        if added > 0 { forcePublishSnapshot() }
+        if added > 0 || replaceSnapshot { forcePublishSnapshot() }
     }
 
     private func handleAuctionResponse(_ p: [Int: Any], isRequest: Bool) {

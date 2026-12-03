@@ -448,14 +448,16 @@ public sealed class PcEngine
                 case 99: HandleAttachContainer(p); break;
                 case 100: HandleDetachContainer(p); break;
                 case 111 or 131: HandlePublicVortex(p); break;
-                case 132: HandlePublicVortexClaimed(p); break;
+                case 132 or 133: HandlePublicVortexClaimed(p); break;
                 case 117 or 135 or 392: HandleNewLootChest(p); break;
                 case 230: HandlePartyJoined(p); break;
                 case 232: HandlePartyPlayerJoined(p); break;
                 case 278: HandleGrabbedLoot(p); break;
-                case 284 or 395 or 447: HandleLocalTreasures(p); break;
+                case 284: HandleLocalTreasures(p, true); break;
+                case 395 or 447: HandleLocalTreasures(p, false); break;
                 case 357: HandleFishingFinished(p); break;
                 case 393: HandleUpdateLootChest(p); break;
+                case 394: HandleLootChestOpened(p); break;
                 case 448 or 524: HandleTunnelExit(p); break;
                 case 486 or 487: HandlePublicCore(p); break;
                 case 528: HandleBrecilienPortal(); break;
@@ -716,6 +718,12 @@ public sealed class PcEngine
         if (id != null) lock (_lock) { _zoneObjectives.Remove($"vortex_{id}"); }
     }
 
+    private void HandleLootChestOpened(Dictionary<int, object?> p)
+    {
+        var id = ToLong(p.GetValueOrDefault(0));
+        if (id != null) lock (_lock) { _zoneObjectives.Remove($"chest_{id}"); }
+    }
+
     private void HandlePublicCore(Dictionary<int, object?> p)
     {
         long id = ToLong(p.GetValueOrDefault(0)) ?? 0;
@@ -785,27 +793,34 @@ public sealed class PcEngine
         return null;
     }
 
-    private void HandleLocalTreasures(Dictionary<int, object?> p)
+    private void HandleLocalTreasures(Dictionary<int, object?> p, bool replaceSnapshot)
     {
         var strings = ExtractAllStrings(p);
         var times = ExtractUnlockTimesMs(p);
+        long now = NowMs();
         int added = 0;
         lock (_lock)
         {
+            if (replaceSnapshot)
+            {
+                foreach (var k in _zoneObjectives.Keys.Where(k => k.StartsWith("local_", StringComparison.Ordinal)).ToList())
+                    _zoneObjectives.Remove(k);
+            }
             for (int i = 0; i < strings.Count; i++)
             {
                 var pair = ClassifyObjectiveString(strings[i]);
                 if (pair == null) continue;
                 long unlock = i < times.Count ? times[i] : times.FirstOrDefault();
-                _zoneObjectives[$"local_{pair.Value.Label}_{unlock / 60000}_{i}"] = (pair.Value.Icon, pair.Value.Label, unlock, NowMs());
-                _lastLog = $"{pair.Value.Icon} Map có {pair.Value.Label}";
+                _zoneObjectives[$"local_{i}_{pair.Value.Label}"] = (pair.Value.Icon, pair.Value.Label, unlock, now);
                 added++;
             }
             if (added == 0 && times.Count > 0)
             {
                 for (int i = 0; i < times.Count; i++)
-                    _zoneObjectives[$"local_chest_{times[i] / 60000}_{i}"] = ("📦", "Rương / Sự kiện Map", times[i], NowMs());
-                _lastLog = $"📦 Phát hiện {times.Count} sự kiện/rương công khai trên map!";
+                {
+                    bool isTimedChest = times[i] > now;
+                    _zoneObjectives[$"local_ev_{i}"] = (isTimedChest ? "📦" : "⛏️", isTimedChest ? "Chest" : "Node", times[i], now);
+                }
             }
         }
     }
@@ -1272,7 +1287,7 @@ public sealed class PcEngine
         string tierStr = node != null && node.Tier.Length > 0 ? $" [{node.Tier}]" : "";
         sb.AppendLine($"📍 Hiện tại: {ZoneBadge(node?.Type ?? _currentZoneType)} {node?.Name ?? _currentZoneName}{tierStr}");
         sb.AppendLine($"🟣 Cổng Ava đã nối hôm nay: {_avaLinks.Count}");
-        foreach (var k in _zoneObjectives.Where(kv => now - kv.Value.UpdatedMs > 45L * 60_000).Select(kv => kv.Key).ToList()) _zoneObjectives.Remove(k);
+        foreach (var k in _zoneObjectives.Where(kv => (now - kv.Value.UpdatedMs > 12L * 60_000) || (kv.Value.UnlockMs > 0 && now - kv.Value.UnlockMs > 10L * 60_000)).Select(kv => kv.Key).ToList()) _zoneObjectives.Remove(k);
         if (_zoneObjectives.Count > 0)
         {
             sb.AppendLine();

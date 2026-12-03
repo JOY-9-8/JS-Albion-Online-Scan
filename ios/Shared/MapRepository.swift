@@ -216,6 +216,12 @@ public final class MapRepository {
         lock.unlock()
     }
 
+    public func removePublicObjectives(prefix: String) {
+        lock.lock()
+        zoneObjectives = zoneObjectives.filter { !$0.key.hasPrefix(prefix) }
+        lock.unlock()
+    }
+
     public func extractDotNetUnlockTimesMs(_ params: [Int: Any]) -> [Int64] {
         let now = nowMs()
         var out = [Int64]()
@@ -483,7 +489,10 @@ public final class MapRepository {
         lines.append("🟣 Cổng Ava đã nối hôm nay: \(avaLinks.count)")
 
         let nowForObj = nowMs()
-        zoneObjectives = zoneObjectives.filter { nowForObj - $0.value.updatedAtMs <= 45 * 60_000 }
+        zoneObjectives = zoneObjectives.filter {
+            (nowForObj - $0.value.updatedAtMs <= 12 * 60_000) &&
+            !($0.value.unlockAtMs > 0 && nowForObj - $0.value.unlockAtMs > 10 * 60_000)
+        }
         let objs = zoneObjectives.values.sorted {
             let a = $0.unlockAtMs > nowForObj ? $0.unlockAtMs : Int64.max
             let b = $1.unlockAtMs > nowForObj ? $1.unlockAtMs : Int64.max

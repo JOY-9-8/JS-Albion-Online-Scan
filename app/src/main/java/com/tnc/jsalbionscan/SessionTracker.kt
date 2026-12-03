@@ -88,6 +88,7 @@ object SessionTracker {
     @Volatile private var evNewTreasureChest = 117
     @Volatile private var evOrbUpdate = 131
     @Volatile private var evOrbClaimed = 132
+    @Volatile private var evOrbReset = 133
     @Volatile private var evNewMatchLootChest = 135
     @Volatile private var evPartyJoined = 230
     @Volatile private var evPartyPlayerJoined = 232
@@ -96,6 +97,7 @@ object SessionTracker {
     @Volatile private var evFishingFinished = 357
     @Volatile private var evNewLootChest = 392
     @Volatile private var evUpdateLootChest = 393
+    @Volatile private var evLootChestOpened = 394
     @Volatile private var evLootProtectedMinimap = 395
     @Volatile private var evMinimapPositionMarkers = 447
     @Volatile private var evNewTunnelExit = 448
@@ -364,9 +366,11 @@ object SessionTracker {
                 evNewTunnelExit, evNewTunnelExitTemp -> handleTunnelExit(p)
                 evNewMistsCityRoadsEntrance -> handleBrecilienPortal()
                 evNewOrbObject, evOrbUpdate -> handlePublicVortex(p)
-                evOrbClaimed -> handlePublicVortexClaimed(p)
+                evOrbClaimed, evOrbReset -> handlePublicVortexClaimed(p)
+                evLootChestOpened -> handleLootChestOpened(p)
                 evNewPowerCrystal, evMinimapCrystalMarker -> handlePublicPowerCore(p)
-                evLocalTreasuresUpdate, evMinimapPositionMarkers, evLootProtectedMinimap -> handleLocalTreasuresUpdate(p)
+                evLocalTreasuresUpdate -> handleLocalTreasuresUpdate(p, replaceSnapshot = true)
+                evMinimapPositionMarkers, evLootProtectedMinimap -> handleLocalTreasuresUpdate(p, replaceSnapshot = false)
             }
         }
     }
@@ -578,6 +582,12 @@ object SessionTracker {
         ScanStats.notifyListeners()
     }
 
+    private fun handleLootChestOpened(p: Map<Int, Any?>) {
+        val objId = (p[0] as? Number)?.toLong() ?: return
+        MapRepository.removePublicObjective("chest_$objId")
+        ScanStats.notifyListeners()
+    }
+
     private fun handlePublicPowerCore(p: Map<Int, Any?>) {
         val objId = (p[0] as? Number)?.toLong() ?: 0L
         val st = parseObjectiveStrength(p)
@@ -674,28 +684,31 @@ object SessionTracker {
         return null
     }
 
-    private fun handleLocalTreasuresUpdate(p: Map<Int, Any?>) {
+    private fun handleLocalTreasuresUpdate(p: Map<Int, Any?>, replaceSnapshot: Boolean) {
+        if (replaceSnapshot) {
+            MapRepository.removePublicObjectivesByPrefix("local_")
+        }
+        val now = System.currentTimeMillis()
         val strings = MapRepository.extractAllStrings(p)
         val times = MapRepository.extractDotNetUnlockTimesMs(p)
         var added = 0
         strings.forEachIndexed { idx, s ->
             val pair = classifyObjectiveString(s) ?: return@forEachIndexed
             val unlockMs = times.getOrNull(idx) ?: times.firstOrNull() ?: 0L
-            val key = "local_${pair.second}_${unlockMs / 60_000L}_$idx"
+            val key = "local_${idx}_${pair.second}"
             MapRepository.recordPublicObjective(key, pair.first, pair.second, unlockMs)
-            ScanStats.log("${pair.first} Map có ${pair.second}")
             added++
         }
-        // Trường hợp gói chỉ chứa mảng thời gian mở khóa (không kèm tên chuỗi)
         if (added == 0 && times.isNotEmpty()) {
             times.forEachIndexed { idx, unlockMs ->
-                val key = "local_chest_${unlockMs / 60_000L}_$idx"
-                MapRepository.recordPublicObjective(key, "📦", "Rương / Sự kiện Map", unlockMs)
+                val isTimedChest = unlockMs > now
+                val icon = if (isTimedChest) "📦" else "⛏️"
+                val title = if (isTimedChest) "Chest" else "Node"
+                MapRepository.recordPublicObjective("local_ev_$idx", icon, title, unlockMs)
             }
-            ScanStats.log("📦 Phát hiện ${times.size} sự kiện/rương công khai trên map!")
             added = times.size
         }
-        if (added > 0) ScanStats.notifyListeners()
+        if (added > 0 || replaceSnapshot) ScanStats.notifyListeners()
     }
 
     private fun handleAuctionResponse(
