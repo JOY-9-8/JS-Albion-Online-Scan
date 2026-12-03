@@ -820,10 +820,10 @@ public sealed class PcEngine
         foreach (var key in new[] { 1, 2, 3, 4, 5 })
         {
             var v = ToInt(p.GetValueOrDefault(key));
-            if (v == 0) return "🟢 Green";
-            if (v == 1) return "🔵 Blue";
-            if (v == 2) return "🟣 Purple";
-            if (v == 3) return "🟡 Gold";
+            if (v == 1) return "🟢 Green";
+            if (v == 2) return "🔵 Blue";
+            if (v == 3) return "🟣 Purple";
+            if (v == 4) return "🟡 Gold";
         }
         return "";
     }

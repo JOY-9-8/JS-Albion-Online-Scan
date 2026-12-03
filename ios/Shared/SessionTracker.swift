@@ -489,10 +489,10 @@ public final class SessionTracker {
         for key in [1, 2, 3, 4, 5] {
             if let v = intVal(p[key]) {
                 switch v {
-                case 0: return "🟢 Green"
-                case 1: return "🔵 Blue"
-                case 2: return "🟣 Purple"
-                case 3: return "🟡 Gold"
+                case 1: return "🟢 Green"
+                case 2: return "🔵 Blue"
+                case 3: return "🟣 Purple"
+                case 4: return "🟡 Gold"
                 default: break
                 }
             }

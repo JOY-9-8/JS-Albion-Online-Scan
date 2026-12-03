@@ -654,10 +654,10 @@ object SessionTracker {
         )
         for (v in candidates) {
             when (v) {
-                0 -> return "🟢 Green"
-                1 -> return "🔵 Blue"
-                2 -> return "🟣 Purple"
-                3 -> return "🟡 Gold"
+                1 -> return "🟢 Green"
+                2 -> return "🔵 Blue"
+                3 -> return "🟣 Purple"
+                4 -> return "🟡 Gold"
             }
         }
         return ""
