@@ -3,7 +3,7 @@ import UIKit
 
 struct PiPHostView: UIViewRepresentable {
     let controller: PiPOverlayController
-    let provider: () -> (String, [String])
+    let provider: () -> (String, [String], Int)
 
     func makeUIView(context: Context) -> UIView {
         let v = UIView(frame: CGRect(x: 0, y: 0, width: 240, height: 140))
@@ -81,6 +81,11 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onAppear {
+            pip.onSkipTab = { delta in
+                activeTab = (activeTab + delta + tabs.count) % tabs.count
+            }
+        }
     }
 
     private var compactAndroidOverlayView: some View {
@@ -548,7 +553,7 @@ struct ContentView: View {
             .cornerRadius(12)
     }
 
-    private func buildPiPContent() -> (String, [String]) {
+    private func buildPiPContent() -> (String, [String], Int) {
         let s = vpn.snapshot
         switch activeTab {
         case 0:
@@ -557,7 +562,7 @@ struct ContentView: View {
                 "📡 Gói UDP: \(fmt(s.packetsScanned))",
                 "💎 Giá bắt: \(fmt(s.pricesCaptured))",
                 "☁️ Đã gửi: \(fmt(s.pricesUploaded)) · \(s.lastSyncText)"
-            ])
+            ], 0)
         case 1:
             var lines = [
                 "⛏️ Đã thu hoạch: \(fmt(s.gatherCount))",
@@ -568,36 +573,36 @@ struct ContentView: View {
             for it in s.topGathered.prefix(4) {
                 lines.append("• \(it.displayName) ×\(fmt(it.quantity))")
             }
-            return ("⛏️ JS SCAN · GATHER", lines)
+            return ("⛏️ JS SCAN · GATHER", lines, 1)
         case 2:
             var lines = [String]()
             for l in s.selfLoot.prefix(4) { lines.append("🎒 \(l.itemName) ×\(l.quantity)") }
             for l in s.otherLoot.prefix(3) { lines.append("👥 \(l.looter) ← \(l.itemName) ×\(l.quantity)") }
             if lines.isEmpty { lines.append("Chưa có lượt loot nào.") }
-            return ("🎒 JS SCAN · LOOT", lines)
+            return ("🎒 JS SCAN · LOOT", lines, 2)
         case 3:
             var lines = ["🟢\(s.chestGreen) · 🔵\(s.chestBlue) · 🟣\(s.chestPurple) · 🟡\(s.chestGold)"]
             if let latest = s.chestLog.first {
                 lines.append("Loại: \(latest.chestColor) (\(latest.chestType))")
                 lines.append("Phẩm chất: \(latest.qualityLabel)")
             }
-            return ("📦 JS SCAN · CHEST", lines)
+            return ("📦 JS SCAN · CHEST", lines, 3)
         case 4:
             return ("⭐ JS SCAN · FAME", [
                 "🔴 Fame Đỏ: \(fmt(s.redFame))",
                 "🟡 Fame Vàng: \(fmt(s.yellowFame))",
                 "⚡ Fame/h: \(fmt(s.famePerHour))",
                 "💰 Silver: \(fmt(s.silverGained)) (\(fmt(s.silverPerHour))/h)"
-            ])
+            ], 4)
         case 5:
             var lines = [String]()
             for (i, m) in s.partyDps.prefix(5).enumerated() {
                 lines.append("\(i + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s)")
             }
             if lines.isEmpty { lines.append("Chưa có dữ liệu DPS.") }
-            return ("⚔️ JS SCAN · DPS", lines)
+            return ("⚔️ JS SCAN · DPS", lines, 5)
         default:
-            return ("🗺️ JS SCAN · MAP", s.mapSummaryText.split(separator: "\n").prefix(8).map(String.init))
+            return ("🗺️ JS SCAN · MAP", s.mapSummaryText.split(separator: "\n").prefix(7).map(String.init), 6)
         }
     }
 }

@@ -12,10 +12,13 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     @Published var isPiPActive: Bool = false
     @Published var pipStatusNote: String = ""
 
+    var onSkipTab: ((Int) -> Void)?
+
     private let displayLayer = AVSampleBufferDisplayLayer()
     private var pipController: AVPictureInPictureController?
     private var renderTimer: Timer?
-    private var textProvider: (() -> (String, [String]))?
+    private var textProvider: (() -> (String, [String], Int))?
+    private let shortTabNames = ["Chợ", "Gath", "Loot", "Chest", "Fame", "DPS", "Map"]
 
     override init() {
         super.init()
@@ -31,6 +34,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
             let controller = AVPictureInPictureController(contentSource: source)
             controller.delegate = self
             controller.canStartPictureInPictureAutomaticallyFromInline = true
+            controller.requiresLinearPlayback = false
             pipController = controller
         } else {
             pipStatusNote = "Thiết bị này không hỗ trợ Picture-in-Picture."
@@ -42,7 +46,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
-    func attach(to hostView: UIView, provider: @escaping () -> (String, [String])) {
+    func attach(to hostView: UIView, provider: @escaping () -> (String, [String], Int)) {
         textProvider = provider
         if displayLayer.superlayer !== hostView.layer {
             displayLayer.removeFromSuperlayer()
@@ -61,7 +65,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
         }
     }
 
-    func startPiP(provider: @escaping () -> (String, [String])) {
+    func startPiP(provider: @escaping () -> (String, [String], Int)) {
         textProvider = provider
         setupAudioSession()
         pipStatusNote = ""
@@ -93,16 +97,16 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
         isPiPActive = false
     }
 
-    private func renderFrameNow() {
-        let content = textProvider?() ?? ("🟢 JS ALBION SCAN", ["Đang chờ dữ liệu từ PC..."])
-        guard let sampleBuffer = createSampleBuffer(title: content.0, lines: content.1) else { return }
+    func renderFrameNow() {
+        let content = textProvider?() ?? ("🟢 JS ALBION SCAN", ["Đang chờ dữ liệu từ PC..."], 0)
+        guard let sampleBuffer = createSampleBuffer(title: content.0, lines: content.1, activeTab: content.2) else { return }
         if displayLayer.status == .failed {
             displayLayer.flush()
         }
         displayLayer.enqueue(sampleBuffer)
     }
 
-    private func createSampleBuffer(title: String, lines: [String]) -> CMSampleBuffer? {
+    private func createSampleBuffer(title: String, lines: [String], activeTab: Int) -> CMSampleBuffer? {
         let width = 480
         let height = 280
         var pixelBuffer: CVPixelBuffer?
@@ -147,10 +151,28 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
                 .font: UIFont.systemFont(ofSize: 15, weight: .medium),
                 .foregroundColor: UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1.0)
             ]
-            var y: CGFloat = 48
-            for line in lines.prefix(9) {
+            var y: CGFloat = 46
+            for line in lines.prefix(8) {
                 (line as NSString).draw(in: CGRect(x: CGFloat(18), y: y, width: CGFloat(width - 36), height: CGFloat(22)), withAttributes: bodyAttrs)
                 y += 23
+            }
+
+            // Thanh chỉ báo 7 tab ở đáy khung PiP (dùng ⏪ / ⏩ để chuyển tab ngay trong game)
+            let tabY: CGFloat = CGFloat(height - 34)
+            let tabW: CGFloat = CGFloat(width - 28) / CGFloat(shortTabNames.count)
+            for (idx, name) in shortTabNames.enumerated() {
+                let rect = CGRect(x: CGFloat(14) + CGFloat(idx) * tabW, y: tabY, width: tabW - 4, height: 22)
+                let isSel = (idx == activeTab)
+                let pill = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+                (isSel ? UIColor(red: 0.831, green: 0.686, blue: 0.216, alpha: 1.0) : UIColor(red: 0.086, green: 0.125, blue: 0.20, alpha: 1.0)).setFill()
+                pill.fill()
+                let tAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.boldSystemFont(ofSize: 12),
+                    .foregroundColor: isSel ? UIColor(red: 0.035, green: 0.051, blue: 0.086, alpha: 1.0) : UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1.0)
+                ]
+                let ns = name as NSString
+                let sz = ns.size(withAttributes: tAttrs)
+                ns.draw(at: CGPoint(x: rect.midX - sz.width / 2, y: rect.midY - sz.height / 2), withAttributes: tAttrs)
             }
 
             UIGraphicsPopContext()
@@ -201,11 +223,16 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {}
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
-        CMTimeRange(start: .zero, duration: .positiveInfinity)
+        CMTimeRange(start: .zero, duration: CMTime(seconds: 3600, preferredTimescale: 600))
     }
     func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool { false }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
-        completionHandler()
+        let delta = skipInterval.seconds >= 0 ? 1 : -1
+        DispatchQueue.main.async {
+            self.onSkipTab?(delta)
+            self.renderFrameNow()
+            completionHandler()
+        }
     }
 }
