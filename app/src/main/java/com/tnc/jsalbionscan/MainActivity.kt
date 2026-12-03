@@ -9,13 +9,17 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.tnc.jsalbionscan.data.DailyStatsRepository
 import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
+import com.tnc.jsalbionscan.net.AuthManager
 import com.tnc.jsalbionscan.net.OtaUpdater
 import com.tnc.jsalbionscan.vpn.AlbionVpnService
 import java.text.NumberFormat
@@ -36,6 +40,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPrevDay: TextView
     private lateinit var btnNextDay: TextView
     private lateinit var txtLog: TextView
+    private lateinit var txtAuthHeader: TextView
+    private lateinit var txtAuthInfo: TextView
+    private lateinit var btnAuthRefreshOrLogout: TextView
+    private lateinit var layoutAuthForm: LinearLayout
+    private lateinit var layoutExpiredActions: LinearLayout
+    private lateinit var edtAuthUser: EditText
+    private lateinit var edtAuthPass: EditText
+    private lateinit var btnAuthLogin: TextView
+    private lateinit var btnAuthRegister: TextView
+    private lateinit var btnCheckRenew: TextView
+    private lateinit var btnAuthLogoutSmall: TextView
     private val numFmt = NumberFormat.getNumberInstance(Locale.US)
     private var selectedHistoryIndex = 0 // 0 = Hôm nay, 1..N = các ngày trước, cuối = Tổng 30 ngày
 
@@ -73,6 +88,31 @@ class MainActivity : AppCompatActivity() {
         btnPrevDay = findViewById(R.id.btnPrevDay)
         btnNextDay = findViewById(R.id.btnNextDay)
         txtLog = findViewById(R.id.txtLog)
+        txtAuthHeader = findViewById(R.id.txtAuthHeader)
+        txtAuthInfo = findViewById(R.id.txtAuthInfo)
+        btnAuthRefreshOrLogout = findViewById(R.id.btnAuthRefreshOrLogout)
+        layoutAuthForm = findViewById(R.id.layoutAuthForm)
+        layoutExpiredActions = findViewById(R.id.layoutExpiredActions)
+        edtAuthUser = findViewById(R.id.edtAuthUser)
+        edtAuthPass = findViewById(R.id.edtAuthPass)
+        btnAuthLogin = findViewById(R.id.btnAuthLogin)
+        btnAuthRegister = findViewById(R.id.btnAuthRegister)
+        btnCheckRenew = findViewById(R.id.btnCheckRenew)
+        btnAuthLogoutSmall = findViewById(R.id.btnAuthLogoutSmall)
+
+        AuthManager.init(this)
+        setupAuthActions()
+        renderAuthState()
+        if (AuthManager.currentState.loggedIn) {
+            AuthManager.verifySession(this) { _, msg ->
+                if (msg.isNotBlank()) ScanStats.log(msg)
+                if (!AuthManager.isSubscriptionActive() && ScanStats.isRunning.get()) {
+                    stopService(Intent(this, AlbionVpnService::class.java).apply { action = AlbionVpnService.ACTION_STOP })
+                }
+                renderAuthState()
+                renderStats()
+            }
+        }
 
         btnPrevDay.setOnClickListener {
             val maxIdx = DailyStatsRepository.getAllDaysDescending().size
@@ -95,6 +135,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 startService(stopIntent)
             } else {
+                if (!AuthManager.isSubscriptionActive()) {
+                    val msg = if (!AuthManager.currentState.loggedIn) {
+                        "🔐 Vui lòng Đăng nhập hoặc Đăng ký (tặng 24h dùng thử) trước khi quét!"
+                    } else {
+                        "⏳ Tài khoản đã hết hạn. Vui lòng liên hệ Admin gia hạn để tiếp tục."
+                    }
+                    ScanStats.log(msg)
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+
                 if (!Settings.canDrawOverlays(this)) {
                     ScanStats.log("Hãy bật quyền 'Hiển thị trên ứng dụng khác' rồi bấm lại BẮT ĐẦU QUÉT!")
                     val overlayIntent = Intent(
@@ -144,6 +195,109 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun setupAuthActions() {
+        btnAuthLogin.setOnClickListener {
+            val u = edtAuthUser.text?.toString()?.trim().orEmpty()
+            val p = edtAuthPass.text?.toString().orEmpty()
+            btnAuthLogin.isEnabled = false
+            btnAuthLogin.text = "⏳ Đang xử lý..."
+            AuthManager.login(this, u, p) { ok, msg ->
+                btnAuthLogin.isEnabled = true
+                btnAuthLogin.text = "ĐĂNG NHẬP"
+                if (msg.isNotBlank()) {
+                    ScanStats.log(msg)
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+                if (ok) edtAuthPass.setText("")
+                renderAuthState()
+                renderStats()
+            }
+        }
+
+        btnAuthRegister.setOnClickListener {
+            val u = edtAuthUser.text?.toString()?.trim().orEmpty()
+            val p = edtAuthPass.text?.toString().orEmpty()
+            btnAuthRegister.isEnabled = false
+            btnAuthRegister.text = "⏳ Đang tạo..."
+            AuthManager.register(this, u, p) { ok, msg ->
+                btnAuthRegister.isEnabled = true
+                btnAuthRegister.text = "ĐĂNG KÝ (24H)"
+                if (msg.isNotBlank()) {
+                    ScanStats.log(msg)
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }
+                if (ok) edtAuthPass.setText("")
+                renderAuthState()
+                renderStats()
+            }
+        }
+
+        val refreshAction: () -> Unit = {
+            btnCheckRenew.isEnabled = false
+            AuthManager.verifySession(this) { _, msg ->
+                btnCheckRenew.isEnabled = true
+                if (msg.isNotBlank()) {
+                    ScanStats.log(msg)
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+                renderAuthState()
+                renderStats()
+            }
+        }
+        btnCheckRenew.setOnClickListener { refreshAction() }
+
+        btnAuthRefreshOrLogout.setOnClickListener {
+            if (AuthManager.isSubscriptionActive()) {
+                AuthManager.logout(this)
+                if (ScanStats.isRunning.get()) {
+                    stopService(Intent(this, AlbionVpnService::class.java).apply { action = AlbionVpnService.ACTION_STOP })
+                }
+                renderAuthState()
+                renderStats()
+            } else {
+                refreshAction()
+            }
+        }
+
+        btnAuthLogoutSmall.setOnClickListener {
+            AuthManager.logout(this)
+            renderAuthState()
+            renderStats()
+        }
+    }
+
+    private fun renderAuthState() {
+        val st = AuthManager.currentState
+        if (!st.loggedIn) {
+            txtAuthHeader.text = "🔐 ĐĂNG NHẬP / ĐĂNG KÝ"
+            txtAuthInfo.text = "Tài khoản mới được tặng 24 giờ dùng thử miễn phí (1 lần/thiết bị)."
+            txtAuthInfo.setTextColor(Color.parseColor("#CBD5E1"))
+            layoutAuthForm.visibility = View.VISIBLE
+            layoutExpiredActions.visibility = View.GONE
+            btnAuthRefreshOrLogout.visibility = View.GONE
+        } else if (st.active) {
+            val tag = if (st.isTrial) " (Dùng thử 24h)" else " (VIP)"
+            txtAuthHeader.text = "✅ TÀI KHOẢN: ${st.username}$tag"
+            txtAuthInfo.text = "⏳ Thời hạn còn lại: ${st.remainingText}"
+            txtAuthInfo.setTextColor(Color.parseColor("#4ADE80"))
+            layoutAuthForm.visibility = View.GONE
+            layoutExpiredActions.visibility = View.GONE
+            btnAuthRefreshOrLogout.visibility = View.VISIBLE
+            btnAuthRefreshOrLogout.text = "Đăng xuất"
+        } else {
+            txtAuthHeader.text = if (st.banned) "🔒 TÀI KHOẢN BỊ KHÓA (${st.username})" else "⏳ HẾT HẠN (${st.username})"
+            txtAuthInfo.text = if (st.banned) {
+                "Tài khoản đã bị khóa bởi Admin."
+            } else {
+                "Tài khoản đã hết hạn. Hãy nhắn Admin gia hạn cho '${st.username}' trên Discord rồi bấm Kiểm tra."
+            }
+            txtAuthInfo.setTextColor(Color.parseColor("#F87171"))
+            layoutAuthForm.visibility = View.GONE
+            layoutExpiredActions.visibility = View.VISIBLE
+            btnAuthRefreshOrLogout.visibility = View.GONE
+        }
+    }
+
     private fun launchVpnService() {
         val intent = Intent(this, AlbionVpnService::class.java).apply {
             action = AlbionVpnService.ACTION_START
@@ -164,10 +318,14 @@ class MainActivity : AppCompatActivity() {
             btnToggleScan.text = "⏹️ DỪNG QUÉT"
             btnToggleScan.setBackgroundResource(R.drawable.bg_btn_danger)
             btnToggleScan.setTextColor(Color.WHITE)
-        } else {
+        } else if (AuthManager.isSubscriptionActive()) {
             btnToggleScan.text = "▶️ BẮT ĐẦU QUÉT"
             btnToggleScan.setBackgroundResource(R.drawable.bg_btn_gold)
             btnToggleScan.setTextColor(Color.parseColor("#090D16"))
+        } else {
+            btnToggleScan.text = if (!AuthManager.currentState.loggedIn) "🔐 ĐĂNG NHẬP ĐỂ QUÉT" else "⏳ HẾT HẠN — CẦN GIA HẠN"
+            btnToggleScan.setBackgroundResource(R.drawable.bg_status_pill)
+            btnToggleScan.setTextColor(Color.parseColor("#F87171"))
         }
 
         txtCityTile.text = ScanStats.currentCity
