@@ -97,6 +97,7 @@ public final class SessionTracker {
     private var playerGuids: [Int64: String] = [:]
     private var playerProfilesByGuid: [String: (name: String, guild: String, alliance: String)] = [:]
     private var checkLog: [CheckEntrySnapshot] = []
+    private var checkLeftRangeMs: [String: Int64] = [:]
     private var partyGuids: Set<String> = []
     private var partyNames: Set<String> = []
     private var combatStats: [Int64: CombatStats] = [:]
@@ -194,6 +195,7 @@ public final class SessionTracker {
         chestLeftRangeMs.removeAll()
         chestItemsByObjId.removeAll()
         checkLog.removeAll()
+        checkLeftRangeMs.removeAll()
         lastOpenedChestId = 0
         lastOpenedChestMs = 0
         combatStats.removeAll()
@@ -433,6 +435,10 @@ public final class SessionTracker {
 
     private func handleChangeClusterResponse(_ p: [Int: Any]) {
         lock.lock()
+        let now = nowMs()
+        for c in checkLog where checkLeftRangeMs[c.guid] == nil {
+            checkLeftRangeMs[c.guid] = now
+        }
         playerNames.removeAll()
         playerGuids.removeAll()
         lootBodies.removeAll()
@@ -671,6 +677,7 @@ public final class SessionTracker {
             playerGuids[id] = guidHex
             playerProfilesByGuid[guidHex] = (name: name, guild: guild, alliance: alliance)
             if playerProfilesByGuid.count > 600 { playerProfilesByGuid.removeAll() }
+            checkLeftRangeMs.removeValue(forKey: guidHex)
         }
         let inParty = isPartyMemberLocked(id: id, name: name)
         if var st = combatStats[id] {
@@ -704,6 +711,7 @@ public final class SessionTracker {
         let pName = prof?.name ?? (guidHex.count >= 6 ? "Player #\(guidHex.prefix(6))" : "Player")
         let keyGuid = guidHex.isEmpty ? pName : guidHex
         checkLog.removeAll { $0.guid == keyGuid }
+        checkLeftRangeMs.removeValue(forKey: keyGuid)
         let entry = CheckEntrySnapshot(
             guid: keyGuid,
             timeText: timeNowText(),
@@ -842,8 +850,14 @@ public final class SessionTracker {
     private func handleLeave(_ p: [Int: Any]) {
         guard let objId = int64Val(p[0]) else { return }
         lock.lock()
+        let now = nowMs()
         if let ch = chestByObjectId[objId], ch.quality == "PENDING", chestLeftRangeMs[objId] == nil {
-            chestLeftRangeMs[objId] = nowMs()
+            chestLeftRangeMs[objId] = now
+        }
+        if let guid = playerGuids[objId], !guid.isEmpty, checkLeftRangeMs[guid] == nil {
+            if checkLog.contains(where: { $0.guid == guid }) {
+                checkLeftRangeMs[guid] = now
+            }
         }
         lock.unlock()
     }
@@ -1251,6 +1265,16 @@ public final class SessionTracker {
 
         snap.partyDps = Array(partyList)
         snap.otherDps = Array(otherList)
+
+        // Tự xóa lịch sử Check sau 30 giây kể từ lúc không còn thấy nhau
+        let expiredCheckGuids = checkLog.filter { c in
+            checkLeftRangeMs[c.guid].map { now - $0 >= 30_000 } ?? false
+        }.map { $0.guid }
+        if !expiredCheckGuids.isEmpty {
+            let exSet = Set(expiredCheckGuids)
+            checkLog.removeAll { exSet.contains($0.guid) }
+            for g in expiredCheckGuids { checkLeftRangeMs.removeValue(forKey: g) }
+        }
 
         snap.mapSummaryText = MapRepository.shared.buildMapSummaryText()
         snap.checkLog = Array(checkLog.prefix(30))

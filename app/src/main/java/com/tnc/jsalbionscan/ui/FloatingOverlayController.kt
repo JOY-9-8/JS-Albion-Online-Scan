@@ -721,7 +721,7 @@ class FloatingOverlayController(
     }
 
     private fun renderCheckTab() {
-        val logs = SessionTracker.checkLog.take(30)
+        val logs = SessionTracker.getActiveCheckLog(30)
         val container = itemListContainer ?: return
 
         if (logs.isEmpty()) {

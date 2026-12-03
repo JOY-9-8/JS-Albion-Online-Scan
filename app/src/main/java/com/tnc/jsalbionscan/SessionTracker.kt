@@ -91,7 +91,8 @@ object SessionTracker {
         val guildName: String,
         val allianceName: String,
         val itemPower: Int,
-        val equipmentUniqueNames: List<String>
+        val equipmentUniqueNames: List<String>,
+        @Volatile var leftRangeAtMs: Long = 0L
     )
 
     private data class PlayerProfile(
@@ -327,6 +328,15 @@ object SessionTracker {
         combatStats.clear()
         ScanStats.log("💾 Đã lưu log phiên trước khi làm mới!")
         ScanStats.notifyListeners()
+    }
+
+    fun getActiveCheckLog(limit: Int = 30): List<CheckEntry> {
+        val now = System.currentTimeMillis()
+        val expired = checkLog.filter { it.leftRangeAtMs > 0L && now - it.leftRangeAtMs >= 30_000L }
+        if (expired.isNotEmpty()) {
+            checkLog.removeAll(expired)
+        }
+        return checkLog.take(limit)
     }
 
     fun getActiveChestLog(limit: Int = 25): List<ChestEntry> {
@@ -582,6 +592,10 @@ object SessionTracker {
     }
 
     private fun handleChangeClusterResponse(p: Map<Int, Any?>) {
+        val now = System.currentTimeMillis()
+        for (c in checkLog) {
+            if (c.leftRangeAtMs == 0L) c.leftRangeAtMs = now
+        }
         playerNames.clear()
         playerGuids.clear()
         lootBodies.clear()
@@ -868,6 +882,9 @@ object SessionTracker {
             val alliance = (p[51] as? String)?.trim().orEmpty()
             playerProfilesByGuid[guidHex] = PlayerProfile(name, guild, alliance)
             if (playerProfilesByGuid.size > 600) playerProfilesByGuid.clear()
+            for (c in checkLog) {
+                if (c.guid == guidHex) c.leftRangeAtMs = 0L
+            }
         }
 
         val inParty = isPartyMember(id, name)
@@ -1042,9 +1059,18 @@ object SessionTracker {
 
     private fun handleLeave(p: Map<Int, Any?>) {
         val objectId = (p[0] as? Number)?.toLong() ?: return
+        val now = System.currentTimeMillis()
         val chest = chestByObjectId[objectId]
         if (chest != null && chest.quality == "PENDING" && chest.leftRangeAtMs == 0L) {
-            chest.leftRangeAtMs = System.currentTimeMillis()
+            chest.leftRangeAtMs = now
+        }
+        val guid = playerGuids[objectId]
+        if (!guid.isNullOrEmpty()) {
+            for (c in checkLog) {
+                if (c.guid == guid && c.leftRangeAtMs == 0L) {
+                    c.leftRangeAtMs = now
+                }
+            }
         }
     }
 

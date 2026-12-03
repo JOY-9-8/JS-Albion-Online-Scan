@@ -69,6 +69,7 @@ public sealed class CheckEntryDto
     [JsonPropertyName("allianceName")] public string AllianceName { get; set; } = "";
     [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
     [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
+    [JsonIgnore] public long LeftRangeAtMs { get; set; }
 }
 
 public sealed class DailyRecordDto
@@ -726,6 +727,8 @@ public sealed class PcEngine
     {
         lock (_lock)
         {
+            long now = NowMs();
+            foreach (var ch in _checkLog) if (ch.LeftRangeAtMs == 0) ch.LeftRangeAtMs = now;
             _playerNames.Clear(); _playerGuids.Clear(); _lootBodies.Clear(); _containers.Clear(); _lootContainerItems.Clear(); _chestById.Clear();
             if (_discoveredItems.Count > 500) _discoveredItems.Clear();
             if (_selfObjectId > 0 && _selfName.Length > 0) _playerNames[_selfObjectId] = _selfName;
@@ -1019,6 +1022,7 @@ public sealed class PcEngine
                 _playerGuids[id.Value] = guid;
                 _playerProfilesByGuid[guid] = (name, guild, alliance);
                 if (_playerProfilesByGuid.Count > 600) _playerProfilesByGuid.Clear();
+                foreach (var ch in _checkLog) if (ch.Guid == guid) ch.LeftRangeAtMs = 0;
             }
             if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
         }
@@ -1170,8 +1174,11 @@ public sealed class PcEngine
         if (objId == null) return;
         lock (_lock)
         {
+            long now = NowMs();
             if (_chestById.TryGetValue(objId.Value, out var ch) && ch.Quality == "PENDING" && ch.LeftRangeAtMs == 0)
-                ch.LeftRangeAtMs = NowMs();
+                ch.LeftRangeAtMs = now;
+            if (_playerGuids.TryGetValue(objId.Value, out var guid) && guid.Length > 0)
+                foreach (var c in _checkLog) if (c.Guid == guid && c.LeftRangeAtMs == 0) c.LeftRangeAtMs = now;
         }
     }
 
@@ -1704,6 +1711,8 @@ public sealed class PcEngine
                 _chestById.Remove(ec.ObjectId);
             }
             foreach (var ch in _chestLog) ComputeChestProfitLocked(ch);
+            // Tự xóa lịch sử Check sau 30 giây kể từ lúc không còn thấy nhau
+            _checkLog.RemoveAll(c => c.LeftRangeAtMs > 0 && now - c.LeftRangeAtMs >= 30_000);
 
             return new LiveSnapshotDto
             {
