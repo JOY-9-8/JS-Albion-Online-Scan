@@ -23,6 +23,7 @@ struct ContentView: View {
 
     @State private var activeTab: Int = 0
     @State private var selectedDayIndex: Int = 0
+    @State private var compactMode: Bool = false
 
     private let obsidian = Color(red: 0.035, green: 0.051, blue: 0.086)
     private let cardBg = Color(red: 0.075, green: 0.106, blue: 0.180)
@@ -43,39 +44,117 @@ struct ContentView: View {
         ZStack {
             obsidian.ignoresSafeArea()
 
-            ScrollView {
-                VStack(spacing: 14) {
-                    headerCard
-                    modeCard
-                    actionRow
-                    if !pip.pipStatusNote.isEmpty {
-                        Text(pip.pipStatusNote)
-                            .font(.caption)
-                            .foregroundColor(goldLight)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(cardBg)
-                            .cornerRadius(10)
+            if compactMode {
+                compactAndroidOverlayView
+            } else {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        headerCard
+                        modeCard
+                        actionRow
+                        if !pip.pipStatusNote.isEmpty {
+                            Text(pip.pipStatusNote)
+                                .font(.caption)
+                                .foregroundColor(goldLight)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                                .background(cardBg)
+                                .cornerRadius(10)
+                        }
+                        if !vpn.errorMessage.isEmpty {
+                            Text(vpn.errorMessage)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                                .background(cardBg)
+                                .cornerRadius(10)
+                        }
+                        tabBar
+                        activeTabCard
+                        pipPreviewCard
+                        dailyHistoryCard
+                        logCard
                     }
-                    if !vpn.errorMessage.isEmpty {
-                        Text(vpn.errorMessage)
-                            .font(.caption)
-                            .foregroundColor(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(cardBg)
-                            .cornerRadius(10)
-                    }
-                    tabBar
-                    activeTabCard
-                    pipPreviewCard
-                    dailyHistoryCard
-                    logCard
+                    .padding(16)
                 }
-                .padding(16)
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var compactAndroidOverlayView: some View {
+        VStack(spacing: 8) {
+            // Thanh tiêu đề y hệt bảng nổi Android
+            HStack(spacing: 6) {
+                Text("\(vpn.isConnected ? "🟢 ONLINE" : "🔴 OFFLINE") · JS SCAN")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(gold)
+                Spacer()
+                Button(action: { compactMode = false }) {
+                    Text("⚙️")
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(cardBg)
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(borderSlate, lineWidth: 1))
+                        .cornerRadius(7)
+                }
+                Button(action: { vpn.toggleScan() }) {
+                    Text(vpn.isConnected ? "⏹️" : "▶️")
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(vpn.isConnected ? Color.red.opacity(0.85) : gold)
+                        .cornerRadius(7)
+                }
+            }
+
+            tabBar
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    switch activeTab {
+                    case 0: marketTabView
+                    case 1: gatherTabView
+                    case 2: lootTabView
+                    case 3: chestTabView
+                    case 4: fameTabView
+                    case 5: dpsTabView
+                    default: mapTabView
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+            }
+            .background(cardBg)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderSlate, lineWidth: 1))
+            .cornerRadius(10)
+
+            Text(vpn.snapshot.lastLog)
+                .font(.system(size: 11))
+                .foregroundColor(Color(red: 0.58, green: 0.64, blue: 0.72))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if activeTab != 0 {
+                Button(action: {
+                    vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
+                }) {
+                    Text("Rest")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(obsidian)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(gold)
+                        .cornerRadius(9)
+                }
+            }
+        }
+        .padding(12)
+        .background(obsidian)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(gold, lineWidth: 1.5))
+        .cornerRadius(16)
+        .padding(8)
     }
 
     private var pipPreviewCard: some View {
@@ -182,6 +261,17 @@ struct ContentView: View {
                     .cornerRadius(12)
             }
 
+            Button(action: { compactMode = true }) {
+                Text("🪟 Gọn")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(goldLight)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
+                    .background(cardBg)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(gold, lineWidth: 1))
+                    .cornerRadius(12)
+            }
+
             Button(action: {
                 if pip.isPiPActive {
                     pip.stopPiP()
@@ -189,10 +279,10 @@ struct ContentView: View {
                     pip.startPiP { self.buildPiPContent() }
                 }
             }) {
-                Text(pip.isPiPActive ? "📺 Tắt PiP" : "📺 Bật PiP")
+                Text(pip.isPiPActive ? "📺 Tắt PiP" : "📺 PiP")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(goldLight)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .frame(minHeight: 48)
                     .background(cardBg)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(gold, lineWidth: 1))
