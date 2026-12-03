@@ -590,8 +590,64 @@ object SessionTracker {
 
     private fun classifyObjectiveString(raw: String): Pair<String, String>? {
         val u = raw.uppercase()
-        val tierMatch = Regex("T([4-8])").find(u)
-        val tierTag = tierMatch?.let { "T${it.groupValues[1]}" } ?: ""
+        if (u.length < 3 || u.startsWith("TNL-") || MapRepository.findClusterId(raw) != null) return null
+
+        val tierFromRegex = Regex("(?:^|_)T([4-8])(?:_|$)|TIER\\s*([4-8])").find(u)
+        var tierNum = tierFromRegex?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }.orEmpty()
+
+        val enchant = when {
+            u.contains("LEVEL4") || u.contains("LEVEL_4") || u.contains("@4") || u.contains(".4") || u.contains("PRISTINE") -> ".4"
+            u.contains("LEVEL3") || u.contains("LEVEL_3") || u.contains("@3") || u.contains(".3") || u.contains("EXCEPTIONAL") -> ".3"
+            u.contains("LEVEL2") || u.contains("LEVEL_2") || u.contains("@2") || u.contains(".2") || u.contains("RARE") -> ".2"
+            u.contains("LEVEL1") || u.contains("LEVEL_1") || u.contains("@1") || u.contains(".1") || u.contains("UNCOMMON") -> ".1"
+            else -> ""
+        }
+
+        // Nhận diện Node tài nguyên công khai trên bản đồ M (Ore / Wood / Fiber / Hide / Stone + tên nguyên liệu)
+        val resPair: Pair<String, String>? = when {
+            u.contains("ORE") || u.contains("IRON") || u.contains("TITANIUM") || u.contains("RUNITE") || u.contains("METEORITE") || u.contains("ADAMANTIUM") -> {
+                if (tierNum.isEmpty()) tierNum = when {
+                    u.contains("ADAMANTIUM") -> "8"; u.contains("METEORITE") -> "7"; u.contains("RUNITE") -> "6"
+                    u.contains("TITANIUM") -> "5"; u.contains("IRON") -> "4"; else -> ""
+                }
+                "⛏️" to "Ore"
+            }
+            u.contains("WOOD") || u.contains("LOGS") || u.contains("PINE") || u.contains("CEDAR") || u.contains("BLOODOAK") || u.contains("ASHEN") || u.contains("WHITEWOOD") -> {
+                if (tierNum.isEmpty()) tierNum = when {
+                    u.contains("WHITEWOOD") -> "8"; u.contains("ASHEN") -> "7"; u.contains("BLOODOAK") -> "6"
+                    u.contains("CEDAR") -> "5"; u.contains("PINE") -> "4"; else -> ""
+                }
+                "🪵" to "Wood"
+            }
+            u.contains("FIBER") || u.contains("HEMP") || u.contains("SKYFLOWER") || u.contains("AMBERLEAF") || u.contains("SUNFLAX") || u.contains("GHOSTHEMP") -> {
+                if (tierNum.isEmpty()) tierNum = when {
+                    u.contains("GHOSTHEMP") -> "8"; u.contains("SUNFLAX") -> "7"; u.contains("AMBERLEAF") -> "6"
+                    u.contains("SKYFLOWER") -> "5"; u.contains("HEMP") -> "4"; else -> ""
+                }
+                "🌿" to "Fiber"
+            }
+            u.contains("HIDE") || u.contains("LEATHER") || u.contains("STAG") || u.contains("BOAR") || u.contains("MAMMOTH") -> {
+                "🦊" to "Hide"
+            }
+            u.contains("ROCK") || u.contains("STONE") || u.contains("TRAVERTINE") || u.contains("GRANITE") || u.contains("SLATE") || u.contains("BASALT") || u.contains("MARBLE") -> {
+                if (tierNum.isEmpty()) tierNum = when {
+                    u.contains("MARBLE") -> "8"; u.contains("BASALT") -> "7"; u.contains("SLATE") -> "6"
+                    u.contains("GRANITE") -> "5"; u.contains("TRAVERTINE") -> "4"; else -> ""
+                }
+                "🪨" to "Stone"
+            }
+            else -> null
+        }
+        if (resPair != null) {
+            val te = when {
+                tierNum.isNotEmpty() && enchant.isNotEmpty() -> " $tierNum$enchant"
+                tierNum.isNotEmpty() -> " T$tierNum"
+                enchant.isNotEmpty() -> " $enchant"
+                else -> ""
+            }
+            return resPair.first to "${resPair.second}$te"
+        }
+
         val q = when {
             u.contains("LEGENDARY") || u.contains("GOLD") -> "🟡 Gold"
             u.contains("RARE") || u.contains("PURPLE") -> "🟣 Purple"
@@ -599,30 +655,23 @@ object SessionTracker {
             u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN") -> "🟢 Green"
             else -> ""
         }
-        val sizeTag = when {
-            u.contains("LARGE") || u.contains("BIG") -> "Lớn"
-            u.contains("MEDIUM") -> "Vừa"
-            u.contains("SMALL") -> "Nhỏ"
-            u.contains("GROUP") -> "Group"
-            u.contains("SOLO") -> "Solo"
-            u.contains("BOOK") -> "Sách"
-            else -> ""
+        if (u.contains("CORE") || u.contains("CRYSTAL")) {
+            return "⚡" to if (q.isNotEmpty()) "Power Core · Strength: $q" else "Power Core"
         }
-        val nodePrefix = if (tierTag.isNotEmpty()) "$tierTag.4" else ".4"
-        return when {
-            u.contains("ORE") -> "⛏️" to "Node $nodePrefix Ore"
-            u.contains("WOOD") -> "🪵" to "Node $nodePrefix Wood"
-            u.contains("FIBER") -> "🌿" to "Node $nodePrefix Fiber"
-            u.contains("HIDE") -> "🦊" to "Node $nodePrefix Hide"
-            u.contains("ROCK") || u.contains("STONE") -> "🪨" to "Node $nodePrefix Stone"
-            u.contains("CORE") || u.contains("CRYSTAL") -> "⚡" to if (q.isNotEmpty()) "Power Core · Strength: $q" else "Power Core"
-            u.contains("ORB") || u.contains("VORTEX") -> "🌀" to if (q.isNotEmpty()) "Energy Vortex · Strength: $q" else "Energy Vortex"
-            u.contains("CHEST") || u.contains("TREASURE") -> {
-                val parts = listOf("Rương", sizeTag, q).filter { it.isNotEmpty() }
-                "📦" to parts.joinToString(" ")
+        if (u.contains("ORB") || u.contains("VORTEX")) {
+            return "🌀" to if (q.isNotEmpty()) "Energy Vortex · Strength: $q" else "Energy Vortex"
+        }
+        if (u.contains("CHEST") || u.contains("TREASURE")) {
+            val chestSize = when {
+                u.contains("LARGE") || u.contains("BIG") || u.contains("MAJOR") || u.contains("GROUP") -> "Large Chest"
+                u.contains("MEDIUM") || u.contains("MID") -> "Medium Chest"
+                u.contains("SMALL") || u.contains("MINOR") || u.contains("SOLO") -> "Small Chest"
+                u.contains("BOOK") -> "Book Chest"
+                else -> "Treasure Chest"
             }
-            else -> null
+            return "📦" to listOf(chestSize, q).filter { it.isNotEmpty() }.joinToString(" · ")
         }
+        return null
     }
 
     private fun handleLocalTreasuresUpdate(p: Map<Int, Any?>) {

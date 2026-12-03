@@ -728,30 +728,59 @@ public sealed class PcEngine
     private static (string Icon, string Label)? ClassifyObjectiveString(string raw)
     {
         var u = raw.ToUpperInvariant();
-        var tMatch = Regex.Match(u, @"T([4-8])");
-        string tierTag = tMatch.Success ? $"T{tMatch.Groups[1].Value}" : "";
+        if (u.Length < 3 || u.StartsWith("TNL-", StringComparison.Ordinal)) return null;
+
+        var tMatch = Regex.Match(u, @"(?:^|_)T([4-8])(?:_|$)|TIER\s*([4-8])");
+        string tierNum = tMatch.Success ? (tMatch.Groups[1].Value.Length > 0 ? tMatch.Groups[1].Value : tMatch.Groups[2].Value) : "";
+        string enchant = (u.Contains("LEVEL4") || u.Contains("LEVEL_4") || u.Contains("@4") || u.Contains(".4") || u.Contains("PRISTINE")) ? ".4"
+            : (u.Contains("LEVEL3") || u.Contains("LEVEL_3") || u.Contains("@3") || u.Contains(".3") || u.Contains("EXCEPTIONAL")) ? ".3"
+            : (u.Contains("LEVEL2") || u.Contains("LEVEL_2") || u.Contains("@2") || u.Contains(".2") || u.Contains("RARE")) ? ".2"
+            : (u.Contains("LEVEL1") || u.Contains("LEVEL_1") || u.Contains("@1") || u.Contains(".1") || u.Contains("UNCOMMON")) ? ".1" : "";
+
+        (string Icon, string Name)? resPair = null;
+        if (u.Contains("ORE") || u.Contains("IRON") || u.Contains("TITANIUM") || u.Contains("RUNITE") || u.Contains("METEORITE") || u.Contains("ADAMANTIUM"))
+        {
+            if (tierNum.Length == 0) tierNum = u.Contains("ADAMANTIUM") ? "8" : u.Contains("METEORITE") ? "7" : u.Contains("RUNITE") ? "6" : u.Contains("TITANIUM") ? "5" : u.Contains("IRON") ? "4" : "";
+            resPair = ("⛏️", "Ore");
+        }
+        else if (u.Contains("WOOD") || u.Contains("LOGS") || u.Contains("PINE") || u.Contains("CEDAR") || u.Contains("BLOODOAK") || u.Contains("ASHEN") || u.Contains("WHITEWOOD"))
+        {
+            if (tierNum.Length == 0) tierNum = u.Contains("WHITEWOOD") ? "8" : u.Contains("ASHEN") ? "7" : u.Contains("BLOODOAK") ? "6" : u.Contains("CEDAR") ? "5" : u.Contains("PINE") ? "4" : "";
+            resPair = ("🪵", "Wood");
+        }
+        else if (u.Contains("FIBER") || u.Contains("HEMP") || u.Contains("SKYFLOWER") || u.Contains("AMBERLEAF") || u.Contains("SUNFLAX") || u.Contains("GHOSTHEMP"))
+        {
+            if (tierNum.Length == 0) tierNum = u.Contains("GHOSTHEMP") ? "8" : u.Contains("SUNFLAX") ? "7" : u.Contains("AMBERLEAF") ? "6" : u.Contains("SKYFLOWER") ? "5" : u.Contains("HEMP") ? "4" : "";
+            resPair = ("🌿", "Fiber");
+        }
+        else if (u.Contains("HIDE") || u.Contains("LEATHER"))
+        {
+            resPair = ("🦊", "Hide");
+        }
+        else if (u.Contains("ROCK") || u.Contains("STONE") || u.Contains("TRAVERTINE") || u.Contains("GRANITE") || u.Contains("SLATE") || u.Contains("BASALT") || u.Contains("MARBLE"))
+        {
+            if (tierNum.Length == 0) tierNum = u.Contains("MARBLE") ? "8" : u.Contains("BASALT") ? "7" : u.Contains("SLATE") ? "6" : u.Contains("GRANITE") ? "5" : u.Contains("TRAVERTINE") ? "4" : "";
+            resPair = ("🪨", "Stone");
+        }
+        if (resPair != null)
+        {
+            string te = (tierNum.Length > 0 && enchant.Length > 0) ? $" {tierNum}{enchant}" : (tierNum.Length > 0 ? $" T{tierNum}" : (enchant.Length > 0 ? $" {enchant}" : ""));
+            return (resPair.Value.Icon, $"{resPair.Value.Name}{te}");
+        }
+
         string q = (u.Contains("LEGENDARY") || u.Contains("GOLD")) ? "🟡 Gold"
             : (u.Contains("RARE") || u.Contains("PURPLE")) ? "🟣 Purple"
             : (u.Contains("UNCOMMON") || u.Contains("BLUE")) ? "🔵 Blue"
             : (u.Contains("COMMON") || u.Contains("STANDARD") || u.Contains("GREEN")) ? "🟢 Green" : "";
-        string sizeTag = (u.Contains("LARGE") || u.Contains("BIG")) ? "Lớn"
-            : u.Contains("MEDIUM") ? "Vừa"
-            : u.Contains("SMALL") ? "Nhỏ"
-            : u.Contains("GROUP") ? "Group"
-            : u.Contains("SOLO") ? "Solo"
-            : u.Contains("BOOK") ? "Sách" : "";
-        string nodePre = tierTag.Length > 0 ? $"{tierTag}.4" : ".4";
-        if (u.Contains("ORE")) return ("⛏️", $"Node {nodePre} Ore");
-        if (u.Contains("WOOD")) return ("🪵", $"Node {nodePre} Wood");
-        if (u.Contains("FIBER")) return ("🌿", $"Node {nodePre} Fiber");
-        if (u.Contains("HIDE")) return ("🦊", $"Node {nodePre} Hide");
-        if (u.Contains("ROCK") || u.Contains("STONE")) return ("🪨", $"Node {nodePre} Stone");
         if (u.Contains("CORE") || u.Contains("CRYSTAL")) return ("⚡", q.Length > 0 ? $"Power Core · Strength: {q}" : "Power Core");
         if (u.Contains("ORB") || u.Contains("VORTEX")) return ("🌀", q.Length > 0 ? $"Energy Vortex · Strength: {q}" : "Energy Vortex");
         if (u.Contains("CHEST") || u.Contains("TREASURE"))
         {
-            var parts = new[] { "Rương", sizeTag, q }.Where(x => x.Length > 0);
-            return ("📦", string.Join(" ", parts));
+            string chestSize = (u.Contains("LARGE") || u.Contains("BIG") || u.Contains("MAJOR") || u.Contains("GROUP")) ? "Large Chest"
+                : (u.Contains("MEDIUM") || u.Contains("MID")) ? "Medium Chest"
+                : (u.Contains("SMALL") || u.Contains("MINOR") || u.Contains("SOLO")) ? "Small Chest"
+                : u.Contains("BOOK") ? "Book Chest" : "Treasure Chest";
+            return ("📦", string.Join(" · ", new[] { chestSize, q }.Where(x => x.Length > 0)));
         }
         return null;
     }

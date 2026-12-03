@@ -476,31 +476,62 @@ public final class SessionTracker {
 
     private func classifyObjectiveString(_ raw: String) -> (String, String)? {
         let u = raw.uppercased()
-        var tierTag = ""
-        for t in ["T4", "T5", "T6", "T7", "T8"] {
-            if u.contains(t) { tierTag = t; break }
+        if u.count < 3 || u.hasPrefix("TNL-") { return nil }
+
+        var tierNum = ""
+        for t in ["4", "5", "6", "7", "8"] {
+            if u.contains("T\(t)_") || u.contains("_T\(t)") || u.contains("TIER \(t)") { tierNum = t; break }
         }
+        let enchant: String = (u.contains("LEVEL4") || u.contains("LEVEL_4") || u.contains("@4") || u.contains(".4") || u.contains("PRISTINE")) ? ".4"
+            : (u.contains("LEVEL3") || u.contains("LEVEL_3") || u.contains("@3") || u.contains(".3") || u.contains("EXCEPTIONAL")) ? ".3"
+            : (u.contains("LEVEL2") || u.contains("LEVEL_2") || u.contains("@2") || u.contains(".2") || u.contains("RARE")) ? ".2"
+            : (u.contains("LEVEL1") || u.contains("LEVEL_1") || u.contains("@1") || u.contains(".1") || u.contains("UNCOMMON")) ? ".1" : ""
+
+        var resPair: (String, String)? = nil
+        if u.contains("ORE") || u.contains("IRON") || u.contains("TITANIUM") || u.contains("RUNITE") || u.contains("METEORITE") || u.contains("ADAMANTIUM") {
+            if tierNum.isEmpty {
+                if u.contains("ADAMANTIUM") { tierNum = "8" } else if u.contains("METEORITE") { tierNum = "7" }
+                else if u.contains("RUNITE") { tierNum = "6" } else if u.contains("TITANIUM") { tierNum = "5" } else if u.contains("IRON") { tierNum = "4" }
+            }
+            resPair = ("⛏️", "Ore")
+        } else if u.contains("WOOD") || u.contains("LOGS") || u.contains("PINE") || u.contains("CEDAR") || u.contains("BLOODOAK") || u.contains("ASHEN") || u.contains("WHITEWOOD") {
+            if tierNum.isEmpty {
+                if u.contains("WHITEWOOD") { tierNum = "8" } else if u.contains("ASHEN") { tierNum = "7" }
+                else if u.contains("BLOODOAK") { tierNum = "6" } else if u.contains("CEDAR") { tierNum = "5" } else if u.contains("PINE") { tierNum = "4" }
+            }
+            resPair = ("🪵", "Wood")
+        } else if u.contains("FIBER") || u.contains("HEMP") || u.contains("SKYFLOWER") || u.contains("AMBERLEAF") || u.contains("SUNFLAX") || u.contains("GHOSTHEMP") {
+            if tierNum.isEmpty {
+                if u.contains("GHOSTHEMP") { tierNum = "8" } else if u.contains("SUNFLAX") { tierNum = "7" }
+                else if u.contains("AMBERLEAF") { tierNum = "6" } else if u.contains("SKYFLOWER") { tierNum = "5" } else if u.contains("HEMP") { tierNum = "4" }
+            }
+            resPair = ("🌿", "Fiber")
+        } else if u.contains("HIDE") || u.contains("LEATHER") {
+            resPair = ("🦊", "Hide")
+        } else if u.contains("ROCK") || u.contains("STONE") || u.contains("TRAVERTINE") || u.contains("GRANITE") || u.contains("SLATE") || u.contains("BASALT") || u.contains("MARBLE") {
+            if tierNum.isEmpty {
+                if u.contains("MARBLE") { tierNum = "8" } else if u.contains("BASALT") { tierNum = "7" }
+                else if u.contains("SLATE") { tierNum = "6" } else if u.contains("GRANITE") { tierNum = "5" } else if u.contains("TRAVERTINE") { tierNum = "4" }
+            }
+            resPair = ("🪨", "Stone")
+        }
+        if let rp = resPair {
+            let te = !tierNum.isEmpty && !enchant.isEmpty ? " \(tierNum)\(enchant)" : (!tierNum.isEmpty ? " T\(tierNum)" : (!enchant.isEmpty ? " \(enchant)" : ""))
+            return (rp.0, "\(rp.1)\(te)")
+        }
+
         let q: String = u.contains("LEGENDARY") || u.contains("GOLD") ? "🟡 Gold"
             : u.contains("RARE") || u.contains("PURPLE") ? "🟣 Purple"
             : u.contains("UNCOMMON") || u.contains("BLUE") ? "🔵 Blue"
             : (u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN")) ? "🟢 Green" : ""
-        let sizeTag: String = u.contains("LARGE") || u.contains("BIG") ? "Lớn"
-            : u.contains("MEDIUM") ? "Vừa"
-            : u.contains("SMALL") ? "Nhỏ"
-            : u.contains("GROUP") ? "Group"
-            : u.contains("SOLO") ? "Solo"
-            : u.contains("BOOK") ? "Sách" : ""
-        let nodePrefix = tierTag.isEmpty ? ".4" : "\(tierTag).4"
-        if u.contains("ORE") { return ("⛏️", "Node \(nodePrefix) Ore") }
-        if u.contains("WOOD") { return ("🪵", "Node \(nodePrefix) Wood") }
-        if u.contains("FIBER") { return ("🌿", "Node \(nodePrefix) Fiber") }
-        if u.contains("HIDE") { return ("🦊", "Node \(nodePrefix) Hide") }
-        if u.contains("ROCK") || u.contains("STONE") { return ("🪨", "Node \(nodePrefix) Stone") }
         if u.contains("CORE") || u.contains("CRYSTAL") { return ("⚡", q.isEmpty ? "Power Core" : "Power Core · Strength: \(q)") }
         if u.contains("ORB") || u.contains("VORTEX") { return ("🌀", q.isEmpty ? "Energy Vortex" : "Energy Vortex · Strength: \(q)") }
         if u.contains("CHEST") || u.contains("TREASURE") {
-            let parts = ["Rương", sizeTag, q].filter { !$0.isEmpty }
-            return ("📦", parts.joined(separator: " "))
+            let chestSize: String = (u.contains("LARGE") || u.contains("BIG") || u.contains("MAJOR") || u.contains("GROUP")) ? "Large Chest"
+                : (u.contains("MEDIUM") || u.contains("MID")) ? "Medium Chest"
+                : (u.contains("SMALL") || u.contains("MINOR") || u.contains("SOLO")) ? "Small Chest"
+                : u.contains("BOOK") ? "Book Chest" : "Treasure Chest"
+            return ("📦", [chestSize, q].filter { !$0.isEmpty }.joined(separator: " · "))
         }
         return nil
     }
