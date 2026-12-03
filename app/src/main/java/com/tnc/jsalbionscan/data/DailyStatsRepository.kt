@@ -28,7 +28,9 @@ object DailyStatsRepository {
 
     private const val PREFS_NAME = "js_albion_daily_stats_prefs"
     private const val KEY_RECORDS = "daily_records_v1"
+    private const val KEY_SESSION_LOGS = "session_logs_v1"
     private const val MAX_DAYS = 30
+    private const val MAX_SESSION_LOGS = 50
 
     private val lock = Any()
     private val records = LinkedHashMap<String, DailyRecord>()
@@ -212,6 +214,30 @@ object DailyStatsRepository {
                 .putString(KEY_RECORDS, jsonStr)
                 .apply()
         } catch (_: Exception) {
+        }
+    }
+
+    fun appendSessionLog(summaryText: String) {
+        val ctx = appContext ?: return
+        if (summaryText.isBlank()) return
+        flushNow()
+        ioExecutor.execute {
+            try {
+                val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val existing = prefs.getString(KEY_SESSION_LOGS, null)
+                val arr = if (!existing.isNullOrBlank()) JSONArray(existing) else JSONArray()
+                val updated = JSONArray()
+                updated.put(summaryText)
+                val keep = minOf(arr.length(), MAX_SESSION_LOGS - 1)
+                for (i in 0 until keep) {
+                    updated.put(arr.optString(i, ""))
+                }
+                prefs.edit().putString(KEY_SESSION_LOGS, updated.toString()).apply()
+
+                val logFile = java.io.File(ctx.filesDir, "js_albion_session_logs.txt")
+                logFile.appendText(summaryText + "\n" + "=".repeat(42) + "\n", Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
         }
     }
 }

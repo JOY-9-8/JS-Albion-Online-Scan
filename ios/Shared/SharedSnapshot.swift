@@ -31,6 +31,18 @@ public struct ChestEntrySnapshot: Codable, Identifiable {
     public let quality: String
     public let qualityLabel: String
     public let zoneName: String
+    public let estimatedProfit: Int64?
+
+    public init(objectId: Int64, timeText: String, chestColor: String, chestType: String, quality: String, qualityLabel: String, zoneName: String, estimatedProfit: Int64? = 0) {
+        self.objectId = objectId
+        self.timeText = timeText
+        self.chestColor = chestColor
+        self.chestType = chestType
+        self.quality = quality
+        self.qualityLabel = qualityLabel
+        self.zoneName = zoneName
+        self.estimatedProfit = estimatedProfit
+    }
 }
 
 public struct CombatMemberSnapshot: Codable, Identifiable {

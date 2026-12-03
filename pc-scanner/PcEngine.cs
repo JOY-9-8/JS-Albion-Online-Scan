@@ -43,6 +43,9 @@ public sealed class ChestEntryDto
     [JsonPropertyName("quality")] public string Quality { get; set; } = "";
     [JsonPropertyName("qualityLabel")] public string QualityLabel { get; set; } = "";
     [JsonPropertyName("zoneName")] public string ZoneName { get; set; } = "";
+    [JsonPropertyName("estimatedProfit")] public long EstimatedProfit { get; set; }
+    [JsonIgnore] public long LeftRangeAtMs { get; set; }
+    [JsonIgnore] public Dictionary<string, (string UniqueName, int Qty)> LootedItems { get; } = new();
 }
 
 public sealed class CombatMemberDto
@@ -156,6 +159,7 @@ public sealed class PcEngine
 
     private readonly Dictionary<string, DailyRecordDto> _daily = new();
     private readonly string _dailyFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_daily_30d.json");
+    private readonly string _sessionLogFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_session_logs.txt");
 
     private readonly ConcurrentDictionary<int, FragBuf> _frags = new();
     private readonly Dictionary<string, (string ItemId, string City, long Sell, long Buy)> _pendingPrices = new();
@@ -199,6 +203,9 @@ public sealed class PcEngine
     private readonly Dictionary<long, string> _lootBodies = new();
     private readonly Dictionary<string, LootContainer> _containers = new();
     private readonly Dictionary<long, string> _lootContainerItems = new();
+    private readonly Dictionary<long, long> _lootContainerObjIds = new();
+    private long _lastOpenedChestId;
+    private long _lastOpenedChestMs;
     private readonly Dictionary<string, long> _selfLootDedup = new();
     private readonly Dictionary<long, string> _playerNames = new();
     private readonly Dictionary<long, string> _playerGuids = new();
@@ -367,6 +374,26 @@ public sealed class PcEngine
     {
         lock (_lock)
         {
+            long elapsedMin = Math.Max(0, (NowMs() - _sessionStartMs) / 60000);
+            long gProfit = _gatherItems.Values.Sum(g => GetCachedPrice(g.UniqueName) * g.Quantity);
+            long totalChestProfit = _chestLog.Where(c => c.Quality != "PENDING").Sum(c => ComputeChestProfitLocked(c));
+            bool hasData = _gatherCount > 0 || _redFame > 0 || _yellowFame > 0 || _silverGained > 0 || _lootLog.Count > 0 || (_chestGreen + _chestBlue + _chestPurple + _chestGold) > 0 || _combatStats.Count > 0;
+            if (hasData)
+            {
+                try
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"🕒 [{DateTime.Now:yyyy-MM-dd HH:mm:ss}] KẾT THÚC PHIÊN ({elapsedMin}p · {_currentZoneName})");
+                    sb.AppendLine($"⛏️ Gather: {_gatherCount} · Fame Gather: {_gatherFame} · Profit: {gProfit:N0} Silver");
+                    sb.AppendLine($"📦 Rương: 🟢{_chestGreen} 🔵{_chestBlue} 🟣{_chestPurple} 🟡{_chestGold} · Tổng Profit Rương: {totalChestProfit:N0} Silver");
+                    sb.AppendLine($"⭐ Fame Đỏ: {_redFame:N0} · Fame Vàng: {_yellowFame:N0} · 💰 Silver: {_silverGained:N0} · 🎒 Loot: {_lootLog.Count} dòng");
+                    sb.AppendLine(new string('=', 48));
+                    File.AppendAllText(_sessionLogFilePath, sb.ToString(), Encoding.UTF8);
+                }
+                catch { }
+            }
+            SaveDailyLocked();
+
             _sessionStartMs = NowMs();
             _combatStartMs = 0;
             _redFame = _yellowFame = _gatherFame = _gatherCount = _silverGained = 0;
@@ -375,8 +402,10 @@ public sealed class PcEngine
             _lootLog.Clear();
             _chestLog.Clear();
             _chestById.Clear();
+            _lastOpenedChestId = 0;
+            _lastOpenedChestMs = 0;
             _combatStats.Clear();
-            _lastLog = "Đã reset phiên hiện tại.";
+            _lastLog = "💾 Đã lưu log phiên trước khi làm mới!";
         }
     }
 
@@ -482,6 +511,7 @@ public sealed class PcEngine
             int ev = ToInt(p.GetValueOrDefault(252)) ?? decoded.Code;
             switch (ev)
             {
+                case 1: HandleLeave(p); break;
                 case 6: HandleHealthUpdate(p); break;
                 case 26: HandleInventoryPutItem(p); break;
                 case 29: HandleNewCharacter(p); break;
@@ -634,7 +664,9 @@ public sealed class PcEngine
             if (targetGuid.Length > 0 && _selfInventoryGuid.Length == 0) _selfInventoryGuid = targetGuid;
             if (objId > 0 && _lootContainerItems.Remove(objId, out var src) && _discoveredItems.TryGetValue(objId, out var item))
             {
+                _lootContainerObjIds.Remove(objId, out var cObjId);
                 string uid = _items.TryGetValue(item.ItemIndex, out var e) ? e.UniqueName : "";
+                RecordChestItemLocked(cObjId > 0 ? cObjId : null, $"obj_{objId}", uid, item.Quantity);
                 AddLootLocked(_selfName.Length > 0 ? _selfName : "Tôi", GetDisplayName(item.ItemIndex), uid, item.Quantity, src, true);
             }
             if (NowMs() - _lastFishMs <= 4000)
@@ -1068,12 +1100,45 @@ public sealed class PcEngine
         }
     }
 
+    private void HandleLeave(Dictionary<int, object?> p)
+    {
+        var objId = ToLong(p.GetValueOrDefault(0));
+        if (objId == null) return;
+        lock (_lock)
+        {
+            if (_chestById.TryGetValue(objId.Value, out var ch) && ch.Quality == "PENDING" && ch.LeftRangeAtMs == 0)
+                ch.LeftRangeAtMs = NowMs();
+        }
+    }
+
+    private long ComputeChestProfitLocked(ChestEntryDto ch)
+    {
+        long sum = 0;
+        foreach (var (uid, qty) in ch.LootedItems.Values)
+            sum += GetCachedPrice(uid) * qty;
+        ch.EstimatedProfit = sum;
+        return sum;
+    }
+
+    private void RecordChestItemLocked(long? containerObjId, string dedupKey, string uid, int qty)
+    {
+        if (string.IsNullOrEmpty(uid) || qty <= 0) return;
+        long now = NowMs();
+        ChestEntryDto? target = null;
+        if (containerObjId.HasValue) _chestById.TryGetValue(containerObjId.Value, out target);
+        if (target == null && _lastOpenedChestId > 0 && now - _lastOpenedChestMs <= 25_000)
+            _chestById.TryGetValue(_lastOpenedChestId, out target);
+        if (target == null || target.Quality == "PENDING") return;
+        target.LootedItems[dedupKey] = (uid, qty);
+        FetchPriceAsync(uid, 0);
+    }
+
     private void HandleNewLoot(Dictionary<int, object?> p)
     {
         var objId = ToLong(p.GetValueOrDefault(0));
         if (objId == null) return;
         var body = (p.GetValueOrDefault(3) as string)?.Trim();
-        lock (_lock) { _lootBodies[objId.Value] = string.IsNullOrEmpty(body) ? "Quái / Xác" : body; }
+        lock (_lock) { _lootBodies[objId.Value] = string.IsNullOrEmpty(body) ? "Quái / Túi Loot" : $"Xác {body}"; }
     }
 
     private void HandleAttachContainer(Dictionary<int, object?> p)
@@ -1082,16 +1147,28 @@ public sealed class PcEngine
         var guid = ToHex(p.GetValueOrDefault(1));
         if (objId == null || guid.Length == 0) return;
         var slots = new List<long>();
-        if (p.GetValueOrDefault(3) is List<object?> list) foreach (var el in list) slots.Add(ToLong(el) ?? 0);
-        else if (p.GetValueOrDefault(3) is byte[] bs) foreach (var b in bs) slots.Add(b);
+        var rawSlots = p.GetValueOrDefault(3);
+        if (rawSlots is List<object?> list) foreach (var el in list) slots.Add(ToLong(el) ?? 0);
+        else if (rawSlots is byte[] bs) foreach (var b in bs) slots.Add(b);
+        else if (rawSlots is int[] ia) foreach (var v in ia) slots.Add(v);
+        else if (rawSlots is long[] la) foreach (var v in la) slots.Add(v);
+        else if (rawSlots is short[] sa) foreach (var v in sa) slots.Add(v);
         if (slots.Count == 0) return;
         lock (_lock)
         {
             _containers[guid] = new LootContainer(objId.Value, slots);
             if (guid != _selfInventoryGuid)
             {
-                string src = _lootBodies.GetValueOrDefault(objId.Value, "Quái / Rương");
-                foreach (var sid in slots) if (sid > 0) _lootContainerItems[sid] = src;
+                string src = _lootBodies.GetValueOrDefault(objId.Value, "Rương / Túi Loot");
+                bool isChest = _chestById.ContainsKey(objId.Value);
+                foreach (var sid in slots)
+                {
+                    if (sid <= 0) continue;
+                    _lootContainerItems[sid] = src;
+                    _lootContainerObjIds[sid] = objId.Value;
+                    if (isChest && _discoveredItems.TryGetValue(sid, out var disc) && _items.TryGetValue(disc.ItemIndex, out var ie))
+                        RecordChestItemLocked(objId.Value, $"obj_{sid}", ie.UniqueName, disc.Quantity);
+                }
             }
         }
     }
@@ -1117,8 +1194,10 @@ public sealed class PcEngine
             if (toGuid.Length > 0) _selfInventoryGuid = toGuid;
             c.Slots[fromSlot.Value] = 0;
             _lootContainerItems.Remove(itemObjId);
+            _lootContainerObjIds.Remove(itemObjId);
             string uid = _items.TryGetValue(item.ItemIndex, out var e) ? e.UniqueName : "";
-            string src = _lootBodies.GetValueOrDefault(c.ObjectId, "Quái / Rương");
+            string src = _lootBodies.GetValueOrDefault(c.ObjectId, "Rương / Túi Loot");
+            RecordChestItemLocked(c.ObjectId, $"obj_{itemObjId}", uid, item.Quantity);
             AddLootLocked(_selfName.Length > 0 ? _selfName : "Tôi", GetDisplayName(item.ItemIndex), uid, item.Quantity, src, true);
         }
     }
@@ -1154,19 +1233,27 @@ public sealed class PcEngine
 
         lock (_lock)
         {
-            _lootBodies[objId.Value] = "Rương Loot";
+            _lootBodies[objId.Value] = $"{color} ({cType})";
             if (_chestById.TryGetValue(objId.Value, out var ex))
             {
+                ex.LeftRangeAtMs = 0;
                 if (ex.Quality == "PENDING" && mapped != null)
                 {
                     IncChestLocked(mapped.Value.Item1);
                     ex.Quality = mapped.Value.Item1;
                     ex.QualityLabel = mapped.Value.Item2;
+                    _lastOpenedChestId = objId.Value;
+                    _lastOpenedChestMs = NowMs();
                     _lastLog = $"📦 {ex.ChestColor} ({ex.ChestType}) → {ex.QualityLabel}";
                 }
                 return;
             }
-            if (mapped != null) IncChestLocked(mapped.Value.Item1);
+            if (mapped != null)
+            {
+                IncChestLocked(mapped.Value.Item1);
+                _lastOpenedChestId = objId.Value;
+                _lastOpenedChestMs = NowMs();
+            }
             var entry = new ChestEntryDto
             {
                 ObjectId = objId.Value, TimeText = TimeNow(), ChestColor = color, ChestType = cType,
@@ -1175,7 +1262,7 @@ public sealed class PcEngine
             _chestById[objId.Value] = entry;
             _chestLog.Insert(0, entry);
             if (_chestLog.Count > 40) _chestLog.RemoveAt(_chestLog.Count - 1);
-            _zoneObjectives[$"chest_{objId.Value}"] = ("📦", $"{color} ({cType})", ExtractUnlockMs(p), NowMs());
+            _zoneObjectives[$"chest_{objId.Value}"] = ("📦", "Chest", ExtractUnlockMs(p), NowMs());
             _lastLog = $"📦 {color} ({cType}) → {entry.QualityLabel}";
         }
     }
@@ -1189,16 +1276,22 @@ public sealed class PcEngine
         {
             if (_chestById.TryGetValue(objId.Value, out var ex))
             {
+                ex.LeftRangeAtMs = 0;
                 if (ex.Quality != mapped.Value.Item1)
                 {
                     if (ex.Quality == "PENDING") IncChestLocked(mapped.Value.Item1);
                     ex.Quality = mapped.Value.Item1;
                     ex.QualityLabel = mapped.Value.Item2;
+                    _lastOpenedChestId = objId.Value;
+                    _lastOpenedChestMs = NowMs();
                     _lastLog = $"📦 {ex.ChestColor} ({ex.ChestType}) → {ex.QualityLabel}";
                 }
                 return;
             }
             IncChestLocked(mapped.Value.Item1);
+            _lastOpenedChestId = objId.Value;
+            _lastOpenedChestMs = NowMs();
+            _lootBodies[objId.Value] = "📦 Rương Dungeon";
             var entry = new ChestEntryDto
             {
                 ObjectId = objId.Value, TimeText = TimeNow(), ChestColor = "📦 Rương Dungeon", ChestType = "Dungeon",
@@ -1225,7 +1318,7 @@ public sealed class PcEngine
             Id = Guid.NewGuid().ToString("N"), TimeText = TimeNow(), Looter = looter,
             ItemName = itemName, UniqueName = uid, Quantity = Math.Max(1, qty), Source = src, IsSelf = isSelf
         });
-        if (_lootLog.Count > 120) _lootLog.RemoveAt(_lootLog.Count - 1);
+        if (_lootLog.Count > 250) _lootLog.RemoveAt(_lootLog.Count - 1);
         if (isSelf) { TodayRecordLocked().LootCount += Math.Max(1, qty); SaveDailyLocked(); }
     }
 
@@ -1251,6 +1344,8 @@ public sealed class PcEngine
             bool isSelf = _selfName.Length > 0 && looter.Equals(_selfName, StringComparison.OrdinalIgnoreCase);
             if (itemNum is > 0 && isSelf && NowMs() - _lastFishMs <= 5000 && (uid.Contains("_FISH_") || uid.Contains("_SEAWEED")))
                 RecordGatheredLocked(itemNum.Value, Math.Max(1, rawQty));
+            if (uid.Length > 0 && (src.Contains("Chest", StringComparison.OrdinalIgnoreCase) || src.Contains("Rương", StringComparison.OrdinalIgnoreCase) || src.Contains("Treasure", StringComparison.OrdinalIgnoreCase)))
+                RecordChestItemLocked(null, $"grab_{NowMs()}_{uid}", uid, (int)Math.Max(1, rawQty));
             AddLootLocked(looter, itemName, uid, (int)Math.Max(1, rawQty), src, isSelf);
         }
     }
@@ -1537,6 +1632,15 @@ public sealed class PcEngine
                 .OrderByDescending(x => x.Damage + x.Healing).Take(10)
                 .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = false, Damage = x.Damage, Healing = x.Healing, Dps = x.Damage / combatSec, Hps = x.Healing / combatSec, Pct = (int)((x.Damage * 100) / allDmg) }).ToList();
 
+            // Tự gỡ rương chưa mở (PENDING) sau 10 giây kể từ lúc rời phạm vi
+            var expiredChests = _chestLog.Where(c => c.Quality == "PENDING" && c.LeftRangeAtMs > 0 && now - c.LeftRangeAtMs >= 10_000).ToList();
+            foreach (var ec in expiredChests)
+            {
+                _chestLog.Remove(ec);
+                _chestById.Remove(ec.ObjectId);
+            }
+            foreach (var ch in _chestLog) ComputeChestProfitLocked(ch);
+
             return new LiveSnapshotDto
             {
                 IsRunning = true,
@@ -1551,8 +1655,8 @@ public sealed class PcEngine
                 GatherProfit = gProfit,
                 GatherProfitPerHour = (gProfit * 3600) / elapsedSec,
                 TopGathered = topG,
-                SelfLoot = _lootLog.Where(x => x.IsSelf).Take(25).ToList(),
-                OtherLoot = _lootLog.Where(x => !x.IsSelf).Take(25).ToList(),
+                SelfLoot = _lootLog.Where(x => x.IsSelf).Take(40).ToList(),
+                OtherLoot = _lootLog.Where(x => !x.IsSelf).Take(40).ToList(),
                 ChestGreen = _chestGreen,
                 ChestBlue = _chestBlue,
                 ChestPurple = _chestPurple,

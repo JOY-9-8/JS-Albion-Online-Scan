@@ -86,6 +86,11 @@ public final class SessionTracker {
     private var lootBodies: [Int64: String] = [:]
     private var itemContainers: [String: LootContainer] = [:]
     private var lootContainerItems: [Int64: String] = [:]
+    private var lootContainerObjIds: [Int64: Int64] = [:]
+    private var chestLeftRangeMs: [Int64: Int64] = [:]
+    private var chestItemsByObjId: [Int64: [String: (String, Int)]] = [:]
+    private var lastOpenedChestId: Int64 = 0
+    private var lastOpenedChestMs: Int64 = 0
     private var recentSelfLootDedup: [String: Int64] = [:]
 
     private var playerNames: [Int64: String] = [:]
@@ -143,7 +148,33 @@ public final class SessionTracker {
 
     public func resetSession() {
         lock.lock()
-        sessionStartMs = nowMs()
+        let now = nowMs()
+        let elapsedMin = max(0, (now - sessionStartMs) / 60000)
+        var gProfit: Int64 = 0
+        for item in gatherItems.values {
+            gProfit += ItemRepository.shared.getCachedPrice(item.uniqueName) * item.quantity
+        }
+        var totalChestProfit: Int64 = 0
+        for ch in chestLog where ch.quality != "PENDING" {
+            totalChestProfit += computeChestProfitLocked(ch.objectId)
+        }
+        let hasData = gatherCount > 0 || redFame > 0 || yellowFame > 0 || silverGained > 0 || !lootLog.isEmpty || (chestGreen + chestBlue + chestPurple + chestGold) > 0 || !combatStats.isEmpty
+        if hasData {
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            let summary = """
+            🕒 [\(df.string(from: Date()))] KẾT THÚC PHIÊN (\(elapsedMin)p · \(MapRepository.shared.currentZoneName))
+            ⛏️ Gather: \(gatherCount) · Fame Gather: \(gatherFame) · Profit: \(gProfit) Silver
+            📦 Rương: 🟢\(chestGreen) 🔵\(chestBlue) 🟣\(chestPurple) 🟡\(chestGold) · Tổng Profit Rương: \(totalChestProfit) Silver
+            ⭐ Fame Đỏ: \(redFame) · Fame Vàng: \(yellowFame) · 💰 Silver: \(silverGained) · 🎒 Loot: \(lootLog.count) dòng
+            """
+            var logs = (UserDefaults.standard.stringArray(forKey: "js_albion_session_logs_v1")) ?? []
+            logs.insert(summary, at: 0)
+            if logs.count > 50 { logs = Array(logs.prefix(50)) }
+            UserDefaults.standard.set(logs, forKey: "js_albion_session_logs_v1")
+        }
+
+        sessionStartMs = now
         combatStartMs = 0
         redFame = 0
         yellowFame = 0
@@ -158,8 +189,12 @@ public final class SessionTracker {
         lootLog.removeAll()
         chestLog.removeAll()
         chestByObjectId.removeAll()
+        chestLeftRangeMs.removeAll()
+        chestItemsByObjId.removeAll()
+        lastOpenedChestId = 0
+        lastOpenedChestMs = 0
         combatStats.removeAll()
-        lastLog = "Đã reset phiên hiện tại."
+        lastLog = "💾 Đã lưu log phiên trước khi làm mới!"
         saveSnapshotLocked(force: true)
         lock.unlock()
     }
@@ -222,6 +257,7 @@ public final class SessionTracker {
         if msg.msgType == 4 {
             let evCode = intVal(p[252]) ?? msg.code
             switch evCode {
+            case 1: handleLeave(p)
             case 6: handleHealthUpdate(p)
             case 26: handleInventoryPutItem(p)
             case 29: handleNewCharacter(p)
@@ -345,8 +381,10 @@ public final class SessionTracker {
         lock.lock()
         if !targetGuid.isEmpty && selfInventoryGuid.isEmpty { selfInventoryGuid = targetGuid }
         if objId > 0, let source = lootContainerItems.removeValue(forKey: objId), let item = discoveredItems[objId] {
+            let cObjId = lootContainerObjIds.removeValue(forKey: objId)
             let uid = ItemRepository.shared.getUniqueName(item.itemIndex) ?? ""
             let name = ItemRepository.shared.getDisplayName(item.itemIndex)
+            recordChestItemLocked(containerObjId: cObjId, dedupKey: "obj_\(objId)", uniqueName: uid, qty: item.quantity)
             addLootEntryLocked(looter: selfName.isEmpty ? "Tôi" : selfName, itemName: name, uniqueName: uid, quantity: item.quantity, source: source, isSelf: true)
         }
         if nowMs() - lastFishingFinishedMs <= 4000,
@@ -752,11 +790,47 @@ public final class SessionTracker {
         lock.unlock()
     }
 
+    private func handleLeave(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]) else { return }
+        lock.lock()
+        if let ch = chestByObjectId[objId], ch.quality == "PENDING", chestLeftRangeMs[objId] == nil {
+            chestLeftRangeMs[objId] = nowMs()
+        }
+        lock.unlock()
+    }
+
+    private func computeChestProfitLocked(_ objId: Int64) -> Int64 {
+        guard let map = chestItemsByObjId[objId] else { return 0 }
+        var sum: Int64 = 0
+        for (_, pair) in map {
+            sum += ItemRepository.shared.getCachedPrice(pair.0) * Int64(pair.1)
+        }
+        return sum
+    }
+
+    private func recordChestItemLocked(containerObjId: Int64?, dedupKey: String, uniqueName: String, qty: Int) {
+        guard !uniqueName.isEmpty, qty > 0 else { return }
+        let now = nowMs()
+        var targetId: Int64? = nil
+        if let cid = containerObjId, let ch = chestByObjectId[cid], ch.quality != "PENDING" {
+            targetId = cid
+        } else if lastOpenedChestId > 0, now - lastOpenedChestMs <= 25_000, let ch = chestByObjectId[lastOpenedChestId], ch.quality != "PENDING" {
+            targetId = lastOpenedChestId
+        }
+        guard let tid = targetId else { return }
+        var items = chestItemsByObjId[tid] ?? [:]
+        items[dedupKey] = (uniqueName, qty)
+        chestItemsByObjId[tid] = items
+        ItemRepository.shared.fetchEstimatedPriceAsync(uniqueName) { [weak self] in
+            self?.forcePublishSnapshot()
+        }
+    }
+
     private func handleNewLoot(_ p: [Int: Any]) {
         guard let objId = int64Val(p[0]) else { return }
         let body = (p[3] as? String)?.trimmingCharacters(in: .whitespaces)
         lock.lock()
-        lootBodies[objId] = (body?.isEmpty == false) ? body! : "Quái / Xác"
+        lootBodies[objId] = (body?.isEmpty == false) ? "Xác \(body!)" : "Quái / Túi Loot"
         lock.unlock()
     }
 
@@ -774,8 +848,15 @@ public final class SessionTracker {
         lock.lock()
         itemContainers[guid] = LootContainer(objectId: objId, slots: slots)
         if guid != selfInventoryGuid {
-            let src = lootBodies[objId] ?? "Quái / Rương"
-            for id in slots where id > 0 { lootContainerItems[id] = src }
+            let src = lootBodies[objId] ?? "Rương / Túi Loot"
+            let isChest = chestByObjectId[objId] != nil
+            for id in slots where id > 0 {
+                lootContainerItems[id] = src
+                lootContainerObjIds[id] = objId
+                if isChest, let disc = discoveredItems[id], let uid = ItemRepository.shared.getUniqueName(disc.itemIndex) {
+                    recordChestItemLocked(containerObjId: objId, dedupKey: "obj_\(id)", uniqueName: uid, qty: disc.quantity)
+                }
+            }
         }
         lock.unlock()
     }
@@ -810,10 +891,12 @@ public final class SessionTracker {
         container.slots[fromSlot] = 0
         itemContainers[fromGuid] = container
         lootContainerItems.removeValue(forKey: itemObjId)
+        lootContainerObjIds.removeValue(forKey: itemObjId)
 
-        let src = lootBodies[container.objectId] ?? "Quái / Rương"
+        let src = lootBodies[container.objectId] ?? "Rương / Túi Loot"
         let uid = ItemRepository.shared.getUniqueName(item.itemIndex) ?? ""
         let name = ItemRepository.shared.getDisplayName(item.itemIndex)
+        recordChestItemLocked(containerObjId: container.objectId, dedupKey: "obj_\(itemObjId)", uniqueName: uid, qty: item.quantity)
         addLootEntryLocked(looter: selfName.isEmpty ? "Tôi" : selfName, itemName: name, uniqueName: uid, quantity: item.quantity, source: src, isSelf: true)
         lock.unlock()
     }
@@ -864,11 +947,14 @@ public final class SessionTracker {
         let mapped = mapChestQuality(rawQ)
 
         lock.lock()
-        lootBodies[objId] = "Rương Loot"
+        lootBodies[objId] = "\(chestColor) (\(chestType))"
+        chestLeftRangeMs.removeValue(forKey: objId)
         if let existing = chestByObjectId[objId] {
             if existing.quality == "PENDING", let m = mapped {
                 incChestCountLocked(m.0)
-                let updated = ChestEntrySnapshot(objectId: objId, timeText: existing.timeText, chestColor: existing.chestColor, chestType: existing.chestType, quality: m.0, qualityLabel: m.1, zoneName: existing.zoneName)
+                lastOpenedChestId = objId
+                lastOpenedChestMs = nowMs()
+                let updated = ChestEntrySnapshot(objectId: objId, timeText: existing.timeText, chestColor: existing.chestColor, chestType: existing.chestType, quality: m.0, qualityLabel: m.1, zoneName: existing.zoneName, estimatedProfit: computeChestProfitLocked(objId))
                 chestByObjectId[objId] = updated
                 if let idx = chestLog.firstIndex(where: { $0.objectId == objId }) { chestLog[idx] = updated }
                 lastLog = "📦 \(existing.chestColor) (\(existing.chestType)) → \(m.1)"
@@ -878,7 +964,11 @@ public final class SessionTracker {
             return
         }
 
-        if let m = mapped { incChestCountLocked(m.0) }
+        if let m = mapped {
+            incChestCountLocked(m.0)
+            lastOpenedChestId = objId
+            lastOpenedChestMs = nowMs()
+        }
         let entry = ChestEntrySnapshot(
             objectId: objId,
             timeText: timeNowText(),
@@ -886,13 +976,14 @@ public final class SessionTracker {
             chestType: chestType,
             quality: mapped?.0 ?? "PENDING",
             qualityLabel: mapped?.1 ?? "⏳ Chờ roll phẩm chất...",
-            zoneName: MapRepository.shared.currentZoneName
+            zoneName: MapRepository.shared.currentZoneName,
+            estimatedProfit: 0
         )
         chestByObjectId[objId] = entry
         chestLog.insert(entry, at: 0)
         if chestLog.count > 40 { chestLog.removeLast() }
         let cUnlock = MapRepository.shared.extractDotNetUnlockTimeMs(p)
-        MapRepository.shared.recordPublicObjective(key: "chest_\(objId)", icon: "📦", title: "\(chestColor) (\(chestType))", unlockAtMs: cUnlock)
+        MapRepository.shared.recordPublicObjective(key: "chest_\(objId)", icon: "📦", title: "Chest", unlockAtMs: cUnlock)
         lastLog = "📦 \(chestColor) (\(chestType)) → \(entry.qualityLabel)"
         saveSnapshotLocked(force: true)
         lock.unlock()
@@ -901,10 +992,13 @@ public final class SessionTracker {
     private func handleUpdateLootChest(_ p: [Int: Any]) {
         guard let objId = int64Val(p[0]), let m = mapChestQuality(intVal(p[13])) else { return }
         lock.lock()
+        chestLeftRangeMs.removeValue(forKey: objId)
         if let existing = chestByObjectId[objId] {
             if existing.quality != m.0 {
                 if existing.quality == "PENDING" { incChestCountLocked(m.0) }
-                let updated = ChestEntrySnapshot(objectId: objId, timeText: existing.timeText, chestColor: existing.chestColor, chestType: existing.chestType, quality: m.0, qualityLabel: m.1, zoneName: existing.zoneName)
+                lastOpenedChestId = objId
+                lastOpenedChestMs = nowMs()
+                let updated = ChestEntrySnapshot(objectId: objId, timeText: existing.timeText, chestColor: existing.chestColor, chestType: existing.chestType, quality: m.0, qualityLabel: m.1, zoneName: existing.zoneName, estimatedProfit: computeChestProfitLocked(objId))
                 chestByObjectId[objId] = updated
                 if let idx = chestLog.firstIndex(where: { $0.objectId == objId }) { chestLog[idx] = updated }
                 lastLog = "📦 \(existing.chestColor) (\(existing.chestType)) → \(m.1)"
@@ -914,7 +1008,10 @@ public final class SessionTracker {
             return
         }
         incChestCountLocked(m.0)
-        let entry = ChestEntrySnapshot(objectId: objId, timeText: timeNowText(), chestColor: "📦 Rương Dungeon", chestType: "Dungeon", quality: m.0, qualityLabel: m.1, zoneName: MapRepository.shared.currentZoneName)
+        lastOpenedChestId = objId
+        lastOpenedChestMs = nowMs()
+        lootBodies[objId] = "📦 Rương Dungeon"
+        let entry = ChestEntrySnapshot(objectId: objId, timeText: timeNowText(), chestColor: "📦 Rương Dungeon", chestType: "Dungeon", quality: m.0, qualityLabel: m.1, zoneName: MapRepository.shared.currentZoneName, estimatedProfit: 0)
         chestByObjectId[objId] = entry
         chestLog.insert(entry, at: 0)
         if chestLog.count > 40 { chestLog.removeLast() }
@@ -941,7 +1038,7 @@ public final class SessionTracker {
             isSelf: isSelf
         )
         lootLog.insert(entry, at: 0)
-        if lootLog.count > 120 { lootLog.removeLast() }
+        if lootLog.count > 250 { lootLog.removeLast() }
         if isSelf { DailyStatsRepository.shared.addLoot(Int64(max(1, quantity))) }
         saveSnapshotLocked(force: true)
     }
@@ -974,6 +1071,9 @@ public final class SessionTracker {
         if let num = itemNum, isSelf, nowMs() - lastFishingFinishedMs <= 5000,
            (uid.contains("_FISH_") || uid.contains("_SEAWEED")) {
             recordGatheredLocked(itemIndex: num, quantity: max(1, rawQty))
+        }
+        if !uid.isEmpty, (source.localizedCaseInsensitiveContains("chest") || source.localizedCaseInsensitiveContains("rương") || source.localizedCaseInsensitiveContains("treasure")) {
+            recordChestItemLocked(containerObjId: nil, dedupKey: "grab_\(nowMs())_\(uid)", uniqueName: uid, qty: Int(max(1, rawQty)))
         }
         addLootEntryLocked(looter: looter, itemName: itemName, uniqueName: uid, quantity: Int(max(1, rawQty)), source: source, isSelf: isSelf)
         lock.unlock()
@@ -1067,14 +1167,31 @@ public final class SessionTracker {
         snap.gatherProfitPerHour = (gProfit * 3600) / elapsedSec
         snap.topGathered = Array(topG.prefix(20))
 
-        snap.selfLoot = Array(lootLog.filter { $0.isSelf }.prefix(25))
-        snap.otherLoot = Array(lootLog.filter { !$0.isSelf }.prefix(25))
+        // Tự gỡ rương chưa mở (PENDING) sau 10 giây kể từ lúc rời phạm vi
+        let expiredIds = chestLog.filter { ch in
+            ch.quality == "PENDING" && (chestLeftRangeMs[ch.objectId].map { now - $0 >= 10_000 } ?? false)
+        }.map { $0.objectId }
+        if !expiredIds.isEmpty {
+            let exSet = Set(expiredIds)
+            chestLog.removeAll { exSet.contains($0.objectId) }
+            for eid in expiredIds {
+                chestByObjectId.removeValue(forKey: eid)
+                chestLeftRangeMs.removeValue(forKey: eid)
+            }
+        }
+        let refreshedChests: [ChestEntrySnapshot] = chestLog.prefix(25).map { c in
+            let prof = computeChestProfitLocked(c.objectId)
+            return ChestEntrySnapshot(objectId: c.objectId, timeText: c.timeText, chestColor: c.chestColor, chestType: c.chestType, quality: c.quality, qualityLabel: c.qualityLabel, zoneName: c.zoneName, estimatedProfit: prof)
+        }
+
+        snap.selfLoot = Array(lootLog.filter { $0.isSelf }.prefix(40))
+        snap.otherLoot = Array(lootLog.filter { !$0.isSelf }.prefix(40))
 
         snap.chestGreen = chestGreen
         snap.chestBlue = chestBlue
         snap.chestPurple = chestPurple
         snap.chestGold = chestGold
-        snap.chestLog = Array(chestLog.prefix(25))
+        snap.chestLog = refreshedChests
 
         snap.redFame = redFame
         snap.yellowFame = yellowFame

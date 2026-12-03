@@ -390,16 +390,18 @@ struct ContentView: View {
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(gold)
                     ForEach(vpn.snapshot.selfLoot) { l in
-                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.itemName)", trailing: "×\(l.quantity)")
+                        let srcTag = l.source.isEmpty ? "" : " · \(l.source)"
+                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.itemName)\(srcTag)", trailing: "×\(l.quantity)")
                     }
                 }
                 if !vpn.snapshot.otherLoot.isEmpty {
-                    Text("👥 Người khác loot (\(vpn.snapshot.otherLoot.count)):")
+                    Text("👥 Mọi người loot (\(vpn.snapshot.otherLoot.count)):")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(gold)
                         .padding(.top, 4)
                     ForEach(vpn.snapshot.otherLoot) { l in
-                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.looter) ← \(l.itemName)", trailing: "×\(l.quantity)")
+                        let srcTag = l.source.isEmpty ? "" : " (\(l.source))"
+                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.looter) ← \(l.itemName)\(srcTag)", trailing: "×\(l.quantity)")
                     }
                 }
             }
@@ -422,9 +424,25 @@ struct ContentView: View {
                     .foregroundColor(goldLight)
                 Text("Loại: \(latest.chestColor) (\(latest.chestType))")
                 Text("Phẩm chất: \(latest.qualityLabel)")
+                if latest.quality != "PENDING", let prof = latest.estimatedProfit, prof > 0 {
+                    Text("💰 Profit rương: ~\(fmt(prof)) Silver")
+                        .foregroundColor(goldLight)
+                }
                 Text("⏱️ [\(latest.timeText)]").font(.caption).foregroundColor(.gray)
+
+                if vpn.snapshot.chestLog.count > 1 {
+                    Divider().background(borderSlate)
+                    Text("📋 Lịch sử rương (\(vpn.snapshot.chestLog.count)):")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(gold)
+                    ForEach(vpn.snapshot.chestLog) { c in
+                        let profTag = (c.quality != "PENDING" && (c.estimatedProfit ?? 0) > 0) ? " · 💰~\(fmt(c.estimatedProfit ?? 0))" : ""
+                        Text("• [\(c.timeText)] \(c.chestColor) (\(c.chestType)) → \(c.qualityLabel)\(profTag)")
+                            .font(.system(size: 12))
+                    }
+                }
             } else {
-                Text("👉 Khi gặp rương trong Dungeon, tool sẽ hiện rõ Loại rương và Phẩm chất rương (Green/Blue/Purple/Gold).")
+                Text("👉 Khi gặp rương trong Dungeon/Open World, tool sẽ hiện Loại rương, Phẩm chất và Tổng Profit rương.")
                     .font(.system(size: 12.5))
                     .foregroundColor(.gray)
             }
@@ -626,14 +644,16 @@ struct ContentView: View {
             if !s.selfLoot.isEmpty {
                 lines.append("🎒 Tôi đã loot (\(s.selfLoot.count)):")
                 for l in s.selfLoot.prefix(6) {
-                    lines.append("• [\(l.timeText)] \(l.itemName) ×\(l.quantity)")
+                    let src = l.source.isEmpty ? "" : " · \(l.source)"
+                    lines.append("• [\(l.timeText)] \(l.itemName) ×\(l.quantity)\(src)")
                 }
             }
             if !s.otherLoot.isEmpty {
                 if !lines.isEmpty { lines.append("") }
-                lines.append("👥 Người khác loot (\(s.otherLoot.count)):")
+                lines.append("👥 Mọi người loot (\(s.otherLoot.count)):")
                 for l in s.otherLoot.prefix(6) {
-                    lines.append("• [\(l.timeText)] \(l.looter) ← \(l.itemName) ×\(l.quantity)")
+                    let src = l.source.isEmpty ? "" : " (\(l.source))"
+                    lines.append("• [\(l.timeText)] \(l.looter) ← \(l.itemName) ×\(l.quantity)\(src)")
                 }
             }
             if lines.isEmpty { lines.append("🎒 Chưa ghi nhận lượt loot nào trong phiên.") }
@@ -646,16 +666,18 @@ struct ContentView: View {
                 lines.append("")
                 lines.append("✨ RƯƠNG GẦN NHẤT:")
                 lines.append("  Loại: \(latest.chestColor) (\(latest.chestType))")
-                lines.append("  Phẩm chất: \(latest.qualityLabel) · [\(latest.timeText)]")
+                let latestProf = (latest.quality != "PENDING" && (latest.estimatedProfit ?? 0) > 0) ? " · 💰~\(fmt(latest.estimatedProfit ?? 0))" : ""
+                lines.append("  Phẩm chất: \(latest.qualityLabel)\(latestProf) · [\(latest.timeText)]")
                 if s.chestLog.count > 1 {
                     lines.append("")
                     lines.append("📋 Lịch sử rương (\(s.chestLog.count)):")
                     for c in s.chestLog.prefix(7) {
-                        lines.append("• [\(c.timeText)] \(c.chestColor) (\(c.chestType)) → \(c.qualityLabel)")
+                        let pTag = (c.quality != "PENDING" && (c.estimatedProfit ?? 0) > 0) ? " · 💰~\(fmt(c.estimatedProfit ?? 0))" : ""
+                        lines.append("• [\(c.timeText)] \(c.chestColor) (\(c.chestType)) → \(c.qualityLabel)\(pTag)")
                     }
                 }
             } else {
-                lines.append("👉 Khi gặp rương trong Dungeon, loại rương & phẩm chất sẽ tự hiện.")
+                lines.append("👉 Khi gặp rương trong Dungeon/Open World, loại rương, phẩm chất & profit sẽ tự hiện.")
             }
             return ("\(statusDot) · CHEST", lines, 3)
         case 4:

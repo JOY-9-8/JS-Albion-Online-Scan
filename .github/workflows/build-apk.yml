@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.13.0"
-          body: "Signed Release APK v2.13.0 - Them nut sao chep bao cao DPS Party va sua gia Profit Gather chuan server Asia (uu tien gia quet cho truc tiep + API Asia gzip 5 thanh pho Royal)"
+          name: "JS Albion Online Scan v2.14.0"
+          body: "Signed Release APK v2.14.0 - Tu go ruong chua mo sau 10s khi roi pham vi, ghi tong profit ruong da biet pham chat, bat day du loot xac/ruong moi nguoi va luu log phien truoc khi Rest"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

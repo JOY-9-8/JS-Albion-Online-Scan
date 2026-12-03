@@ -68,10 +68,23 @@ object SessionTracker {
         val chestColor: String,       // 🟢 Rương Green, 🔵 Rương Blue, 🟣 Rương Purple, 🟡 Rương Gold
         val chestType: String,        // Solo, Group, Sách, Static, Ava...
         @Volatile var quality: String,      // GREEN, BLUE, PURPLE, GOLD, PENDING
-        @Volatile var qualityLabel: String, // 🟢 Phẩm Green, 🔵 Phẩm Blue, 🟣 Phẩm Purple, 🟡 Phẩm Gold
-        val zoneName: String
-    )
+        @Volatile var qualityLabel: String, // 🟢 Green, 🔵 Blue, 🟣 Purple, 🟡 Gold
+        val zoneName: String,
+        @Volatile var leftRangeAtMs: Long = 0L,
+        @Volatile var openedAtMs: Long = 0L,
+        val lootedItems: ConcurrentHashMap<String, Pair<String, Int>> = ConcurrentHashMap()
+    ) {
+        fun getEstimatedProfit(): Long {
+            var sum = 0L
+            for ((uid, qty) in lootedItems.values) {
+                val unit = ItemRepository.getCachedPrice(uid)
+                if (unit > 0L) sum += unit * qty
+            }
+            return sum
+        }
+    }
 
+    @Volatile private var evLeave = 1
     @Volatile private var evHealthUpdate = 6
     @Volatile private var evInventoryPutItem = 26
     @Volatile private var evNewCharacter = 29
@@ -161,6 +174,9 @@ object SessionTracker {
     private val lootBodies = ConcurrentHashMap<Long, String>()
     private val itemContainers = ConcurrentHashMap<String, LootContainer>()
     private val lootContainerItems = ConcurrentHashMap<Long, String>()
+    private val lootContainerObjectIds = ConcurrentHashMap<Long, Long>()
+    @Volatile private var lastOpenedChestId: Long = 0L
+    @Volatile private var lastOpenedChestMs: Long = 0L
     private val recentSelfLootDedup = ConcurrentHashMap<String, Long>()
     @Volatile private var selfInventoryGuid: String = ""
     private val playerNames = ConcurrentHashMap<Long, String>()
@@ -242,6 +258,35 @@ object SessionTracker {
     }
 
     fun resetSession() {
+        // Ghi toàn bộ dữ liệu phiên vào log trước khi làm mới
+        val elapsedMin = getElapsedSeconds() / 60L
+        val gCount = gatherCount.get()
+        val gFame = gatherFame.get()
+        val gProfit = getGatherProfit()
+        val rFame = redFame.get()
+        val yFame = yellowFame.get()
+        val silver = silverGained.get()
+        val cG = chestGreenCount.get()
+        val cB = chestBlueCount.get()
+        val cP = chestPurpleCount.get()
+        val cY = chestGoldCount.get()
+        val totalChestProfit = chestLog.filter { it.quality != "PENDING" }.sumOf { it.getEstimatedProfit() }
+        val totalLoot = lootLog.size
+        val partyCount = getPartyCombatMembers(20).size
+        val hasAnyData = gCount > 0L || rFame > 0L || yFame > 0L || silver > 0L || totalLoot > 0 || (cG + cB + cP + cY) > 0L || partyCount > 0
+        if (hasAnyData) {
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+            val summary = buildString {
+                appendLine("🕒 [$stamp] KẾT THÚC PHIÊN (${elapsedMin}p · ${MapRepository.currentZoneName})")
+                appendLine("⛏️ Gather: $gCount · Fame Gather: $gFame · Profit: $gProfit Silver")
+                appendLine("📦 Rương: 🟢$cG 🔵$cB 🟣$cP 🟡$cY · Tổng Profit Rương: $totalChestProfit Silver")
+                appendLine("⭐ Fame Đỏ: $rFame · Fame Vàng: $yFame · 💰 Silver: $silver · 🎒 Loot: $totalLoot dòng")
+            }.trimEnd()
+            DailyStatsRepository.appendSessionLog(summary)
+        } else {
+            DailyStatsRepository.flushNow()
+        }
+
         sessionStartMs = System.currentTimeMillis()
         combatStartMs = 0L
         redFame.set(0L)
@@ -257,9 +302,23 @@ object SessionTracker {
         chestPurpleCount.set(0L)
         chestGoldCount.set(0L)
         chestByObjectId.clear()
+        lastOpenedChestId = 0L
+        lastOpenedChestMs = 0L
         combatStats.clear()
-        ScanStats.log("Đã reset toàn bộ thống kê phiên.")
+        ScanStats.log("💾 Đã lưu log phiên trước khi làm mới!")
         ScanStats.notifyListeners()
+    }
+
+    fun getActiveChestLog(limit: Int = 25): List<ChestEntry> {
+        val now = System.currentTimeMillis()
+        val expired = chestLog.filter { it.quality == "PENDING" && it.leftRangeAtMs > 0L && now - it.leftRangeAtMs >= 10_000L }
+        if (expired.isNotEmpty()) {
+            for (c in expired) {
+                chestLog.remove(c)
+                chestByObjectId.remove(c.objectId)
+            }
+        }
+        return chestLog.take(limit)
     }
 
     fun getElapsedSeconds(): Long = ((System.currentTimeMillis() - sessionStartMs) / 1000L).coerceAtLeast(1L)
@@ -346,6 +405,7 @@ object SessionTracker {
         if (msg.msgType == 4) {
             val eventCode = (p[252] as? Number)?.toInt() ?: msg.code
             when (eventCode) {
+                evLeave -> handleLeave(p)
                 evNewCharacter -> handleNewCharacter(p)
                 evNewEquipmentItem, evNewSimpleItem -> handleDiscoveredItem(p)
                 evNewLoot -> handleNewLoot(p)
@@ -437,10 +497,12 @@ object SessionTracker {
         // 1) Bắt nhanh Loot cá nhân (Quick Loot trên mobile hoặc kéo từ xác/rương vào túi)
         if (objOrItemId > 0L) {
             val sourceFromLoot = lootContainerItems.remove(objOrItemId)
+            val containerObjId = lootContainerObjectIds.remove(objOrItemId)
             val discovered = discoveredItems[objOrItemId]
             if (sourceFromLoot != null && discovered != null) {
                 val uniqueName = ItemRepository.getUniqueName(discovered.itemIndex).orEmpty()
                 val displayName = ItemRepository.getDisplayName(discovered.itemIndex)
+                recordChestItem(containerObjId, "obj_$objOrItemId", uniqueName, discovered.quantity)
                 addLootEntry(
                     looter = selfName.ifEmpty { "Tôi" },
                     itemName = displayName,
@@ -898,9 +960,30 @@ object SessionTracker {
         }
     }
 
+    private fun handleLeave(p: Map<Int, Any?>) {
+        val objectId = (p[0] as? Number)?.toLong() ?: return
+        val chest = chestByObjectId[objectId]
+        if (chest != null && chest.quality == "PENDING" && chest.leftRangeAtMs == 0L) {
+            chest.leftRangeAtMs = System.currentTimeMillis()
+        }
+    }
+
+    private fun recordChestItem(containerObjId: Long?, dedupKey: String, uniqueName: String, quantity: Int) {
+        if (uniqueName.isBlank() || quantity <= 0) return
+        val now = System.currentTimeMillis()
+        val targetChest = (containerObjId?.let { chestByObjectId[it] })
+            ?: if (lastOpenedChestId > 0L && now - lastOpenedChestMs <= 25_000L) chestByObjectId[lastOpenedChestId] else null
+        if (targetChest == null || targetChest.quality == "PENDING") return
+        targetChest.lootedItems[dedupKey] = uniqueName to quantity
+        ItemRepository.fetchEstimatedPriceAsync(uniqueName) {
+            ScanStats.notifyListeners()
+        }
+    }
+
     private fun handleNewLoot(p: Map<Int, Any?>) {
         val objectId = (p[0] as? Number)?.toLong() ?: return
-        val bodyName = (p[3] as? String)?.trim().orEmpty().ifEmpty { "Quái / Xác" }
+        val rawBody = (p[3] as? String)?.trim().orEmpty()
+        val bodyName = if (rawBody.isNotEmpty()) "Xác $rawBody" else "Quái / Túi Loot"
         lootBodies[objectId] = bodyName
     }
 
@@ -959,9 +1042,14 @@ object SessionTracker {
 
         val existing = chestByObjectId[objectId]
         if (existing != null) {
+            existing.leftRangeAtMs = 0L
+            lootBodies[objectId] = "$chestColor ($chestType)"
             if (existing.quality == "PENDING" && mapped != null) {
                 existing.quality = quality
                 existing.qualityLabel = qualityLabel
+                existing.openedAtMs = System.currentTimeMillis()
+                lastOpenedChestId = objectId
+                lastOpenedChestMs = existing.openedAtMs
                 incrementChestQualityCount(quality)
                 ScanStats.log("📦 ${existing.chestColor} (${existing.chestType}) → $qualityLabel")
                 ScanStats.notifyListeners()
@@ -969,8 +1057,11 @@ object SessionTracker {
             return
         }
 
+        lootBodies[objectId] = "$chestColor ($chestType)"
         if (mapped != null) {
             incrementChestQualityCount(quality)
+            lastOpenedChestId = objectId
+            lastOpenedChestMs = System.currentTimeMillis()
         }
 
         val entry = ChestEntry(
@@ -980,7 +1071,8 @@ object SessionTracker {
             chestType = chestType,
             quality = quality,
             qualityLabel = qualityLabel,
-            zoneName = MapRepository.currentZoneName
+            zoneName = MapRepository.currentZoneName,
+            openedAtMs = if (mapped != null) System.currentTimeMillis() else 0L
         )
         chestByObjectId[objectId] = entry
         chestLog.add(0, entry)
@@ -988,7 +1080,7 @@ object SessionTracker {
             chestLog.removeAt(chestLog.lastIndex)
         }
         val chestUnlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
-        MapRepository.recordPublicObjective("chest_$objectId", "📦", "$chestColor ($chestType)", chestUnlockMs)
+        MapRepository.recordPublicObjective("chest_$objectId", "📦", "Chest", chestUnlockMs)
         ScanStats.log("📦 $chestColor ($chestType) → $qualityLabel")
         ScanStats.notifyListeners()
     }
@@ -1000,12 +1092,16 @@ object SessionTracker {
 
         val existing = chestByObjectId[objectId]
         if (existing != null) {
+            existing.leftRangeAtMs = 0L
             if (existing.quality != mapped.first) {
                 if (existing.quality == "PENDING") {
                     incrementChestQualityCount(mapped.first)
                 }
                 existing.quality = mapped.first
                 existing.qualityLabel = mapped.second
+                existing.openedAtMs = System.currentTimeMillis()
+                lastOpenedChestId = objectId
+                lastOpenedChestMs = existing.openedAtMs
                 ScanStats.log("📦 ${existing.chestColor} (${existing.chestType}) → ${mapped.second}")
                 ScanStats.notifyListeners()
             }
@@ -1014,6 +1110,9 @@ object SessionTracker {
 
         // Trường hợp UpdateLootChest về trước hoặc bỏ lỡ NewLootChest
         incrementChestQualityCount(mapped.first)
+        val now = System.currentTimeMillis()
+        lastOpenedChestId = objectId
+        lastOpenedChestMs = now
         val entry = ChestEntry(
             objectId = objectId,
             timeText = timeFormat.format(Date()),
@@ -1021,9 +1120,11 @@ object SessionTracker {
             chestType = "Dungeon",
             quality = mapped.first,
             qualityLabel = mapped.second,
-            zoneName = MapRepository.currentZoneName
+            zoneName = MapRepository.currentZoneName,
+            openedAtMs = now
         )
         chestByObjectId[objectId] = entry
+        lootBodies[objectId] = "📦 Rương Dungeon"
         chestLog.add(0, entry)
         while (chestLog.size > 40) {
             chestLog.removeAt(chestLog.lastIndex)
@@ -1039,24 +1140,28 @@ object SessionTracker {
 
         val slots = ArrayList<Long>()
         when (val rawSlots = p[3]) {
-            is List<*> -> {
-                for (el in rawSlots) {
-                    slots.add((el as? Number)?.toLong() ?: 0L)
-                }
-            }
-            is ByteArray -> {
-                for (b in rawSlots) {
-                    slots.add((b.toInt() and 0xFF).toLong())
-                }
-            }
+            is List<*> -> for (el in rawSlots) slots.add((el as? Number)?.toLong() ?: 0L)
+            is ByteArray -> for (b in rawSlots) slots.add((b.toInt() and 0xFF).toLong())
+            is IntArray -> for (v in rawSlots) slots.add(v.toLong())
+            is LongArray -> for (v in rawSlots) slots.add(v)
+            is ShortArray -> for (v in rawSlots) slots.add(v.toLong())
         }
         if (slots.isNotEmpty()) {
             itemContainers[containerGuid] = LootContainer(objectId, slots)
             if (containerGuid != selfInventoryGuid) {
-                val source = lootBodies[objectId] ?: "Quái / Rương"
+                val source = lootBodies[objectId] ?: "Rương / Túi Loot"
+                val isChestContainer = chestByObjectId.containsKey(objectId)
                 for (itemObjId in slots) {
                     if (itemObjId > 0L) {
                         lootContainerItems[itemObjId] = source
+                        lootContainerObjectIds[itemObjId] = objectId
+                        if (isChestContainer) {
+                            val disc = discoveredItems[itemObjId]
+                            if (disc != null) {
+                                val uid = ItemRepository.getUniqueName(disc.itemIndex).orEmpty()
+                                recordChestItem(objectId, "obj_$itemObjId", uid, disc.quantity)
+                            }
+                        }
                     }
                 }
             }
@@ -1089,12 +1194,14 @@ object SessionTracker {
         }
         container.slots[fromSlot] = 0L
         lootContainerItems.remove(itemObjId)
+        lootContainerObjectIds.remove(itemObjId)
 
-        val sourceBody = lootBodies[container.objectId] ?: "Quái / Rương"
+        val sourceBody = lootBodies[container.objectId] ?: "Rương / Túi Loot"
         val uniqueName = ItemRepository.getUniqueName(item.itemIndex).orEmpty()
         val displayName = ItemRepository.getDisplayName(item.itemIndex)
         val myName = selfName.ifEmpty { "Tôi" }
 
+        recordChestItem(container.objectId, "obj_$itemObjId", uniqueName, item.quantity)
         addLootEntry(
             looter = myName,
             itemName = displayName,
@@ -1131,7 +1238,7 @@ object SessionTracker {
             isSelf = isSelf
         )
         lootLog.add(0, entry)
-        while (lootLog.size > 120) {
+        while (lootLog.size > 250) {
             lootLog.removeAt(lootLog.lastIndex)
         }
         if (isSelf) {
@@ -1178,6 +1285,10 @@ object SessionTracker {
             ItemRepository.getUniqueName(itemNum).orEmpty()
         } else {
             itemStr?.takeIf { it.startsWith("T") && it.contains("_") }.orEmpty()
+        }
+
+        if (itemUniqueName.isNotEmpty() && (source.contains("Chest", ignoreCase = true) || source.contains("Rương", ignoreCase = true) || source.contains("Treasure", ignoreCase = true))) {
+            recordChestItem(null, "grab_${System.currentTimeMillis()}_${itemUniqueName}", itemUniqueName, rawQty.toInt().coerceAtLeast(1))
         }
 
         addLootEntry(

@@ -765,8 +765,8 @@ class FloatingOverlayController(
     }
 
     private fun renderLootTab() {
-        val selfLogs = SessionTracker.getSelfLootLog(25)
-        val otherLogs = SessionTracker.getOtherLootLog(25)
+        val selfLogs = SessionTracker.getSelfLootLog(40)
+        val otherLogs = SessionTracker.getOtherLootLog(40)
         val container = itemListContainer ?: return
 
         if (selfLogs.isEmpty() && otherLogs.isEmpty()) {
@@ -781,12 +781,12 @@ class FloatingOverlayController(
             append("LS:${uiScale}:")
             for (it in selfLogs) {
                 val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
-                append("${it.timeText}|${it.uniqueName}|${it.quantity}#$hasIcon;")
+                append("${it.timeText}|${it.uniqueName}|${it.quantity}|${it.source}#$hasIcon;")
             }
             append("LO:")
             for (it in otherLogs) {
                 val hasIcon = ItemIconLoader.getCached(it.uniqueName) != null
-                append("${it.timeText}|${it.looter}|${it.uniqueName}|${it.quantity}#$hasIcon;")
+                append("${it.timeText}|${it.looter}|${it.uniqueName}|${it.quantity}|${it.source}#$hasIcon;")
             }
         }
         container.visibility = View.VISIBLE
@@ -797,22 +797,24 @@ class FloatingOverlayController(
         if (selfLogs.isNotEmpty()) {
             container.addView(createSectionHeader("🎒 Tôi đã loot (${selfLogs.size}):"))
             for (it in selfLogs) {
+                val srcSuffix = if (it.source.isNotBlank()) " · ${it.source}" else ""
                 container.addView(
                     createItemRow(
                         uniqueName = it.uniqueName,
-                        label = "[${it.timeText}] ${it.itemName}",
+                        label = "[${it.timeText}] ${it.itemName}$srcSuffix",
                         subLabel = "×${it.quantity}"
                     )
                 )
             }
         }
         if (otherLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("👥 Người khác loot (${otherLogs.size}):", addTopSpace = selfLogs.isNotEmpty()))
+            container.addView(createSectionHeader("👥 Mọi người loot (${otherLogs.size}):", addTopSpace = selfLogs.isNotEmpty()))
             for (it in otherLogs) {
+                val srcSuffix = if (it.source.isNotBlank()) " (${it.source})" else ""
                 container.addView(
                     createItemRow(
                         uniqueName = it.uniqueName,
-                        label = "[${it.timeText}] ${it.looter} ← ${it.itemName}",
+                        label = "[${it.timeText}] ${it.looter} ← ${it.itemName}$srcSuffix",
                         subLabel = "×${it.quantity}"
                     )
                 )
@@ -832,7 +834,7 @@ class FloatingOverlayController(
         val b = SessionTracker.chestBlueCount.get()
         val p = SessionTracker.chestPurpleCount.get()
         val y = SessionTracker.chestGoldCount.get()
-        val logs = SessionTracker.chestLog.take(25)
+        val logs = SessionTracker.getActiveChestLog(25)
 
         val sb = StringBuilder()
         sb.appendLine("📦 TỔNG PHẨM CHẤT RƯƠNG:")
@@ -840,15 +842,19 @@ class FloatingOverlayController(
 
         if (logs.isEmpty()) {
             sb.appendLine()
-            sb.append("👉 Khi gặp rương trong Dungeon, tool sẽ hiện rõ Loại rương và Phẩm chất rương (Green/Blue/Purple/Gold).")
+            sb.append("👉 Khi gặp rương trong Dungeon/Open World, tool sẽ hiện Loại rương, Phẩm chất và Tổng Profit rương.")
             return sb.toString().trimEnd()
         }
 
         val latest = logs.first()
+        val latestProfit = latest.getEstimatedProfit()
         sb.appendLine()
         sb.appendLine("✨ RƯƠNG GẦN NHẤT:")
         sb.appendLine("  Loại: ${latest.chestColor} (${latest.chestType})")
         sb.appendLine("  Phẩm chất: ${latest.qualityLabel}")
+        if (latest.quality != "PENDING" && latestProfit > 0L) {
+            sb.appendLine("  💰 Profit rương: ~${fmt(latestProfit)} Silver")
+        }
         sb.appendLine("  ⏱️ [${latest.timeText}]")
 
         if (logs.size > 1) {
@@ -862,7 +868,9 @@ class FloatingOverlayController(
                     "GREEN" -> "🟢Green"
                     else -> "⏳Chờ"
                 }
-                sb.appendLine("• [${c.timeText}] ${c.chestColor} (${c.chestType}) → Phẩm $qTag")
+                val pVal = c.getEstimatedProfit()
+                val profitStr = if (c.quality != "PENDING" && pVal > 0L) " · 💰~${fmt(pVal)}" else ""
+                sb.appendLine("• [${c.timeText}] ${c.chestColor} (${c.chestType}) → $qTag$profitStr")
             }
         }
         return sb.toString().trimEnd()
