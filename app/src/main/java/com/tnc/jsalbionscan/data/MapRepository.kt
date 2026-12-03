@@ -239,18 +239,38 @@ object MapRepository {
             .sortedWith(compareBy<ZoneObjective> { if (it.unlockAtMs > now) it.unlockAtMs else Long.MAX_VALUE }.thenByDescending { it.updatedAtMs })
     }
 
-    fun extractDotNetUnlockTimeMs(params: Map<Int, Any?>): Long {
+    fun extractDotNetUnlockTimesMs(params: Map<Int, Any?>): List<Long> {
         val now = System.currentTimeMillis()
-        for ((_, v) in params) {
-            val ticks = (v as? Number)?.toLong() ?: continue
-            if (ticks in 638_000_000_000_000_000L..655_000_000_000_000_000L) {
-                val ms = (ticks - 621_355_968_000_000_000L) / 10_000L
-                if (ms in (now - 60_000L)..(now + 3L * 3600_000L)) {
-                    return ms
+        val out = ArrayList<Long>()
+        fun visit(v: Any?) {
+            when (v) {
+                is Number -> {
+                    val ticks = v.toLong()
+                    if (ticks in 638_000_000_000_000_000L..655_000_000_000_000_000L) {
+                        val ms = (ticks - 621_355_968_000_000_000L) / 10_000L
+                        if (ms in (now - 120_000L)..(now + 4L * 3600_000L)) out.add(ms)
+                    }
                 }
+                is List<*> -> v.forEach { visit(it) }
             }
         }
-        return 0L
+        params.values.forEach { visit(it) }
+        return out
+    }
+
+    fun extractDotNetUnlockTimeMs(params: Map<Int, Any?>): Long =
+        extractDotNetUnlockTimesMs(params).firstOrNull() ?: 0L
+
+    fun extractAllStrings(params: Map<Int, Any?>): List<String> {
+        val out = ArrayList<String>()
+        fun visit(v: Any?) {
+            when (v) {
+                is String -> if (v.isNotBlank()) out.add(v.trim())
+                is List<*> -> v.forEach { visit(it) }
+            }
+        }
+        params.values.forEach { visit(it) }
+        return out
     }
 
     fun markHideoutZone(clusterId: String) {

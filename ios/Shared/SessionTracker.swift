@@ -239,7 +239,7 @@ public final class SessionTracker {
             case 230: handlePartyJoined(p)
             case 232: handlePartyPlayerJoined(p)
             case 278: handleGrabbedLoot(p)
-            case 284: handleLocalTreasures(p)
+            case 284, 395, 447: handleLocalTreasures(p)
             case 357: handleFishingFinished(p)
             case 393: handleUpdateLootChest(p)
             case 448, 524: handleTunnelExit(p)
@@ -470,23 +470,42 @@ public final class SessionTracker {
         lock.lock(); lastLog = "⚡ Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
     }
 
+    private func classifyObjectiveString(_ raw: String) -> (String, String)? {
+        let u = raw.uppercased()
+        let q: String = u.contains("LEGENDARY") || u.contains("GOLD") ? " 🟡Gold"
+            : u.contains("RARE") || u.contains("PURPLE") ? " 🟣Purple"
+            : u.contains("UNCOMMON") || u.contains("BLUE") ? " 🔵Blue"
+            : (u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN")) ? " 🟢Green" : ""
+        if u.contains("ORE") { return ("⛏️", "Node lớn Ore\(q)") }
+        if u.contains("WOOD") { return ("🪵", "Node lớn Wood\(q)") }
+        if u.contains("FIBER") { return ("🌿", "Node lớn Fiber\(q)") }
+        if u.contains("HIDE") { return ("🦊", "Node lớn Hide\(q)") }
+        if u.contains("ROCK") || u.contains("STONE") { return ("🪨", "Node lớn Stone\(q)") }
+        if u.contains("CORE") || u.contains("CRYSTAL") { return ("⚡", "Power Core\(q)") }
+        if u.contains("ORB") || u.contains("VORTEX") { return ("🌀", "Energy Vortex\(q)") }
+        if u.contains("CHEST") || u.contains("TREASURE") { return ("📦", "Rương Map\(q)") }
+        return nil
+    }
+
     private func handleLocalTreasures(_ p: [Int: Any]) {
-        let unlockMs = MapRepository.shared.extractDotNetUnlockTimeMs(p)
-        let text = p.values.compactMap { $0 as? String }.joined(separator: " ").uppercased()
-        let pair: (String, String)? = {
-            if text.contains("ORE") { return ("⛏️", "Node lớn (Ore .4)") }
-            if text.contains("WOOD") { return ("🪵", "Node lớn (Wood .4)") }
-            if text.contains("FIBER") { return ("🌿", "Node lớn (Fiber .4)") }
-            if text.contains("HIDE") { return ("🦊", "Node lớn (Hide .4)") }
-            if text.contains("ROCK") || text.contains("STONE") { return ("🪨", "Node lớn (Stone .4)") }
-            if text.contains("CORE") || text.contains("CRYSTAL") { return ("⚡", "Power Core") }
-            if text.contains("ORB") || text.contains("VORTEX") { return ("🌀", "Energy Vortex") }
-            if text.contains("CHEST") || text.contains("TREASURE") { return ("📦", "Rương Map công khai") }
-            return nil
-        }()
-        guard let (icon, label) = pair else { return }
-        MapRepository.shared.recordPublicObjective(key: "local_\(label)_\(unlockMs / 60000)", icon: icon, title: label, unlockAtMs: unlockMs)
-        lock.lock(); lastLog = "\(icon) Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
+        let strings = MapRepository.shared.extractAllStrings(p)
+        let times = MapRepository.shared.extractDotNetUnlockTimesMs(p)
+        var added = 0
+        for (idx, s) in strings.enumerated() {
+            guard let (icon, label) = classifyObjectiveString(s) else { continue }
+            let unlockMs = idx < times.count ? times[idx] : (times.first ?? 0)
+            MapRepository.shared.recordPublicObjective(key: "local_\(label)_\(unlockMs / 60000)_\(idx)", icon: icon, title: label, unlockAtMs: unlockMs)
+            lock.lock(); lastLog = "\(icon) Map có \(label)"; lock.unlock()
+            added += 1
+        }
+        if added == 0 && !times.isEmpty {
+            for (idx, t) in times.enumerated() {
+                MapRepository.shared.recordPublicObjective(key: "local_chest_\(t / 60000)_\(idx)", icon: "📦", title: "Rương / Sự kiện Map", unlockAtMs: t)
+            }
+            lock.lock(); lastLog = "📦 Phát hiện \(times.count) sự kiện/rương công khai trên map!"; lock.unlock()
+            added = times.count
+        }
+        if added > 0 { forcePublishSnapshot() }
     }
 
     private func handleAuctionResponse(_ p: [Int: Any], isRequest: Bool) {
@@ -809,6 +828,8 @@ public final class SessionTracker {
         chestByObjectId[objId] = entry
         chestLog.insert(entry, at: 0)
         if chestLog.count > 40 { chestLog.removeLast() }
+        let cUnlock = MapRepository.shared.extractDotNetUnlockTimeMs(p)
+        MapRepository.shared.recordPublicObjective(key: "chest_\(objId)", icon: "📦", title: "\(chestColor) (\(chestType))", unlockAtMs: cUnlock)
         lastLog = "📦 \(chestColor) (\(chestType)) → \(entry.qualityLabel)"
         saveSnapshotLocked(force: true)
         lock.unlock()

@@ -96,6 +96,8 @@ object SessionTracker {
     @Volatile private var evFishingFinished = 357
     @Volatile private var evNewLootChest = 392
     @Volatile private var evUpdateLootChest = 393
+    @Volatile private var evLootProtectedMinimap = 395
+    @Volatile private var evMinimapPositionMarkers = 447
     @Volatile private var evNewTunnelExit = 448
     @Volatile private var evNewPowerCrystal = 486
     @Volatile private var evMinimapCrystalMarker = 487
@@ -364,7 +366,7 @@ object SessionTracker {
                 evNewOrbObject, evOrbUpdate -> handlePublicVortex(p)
                 evOrbClaimed -> handlePublicVortexClaimed(p)
                 evNewPowerCrystal, evMinimapCrystalMarker -> handlePublicPowerCore(p)
-                evLocalTreasuresUpdate -> handleLocalTreasuresUpdate(p)
+                evLocalTreasuresUpdate, evMinimapPositionMarkers, evLootProtectedMinimap -> handleLocalTreasuresUpdate(p)
             }
         }
     }
@@ -578,24 +580,50 @@ object SessionTracker {
         ScanStats.notifyListeners()
     }
 
-    private fun handleLocalTreasuresUpdate(p: Map<Int, Any?>) {
-        val unlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
-        val allText = p.values.mapNotNull { it as? String }.joinToString(" ").uppercase()
-        val (icon, label) = when {
-            allText.contains("ORE") -> "⛏️" to "Node lớn (Ore .4)"
-            allText.contains("WOOD") -> "🪵" to "Node lớn (Wood .4)"
-            allText.contains("FIBER") -> "🌿" to "Node lớn (Fiber .4)"
-            allText.contains("HIDE") -> "🦊" to "Node lớn (Hide .4)"
-            allText.contains("ROCK") || allText.contains("STONE") -> "🪨" to "Node lớn (Stone .4)"
-            allText.contains("CORE") || allText.contains("CRYSTAL") -> "⚡" to "Power Core"
-            allText.contains("ORB") || allText.contains("VORTEX") -> "🌀" to "Energy Vortex"
-            allText.contains("CHEST") || allText.contains("TREASURE") -> "📦" to "Rương Map công khai"
-            else -> return
+    private fun classifyObjectiveString(raw: String): Pair<String, String>? {
+        val u = raw.uppercase()
+        val q = when {
+            u.contains("LEGENDARY") || u.contains("GOLD") -> " 🟡Gold"
+            u.contains("RARE") || u.contains("PURPLE") -> " 🟣Purple"
+            u.contains("UNCOMMON") || u.contains("BLUE") -> " 🔵Blue"
+            u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN") -> " 🟢Green"
+            else -> ""
         }
-        val key = "local_${label}_${unlockMs / 60_000L}"
-        MapRepository.recordPublicObjective(key, icon, label, unlockMs)
-        ScanStats.log("$icon Map có $label")
-        ScanStats.notifyListeners()
+        return when {
+            u.contains("ORE") -> "⛏️" to "Node lớn Ore$q"
+            u.contains("WOOD") -> "🪵" to "Node lớn Wood$q"
+            u.contains("FIBER") -> "🌿" to "Node lớn Fiber$q"
+            u.contains("HIDE") -> "🦊" to "Node lớn Hide$q"
+            u.contains("ROCK") || u.contains("STONE") -> "🪨" to "Node lớn Stone$q"
+            u.contains("CORE") || u.contains("CRYSTAL") -> "⚡" to "Power Core$q"
+            u.contains("ORB") || u.contains("VORTEX") -> "🌀" to "Energy Vortex$q"
+            u.contains("CHEST") || u.contains("TREASURE") -> "📦" to "Rương Map$q"
+            else -> null
+        }
+    }
+
+    private fun handleLocalTreasuresUpdate(p: Map<Int, Any?>) {
+        val strings = MapRepository.extractAllStrings(p)
+        val times = MapRepository.extractDotNetUnlockTimesMs(p)
+        var added = 0
+        strings.forEachIndexed { idx, s ->
+            val pair = classifyObjectiveString(s) ?: return@forEachIndexed
+            val unlockMs = times.getOrNull(idx) ?: times.firstOrNull() ?: 0L
+            val key = "local_${pair.second}_${unlockMs / 60_000L}_$idx"
+            MapRepository.recordPublicObjective(key, pair.first, pair.second, unlockMs)
+            ScanStats.log("${pair.first} Map có ${pair.second}")
+            added++
+        }
+        // Trường hợp gói chỉ chứa mảng thời gian mở khóa (không kèm tên chuỗi)
+        if (added == 0 && times.isNotEmpty()) {
+            times.forEachIndexed { idx, unlockMs ->
+                val key = "local_chest_${unlockMs / 60_000L}_$idx"
+                MapRepository.recordPublicObjective(key, "📦", "Rương / Sự kiện Map", unlockMs)
+            }
+            ScanStats.log("📦 Phát hiện ${times.size} sự kiện/rương công khai trên map!")
+            added = times.size
+        }
+        if (added > 0) ScanStats.notifyListeners()
     }
 
     private fun handleAuctionResponse(
@@ -871,6 +899,8 @@ object SessionTracker {
         while (chestLog.size > 40) {
             chestLog.removeAt(chestLog.lastIndex)
         }
+        val chestUnlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
+        MapRepository.recordPublicObjective("chest_$objectId", "📦", "$chestColor ($chestType)", chestUnlockMs)
         ScanStats.log("📦 $chestColor ($chestType) → $qualityLabel")
         ScanStats.notifyListeners()
     }

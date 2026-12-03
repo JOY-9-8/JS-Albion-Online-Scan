@@ -453,7 +453,7 @@ public sealed class PcEngine
                 case 230: HandlePartyJoined(p); break;
                 case 232: HandlePartyPlayerJoined(p); break;
                 case 278: HandleGrabbedLoot(p); break;
-                case 284: HandleLocalTreasures(p); break;
+                case 284 or 395 or 447: HandleLocalTreasures(p); break;
                 case 357: HandleFishingFinished(p); break;
                 case 393: HandleUpdateLootChest(p); break;
                 case 448 or 524: HandleTunnelExit(p); break;
@@ -648,19 +648,36 @@ public sealed class PcEngine
         }
     }
 
-    private static long ExtractUnlockMs(Dictionary<int, object?> p)
+    private static List<long> ExtractUnlockTimesMs(Dictionary<int, object?> p)
     {
         long now = NowMs();
-        foreach (var v in p.Values)
+        var outList = new List<long>();
+        void Visit(object? v)
         {
+            if (v is List<object?> list) { foreach (var el in list) Visit(el); return; }
             var ticks = ToLong(v);
             if (ticks is >= 638_000_000_000_000_000L and <= 655_000_000_000_000_000L)
             {
                 long ms = (ticks.Value - 621_355_968_000_000_000L) / 10000L;
-                if (ms >= now - 60_000 && ms <= now + 3L * 3600_000) return ms;
+                if (ms >= now - 120_000 && ms <= now + 4L * 3600_000) outList.Add(ms);
             }
         }
-        return 0;
+        foreach (var v in p.Values) Visit(v);
+        return outList;
+    }
+
+    private static long ExtractUnlockMs(Dictionary<int, object?> p) => ExtractUnlockTimesMs(p).FirstOrDefault();
+
+    private static List<string> ExtractAllStrings(Dictionary<int, object?> p)
+    {
+        var outList = new List<string>();
+        void Visit(object? v)
+        {
+            if (v is string s && !string.IsNullOrWhiteSpace(s)) outList.Add(s.Trim());
+            else if (v is List<object?> list) foreach (var el in list) Visit(el);
+        }
+        foreach (var v in p.Values) Visit(v);
+        return outList;
     }
 
     private static string ParseObjQuality(Dictionary<int, object?> p)
@@ -704,24 +721,46 @@ public sealed class PcEngine
         lock (_lock) { _zoneObjectives[$"core_{id}"] = ("⚡", label, unlock, NowMs()); _lastLog = $"⚡ Map có {label}"; }
     }
 
+    private static (string Icon, string Label)? ClassifyObjectiveString(string raw)
+    {
+        var u = raw.ToUpperInvariant();
+        string q = (u.Contains("LEGENDARY") || u.Contains("GOLD")) ? " 🟡Gold"
+            : (u.Contains("RARE") || u.Contains("PURPLE")) ? " 🟣Purple"
+            : (u.Contains("UNCOMMON") || u.Contains("BLUE")) ? " 🔵Blue"
+            : (u.Contains("COMMON") || u.Contains("STANDARD") || u.Contains("GREEN")) ? " 🟢Green" : "";
+        if (u.Contains("ORE")) return ("⛏️", $"Node lớn Ore{q}");
+        if (u.Contains("WOOD")) return ("🪵", $"Node lớn Wood{q}");
+        if (u.Contains("FIBER")) return ("🌿", $"Node lớn Fiber{q}");
+        if (u.Contains("HIDE")) return ("🦊", $"Node lớn Hide{q}");
+        if (u.Contains("ROCK") || u.Contains("STONE")) return ("🪨", $"Node lớn Stone{q}");
+        if (u.Contains("CORE") || u.Contains("CRYSTAL")) return ("⚡", $"Power Core{q}");
+        if (u.Contains("ORB") || u.Contains("VORTEX")) return ("🌀", $"Energy Vortex{q}");
+        if (u.Contains("CHEST") || u.Contains("TREASURE")) return ("📦", $"Rương Map{q}");
+        return null;
+    }
+
     private void HandleLocalTreasures(Dictionary<int, object?> p)
     {
-        long unlock = ExtractUnlockMs(p);
-        string text = string.Join(" ", p.Values.OfType<string>()).ToUpperInvariant();
-        (string Icon, string Label)? pair = text.Contains("ORE") ? ("⛏️", "Node lớn (Ore .4)")
-            : text.Contains("WOOD") ? ("🪵", "Node lớn (Wood .4)")
-            : text.Contains("FIBER") ? ("🌿", "Node lớn (Fiber .4)")
-            : text.Contains("HIDE") ? ("🦊", "Node lớn (Hide .4)")
-            : (text.Contains("ROCK") || text.Contains("STONE")) ? ("🪨", "Node lớn (Stone .4)")
-            : (text.Contains("CORE") || text.Contains("CRYSTAL")) ? ("⚡", "Power Core")
-            : (text.Contains("ORB") || text.Contains("VORTEX")) ? ("🌀", "Energy Vortex")
-            : (text.Contains("CHEST") || text.Contains("TREASURE")) ? ("📦", "Rương Map công khai")
-            : null;
-        if (pair == null) return;
+        var strings = ExtractAllStrings(p);
+        var times = ExtractUnlockTimesMs(p);
+        int added = 0;
         lock (_lock)
         {
-            _zoneObjectives[$"local_{pair.Value.Label}_{unlock / 60000}"] = (pair.Value.Icon, pair.Value.Label, unlock, NowMs());
-            _lastLog = $"{pair.Value.Icon} Map có {pair.Value.Label}";
+            for (int i = 0; i < strings.Count; i++)
+            {
+                var pair = ClassifyObjectiveString(strings[i]);
+                if (pair == null) continue;
+                long unlock = i < times.Count ? times[i] : times.FirstOrDefault();
+                _zoneObjectives[$"local_{pair.Value.Label}_{unlock / 60000}_{i}"] = (pair.Value.Icon, pair.Value.Label, unlock, NowMs());
+                _lastLog = $"{pair.Value.Icon} Map có {pair.Value.Label}";
+                added++;
+            }
+            if (added == 0 && times.Count > 0)
+            {
+                for (int i = 0; i < times.Count; i++)
+                    _zoneObjectives[$"local_chest_{times[i] / 60000}_{i}"] = ("📦", "Rương / Sự kiện Map", times[i], NowMs());
+                _lastLog = $"📦 Phát hiện {times.Count} sự kiện/rương công khai trên map!";
+            }
         }
     }
 
@@ -990,6 +1029,7 @@ public sealed class PcEngine
             _chestById[objId.Value] = entry;
             _chestLog.Insert(0, entry);
             if (_chestLog.Count > 40) _chestLog.RemoveAt(_chestLog.Count - 1);
+            _zoneObjectives[$"chest_{objId.Value}"] = ("📦", $"{color} ({cType})", ExtractUnlockMs(p), NowMs());
             _lastLog = $"📦 {color} ({cType}) → {entry.QualityLabel}";
         }
     }

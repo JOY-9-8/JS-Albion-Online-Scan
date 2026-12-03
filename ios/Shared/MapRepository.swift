@@ -216,19 +216,45 @@ public final class MapRepository {
         lock.unlock()
     }
 
-    public func extractDotNetUnlockTimeMs(_ params: [Int: Any]) -> Int64 {
+    public func extractDotNetUnlockTimesMs(_ params: [Int: Any]) -> [Int64] {
         let now = nowMs()
-        for (_, v) in params {
-            let ticks: Int64?
-            if let n = v as? Int64 { ticks = n }
-            else if let n = v as? NSNumber { ticks = n.int64Value }
-            else { ticks = nil }
-            if let t = ticks, t >= 638_000_000_000_000_000 && t <= 655_000_000_000_000_000 {
-                let ms = (t - 621_355_968_000_000_000) / 10000
-                if ms >= now - 60_000 && ms <= now + 3 * 3600_000 { return ms }
+        var out = [Int64]()
+        func visit(_ v: Any) {
+            if let arr = v as? [Any] {
+                for el in arr { visit(el) }
+            } else if let n = v as? Int64 {
+                if n >= 638_000_000_000_000_000 && n <= 655_000_000_000_000_000 {
+                    let ms = (n - 621_355_968_000_000_000) / 10000
+                    if ms >= now - 120_000 && ms <= now + 4 * 3600_000 { out.append(ms) }
+                }
+            } else if let n = v as? NSNumber {
+                let t = n.int64Value
+                if t >= 638_000_000_000_000_000 && t <= 655_000_000_000_000_000 {
+                    let ms = (t - 621_355_968_000_000_000) / 10000
+                    if ms >= now - 120_000 && ms <= now + 4 * 3600_000 { out.append(ms) }
+                }
             }
         }
-        return 0
+        for (_, val) in params { visit(val) }
+        return out
+    }
+
+    public func extractDotNetUnlockTimeMs(_ params: [Int: Any]) -> Int64 {
+        extractDotNetUnlockTimesMs(params).first ?? 0
+    }
+
+    public func extractAllStrings(_ params: [Int: Any]) -> [String] {
+        var out = [String]()
+        func visit(_ v: Any) {
+            if let s = v as? String {
+                let t = s.trimmingCharacters(in: .whitespaces)
+                if !t.isEmpty { out.append(t) }
+            } else if let arr = v as? [Any] {
+                for el in arr { visit(el) }
+            }
+        }
+        for (_, val) in params { visit(val) }
+        return out
     }
 
     public func onSawTunnelExit(_ params: [Int: Any]) -> String? {
