@@ -6,20 +6,21 @@ import CoreVideo
 import UIKit
 
 /// Cửa sổ nổi Picture-in-Picture (PiP) cho iOS — vẽ trực tiếp thẻ thống kê Obsidian & Royal Gold
-/// đè lên màn hình Albion Online để theo dõi real-time khi chơi.
+/// đè lên màn hình Albion Online trên iPhone & iPad.
 final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
 
     @Published var isPiPActive: Bool = false
+    @Published var pipStatusNote: String = ""
 
     private let displayLayer = AVSampleBufferDisplayLayer()
     private var pipController: AVPictureInPictureController?
     private var renderTimer: Timer?
-    private var textProvider: (() -> (title: String, lines: [String]))?
+    private var textProvider: (() -> (String, [String]))?
 
     override init() {
         super.init()
         setupAudioSession()
-        displayLayer.frame = CGRect(x: 0, y: 0, width: 480, height: 280)
+        displayLayer.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
         displayLayer.videoGravity = .resizeAspect
 
         if AVPictureInPictureController.isPictureInPictureSupported() {
@@ -31,43 +32,69 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
             controller.delegate = self
             controller.canStartPictureInPictureAutomaticallyFromInline = true
             pipController = controller
+        } else {
+            pipStatusNote = "Thiết bị này không hỗ trợ Picture-in-Picture."
         }
     }
 
     private func setupAudioSession() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
-    func attach(to hostView: UIView) {
+    func attach(to hostView: UIView, provider: @escaping () -> (String, [String])) {
+        textProvider = provider
         if displayLayer.superlayer !== hostView.layer {
             displayLayer.removeFromSuperlayer()
-            displayLayer.frame = hostView.bounds
             hostView.layer.addSublayer(displayLayer)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        displayLayer.frame = hostView.bounds
+        CATransaction.commit()
+
+        if renderTimer == nil {
+            renderFrameNow()
+            renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                self?.renderFrameNow()
+            }
         }
     }
 
-    func startPiP(provider: @escaping () -> (title: String, lines: [String])) {
+    func startPiP(provider: @escaping () -> (String, [String])) {
         textProvider = provider
+        setupAudioSession()
+        pipStatusNote = ""
         renderFrameNow()
-        renderTimer?.invalidate()
-        renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.renderFrameNow()
+
+        guard let pip = pipController else {
+            pipStatusNote = "Không khởi tạo được PiP. Hãy bật Cài đặt → Cài đặt chung → Hình trong hình."
+            return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.pipController?.startPictureInPicture()
+
+        if pip.isPictureInPicturePossible {
+            pip.startPictureInPicture()
+        } else {
+            // Đợi 0.35s cho AVSampleBufferDisplayLayer sẵn sàng rồi tự bật
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self = self, let p = self.pipController else { return }
+                self.renderFrameNow()
+                if p.isPictureInPicturePossible {
+                    p.startPictureInPicture()
+                } else {
+                    self.pipStatusNote = "Hãy bật 'Cài đặt → Cài đặt chung → Hình trong hình → Tự động bắt đầu' rồi bấm lại Bật PiP!"
+                }
+            }
         }
     }
 
     func stopPiP() {
         pipController?.stopPictureInPicture()
-        renderTimer?.invalidate()
-        renderTimer = nil
         isPiPActive = false
     }
 
     private func renderFrameNow() {
-        let content = textProvider?() ?? ("JS ALBION SCAN", ["Đang chờ dữ liệu..."])
+        let content = textProvider?() ?? ("🟢 JS ALBION SCAN", ["Đang chờ dữ liệu từ PC..."])
         guard let sampleBuffer = createSampleBuffer(title: content.0, lines: content.1) else { return }
         if displayLayer.status == .failed {
             displayLayer.flush()
@@ -113,7 +140,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
                 .font: UIFont.boldSystemFont(ofSize: 18),
                 .foregroundColor: UIColor(red: 0.831, green: 0.686, blue: 0.216, alpha: 1.0)
             ]
-            (title as NSString).draw(in: CGRect(x: 18, y: 14, width: width - 36, height: 26), withAttributes: titleAttrs)
+            (title as NSString).draw(in: CGRect(x: CGFloat(18), y: CGFloat(14), width: CGFloat(width - 36), height: CGFloat(26)), withAttributes: titleAttrs)
 
             let bodyAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 15, weight: .medium),
@@ -145,11 +172,21 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
 
     // MARK: - Delegates
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        DispatchQueue.main.async { self.isPiPActive = true }
+        DispatchQueue.main.async {
+            self.isPiPActive = true
+            self.pipStatusNote = ""
+        }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         DispatchQueue.main.async { self.isPiPActive = false }
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        DispatchQueue.main.async {
+            self.isPiPActive = false
+            self.pipStatusNote = "Lỗi bật PiP: \(error.localizedDescription)"
+        }
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {}

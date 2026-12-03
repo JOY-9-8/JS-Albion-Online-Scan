@@ -3,16 +3,17 @@ import UIKit
 
 struct PiPHostView: UIViewRepresentable {
     let controller: PiPOverlayController
+    let provider: () -> (String, [String])
 
     func makeUIView(context: Context) -> UIView {
-        let v = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let v = UIView(frame: CGRect(x: 0, y: 0, width: 240, height: 140))
         v.backgroundColor = .clear
-        controller.attach(to: v)
+        controller.attach(to: v, provider: provider)
         return v
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        controller.attach(to: uiView)
+        controller.attach(to: uiView, provider: provider)
     }
 }
 
@@ -41,13 +42,21 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             obsidian.ignoresSafeArea()
-            PiPHostView(controller: pip).frame(width: 1, height: 1).opacity(0.01)
 
             ScrollView {
                 VStack(spacing: 14) {
                     headerCard
                     modeCard
                     actionRow
+                    if !pip.pipStatusNote.isEmpty {
+                        Text(pip.pipStatusNote)
+                            .font(.caption)
+                            .foregroundColor(goldLight)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(cardBg)
+                            .cornerRadius(10)
+                    }
                     if !vpn.errorMessage.isEmpty {
                         Text(vpn.errorMessage)
                             .font(.caption)
@@ -59,6 +68,7 @@ struct ContentView: View {
                     }
                     tabBar
                     activeTabCard
+                    pipPreviewCard
                     dailyHistoryCard
                     logCard
                 }
@@ -66,6 +76,22 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var pipPreviewCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("📺 XEM TRƯỚC CỬA SỔ NỔI (PiP)")
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(gold)
+            PiPHostView(controller: pip) { self.buildPiPContent() }
+                .frame(height: 150)
+                .frame(maxWidth: .infinity)
+                .cornerRadius(12)
+        }
+        .padding(12)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderSlate, lineWidth: 1))
+        .cornerRadius(14)
     }
 
     private var headerCard: some View {
