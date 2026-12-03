@@ -428,29 +428,33 @@ public final class SessionTracker {
         }
     }
 
-    private func parseObjQuality(_ p: [Int: Any]) -> String {
-        for (_, v) in p {
-            if let s = (v as? String)?.uppercased() {
-                if s.contains("LEGENDARY") || s.contains("GOLD") { return "🟡Gold" }
-                if s.contains("RARE") || s.contains("PURPLE") { return "🟣Purple" }
-                if s.contains("UNCOMMON") || s.contains("BLUE") { return "🔵Blue" }
-                if s.contains("COMMON") || s.contains("GREEN") { return "🟢Green" }
+    private func parseObjStrength(_ p: [Int: Any]) -> String {
+        for s in MapRepository.shared.extractAllStrings(p) {
+            let u = s.uppercased()
+            if u.contains("LEGENDARY") || u.contains("GOLD") || u.contains("LEVEL_4") { return "🟡 Gold" }
+            if u.contains("RARE") || u.contains("PURPLE") || u.contains("LEVEL_3") { return "🟣 Purple" }
+            if u.contains("UNCOMMON") || u.contains("BLUE") || u.contains("LEVEL_2") { return "🔵 Blue" }
+            if u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN") || u.contains("LEVEL_1") { return "🟢 Green" }
+        }
+        for key in [1, 2, 3, 4, 5] {
+            if let v = intVal(p[key]) {
+                switch v {
+                case 0: return "🟢 Green"
+                case 1: return "🔵 Blue"
+                case 2: return "🟣 Purple"
+                case 3: return "🟡 Gold"
+                default: break
+                }
             }
         }
-        switch intVal(p[2]) ?? intVal(p[3]) ?? intVal(p[4]) {
-        case 0: return "🟢Green"
-        case 1: return "🔵Blue"
-        case 2: return "🟣Purple"
-        case 3: return "🟡Gold"
-        default: return ""
-        }
+        return ""
     }
 
     private func handlePublicVortex(_ p: [Int: Any]) {
         let objId = int64Val(p[0]) ?? 0
-        let q = parseObjQuality(p)
+        let st = parseObjStrength(p)
         let unlockMs = MapRepository.shared.extractDotNetUnlockTimeMs(p)
-        let label = q.isEmpty ? "Energy Vortex" : "Energy Vortex (\(q))"
+        let label = st.isEmpty ? "Energy Vortex" : "Energy Vortex · Strength: \(st)"
         MapRepository.shared.recordPublicObjective(key: "vortex_\(objId)", icon: "🌀", title: label, unlockAtMs: unlockMs)
         lock.lock(); lastLog = "🌀 Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
     }
@@ -463,27 +467,41 @@ public final class SessionTracker {
 
     private func handlePublicCore(_ p: [Int: Any]) {
         let objId = int64Val(p[0]) ?? 0
-        let q = parseObjQuality(p)
+        let st = parseObjStrength(p)
         let unlockMs = MapRepository.shared.extractDotNetUnlockTimeMs(p)
-        let label = q.isEmpty ? "Power Core" : "Power Core (\(q))"
+        let label = st.isEmpty ? "Power Core" : "Power Core · Strength: \(st)"
         MapRepository.shared.recordPublicObjective(key: "core_\(objId)", icon: "⚡", title: label, unlockAtMs: unlockMs)
         lock.lock(); lastLog = "⚡ Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
     }
 
     private func classifyObjectiveString(_ raw: String) -> (String, String)? {
         let u = raw.uppercased()
-        let q: String = u.contains("LEGENDARY") || u.contains("GOLD") ? " 🟡Gold"
-            : u.contains("RARE") || u.contains("PURPLE") ? " 🟣Purple"
-            : u.contains("UNCOMMON") || u.contains("BLUE") ? " 🔵Blue"
-            : (u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN")) ? " 🟢Green" : ""
-        if u.contains("ORE") { return ("⛏️", "Node lớn Ore\(q)") }
-        if u.contains("WOOD") { return ("🪵", "Node lớn Wood\(q)") }
-        if u.contains("FIBER") { return ("🌿", "Node lớn Fiber\(q)") }
-        if u.contains("HIDE") { return ("🦊", "Node lớn Hide\(q)") }
-        if u.contains("ROCK") || u.contains("STONE") { return ("🪨", "Node lớn Stone\(q)") }
-        if u.contains("CORE") || u.contains("CRYSTAL") { return ("⚡", "Power Core\(q)") }
-        if u.contains("ORB") || u.contains("VORTEX") { return ("🌀", "Energy Vortex\(q)") }
-        if u.contains("CHEST") || u.contains("TREASURE") { return ("📦", "Rương Map\(q)") }
+        var tierTag = ""
+        for t in ["T4", "T5", "T6", "T7", "T8"] {
+            if u.contains(t) { tierTag = t; break }
+        }
+        let q: String = u.contains("LEGENDARY") || u.contains("GOLD") ? "🟡 Gold"
+            : u.contains("RARE") || u.contains("PURPLE") ? "🟣 Purple"
+            : u.contains("UNCOMMON") || u.contains("BLUE") ? "🔵 Blue"
+            : (u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN")) ? "🟢 Green" : ""
+        let sizeTag: String = u.contains("LARGE") || u.contains("BIG") ? "Lớn"
+            : u.contains("MEDIUM") ? "Vừa"
+            : u.contains("SMALL") ? "Nhỏ"
+            : u.contains("GROUP") ? "Group"
+            : u.contains("SOLO") ? "Solo"
+            : u.contains("BOOK") ? "Sách" : ""
+        let nodePrefix = tierTag.isEmpty ? ".4" : "\(tierTag).4"
+        if u.contains("ORE") { return ("⛏️", "Node \(nodePrefix) Ore") }
+        if u.contains("WOOD") { return ("🪵", "Node \(nodePrefix) Wood") }
+        if u.contains("FIBER") { return ("🌿", "Node \(nodePrefix) Fiber") }
+        if u.contains("HIDE") { return ("🦊", "Node \(nodePrefix) Hide") }
+        if u.contains("ROCK") || u.contains("STONE") { return ("🪨", "Node \(nodePrefix) Stone") }
+        if u.contains("CORE") || u.contains("CRYSTAL") { return ("⚡", q.isEmpty ? "Power Core" : "Power Core · Strength: \(q)") }
+        if u.contains("ORB") || u.contains("VORTEX") { return ("🌀", q.isEmpty ? "Energy Vortex" : "Energy Vortex · Strength: \(q)") }
+        if u.contains("CHEST") || u.contains("TREASURE") {
+            let parts = ["Rương", sizeTag, q].filter { !$0.isEmpty }
+            return ("📦", parts.joined(separator: " "))
+        }
         return nil
     }
 

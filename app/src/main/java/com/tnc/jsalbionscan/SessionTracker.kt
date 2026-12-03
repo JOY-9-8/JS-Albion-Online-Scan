@@ -534,31 +534,39 @@ object SessionTracker {
         }
     }
 
-    private fun parseObjectiveQuality(p: Map<Int, Any?>): String {
-        for ((_, v) in p) {
-            val s = (v as? String)?.uppercase() ?: continue
+    private fun parseObjectiveStrength(p: Map<Int, Any?>): String {
+        for (s in MapRepository.extractAllStrings(p)) {
+            val u = s.uppercase()
             when {
-                s.contains("LEGENDARY") || s.contains("GOLD") -> return "🟡Gold"
-                s.contains("RARE") || s.contains("PURPLE") -> return "🟣Purple"
-                s.contains("UNCOMMON") || s.contains("BLUE") -> return "🔵Blue"
-                s.contains("COMMON") || s.contains("GREEN") -> return "🟢Green"
+                u.contains("LEGENDARY") || u.contains("GOLD") || u.contains("LEVEL_4") -> return "🟡 Gold"
+                u.contains("RARE") || u.contains("PURPLE") || u.contains("LEVEL_3") -> return "🟣 Purple"
+                u.contains("UNCOMMON") || u.contains("BLUE") || u.contains("LEVEL_2") -> return "🔵 Blue"
+                u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN") || u.contains("LEVEL_1") -> return "🟢 Green"
             }
         }
-        val qNum = (p[2] as? Number)?.toInt() ?: (p[3] as? Number)?.toInt() ?: (p[4] as? Number)?.toInt()
-        return when (qNum) {
-            0 -> "🟢Green"
-            1 -> "🔵Blue"
-            2 -> "🟣Purple"
-            3 -> "🟡Gold"
-            else -> ""
+        val candidates = listOfNotNull(
+            (p[1] as? Number)?.toInt(),
+            (p[2] as? Number)?.toInt(),
+            (p[3] as? Number)?.toInt(),
+            (p[4] as? Number)?.toInt(),
+            (p[5] as? Number)?.toInt()
+        )
+        for (v in candidates) {
+            when (v) {
+                0 -> return "🟢 Green"
+                1 -> return "🔵 Blue"
+                2 -> return "🟣 Purple"
+                3 -> return "🟡 Gold"
+            }
         }
+        return ""
     }
 
     private fun handlePublicVortex(p: Map<Int, Any?>) {
         val objId = (p[0] as? Number)?.toLong() ?: 0L
-        val q = parseObjectiveQuality(p)
+        val st = parseObjectiveStrength(p)
         val unlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
-        val label = if (q.isNotEmpty()) "Energy Vortex ($q)" else "Energy Vortex"
+        val label = if (st.isNotEmpty()) "Energy Vortex · Strength: $st" else "Energy Vortex"
         MapRepository.recordPublicObjective("vortex_$objId", "🌀", label, unlockMs)
         ScanStats.log("🌀 Map có $label")
         ScanStats.notifyListeners()
@@ -572,9 +580,9 @@ object SessionTracker {
 
     private fun handlePublicPowerCore(p: Map<Int, Any?>) {
         val objId = (p[0] as? Number)?.toLong() ?: 0L
-        val q = parseObjectiveQuality(p)
+        val st = parseObjectiveStrength(p)
         val unlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
-        val label = if (q.isNotEmpty()) "Power Core ($q)" else "Power Core"
+        val label = if (st.isNotEmpty()) "Power Core · Strength: $st" else "Power Core"
         MapRepository.recordPublicObjective("core_$objId", "⚡", label, unlockMs)
         ScanStats.log("⚡ Map có $label")
         ScanStats.notifyListeners()
@@ -582,22 +590,37 @@ object SessionTracker {
 
     private fun classifyObjectiveString(raw: String): Pair<String, String>? {
         val u = raw.uppercase()
+        val tierMatch = Regex("T([4-8])").find(u)
+        val tierTag = tierMatch?.let { "T${it.groupValues[1]}" } ?: ""
         val q = when {
-            u.contains("LEGENDARY") || u.contains("GOLD") -> " 🟡Gold"
-            u.contains("RARE") || u.contains("PURPLE") -> " 🟣Purple"
-            u.contains("UNCOMMON") || u.contains("BLUE") -> " 🔵Blue"
-            u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN") -> " 🟢Green"
+            u.contains("LEGENDARY") || u.contains("GOLD") -> "🟡 Gold"
+            u.contains("RARE") || u.contains("PURPLE") -> "🟣 Purple"
+            u.contains("UNCOMMON") || u.contains("BLUE") -> "🔵 Blue"
+            u.contains("COMMON") || u.contains("STANDARD") || u.contains("GREEN") -> "🟢 Green"
             else -> ""
         }
+        val sizeTag = when {
+            u.contains("LARGE") || u.contains("BIG") -> "Lớn"
+            u.contains("MEDIUM") -> "Vừa"
+            u.contains("SMALL") -> "Nhỏ"
+            u.contains("GROUP") -> "Group"
+            u.contains("SOLO") -> "Solo"
+            u.contains("BOOK") -> "Sách"
+            else -> ""
+        }
+        val nodePrefix = if (tierTag.isNotEmpty()) "$tierTag.4" else ".4"
         return when {
-            u.contains("ORE") -> "⛏️" to "Node lớn Ore$q"
-            u.contains("WOOD") -> "🪵" to "Node lớn Wood$q"
-            u.contains("FIBER") -> "🌿" to "Node lớn Fiber$q"
-            u.contains("HIDE") -> "🦊" to "Node lớn Hide$q"
-            u.contains("ROCK") || u.contains("STONE") -> "🪨" to "Node lớn Stone$q"
-            u.contains("CORE") || u.contains("CRYSTAL") -> "⚡" to "Power Core$q"
-            u.contains("ORB") || u.contains("VORTEX") -> "🌀" to "Energy Vortex$q"
-            u.contains("CHEST") || u.contains("TREASURE") -> "📦" to "Rương Map$q"
+            u.contains("ORE") -> "⛏️" to "Node $nodePrefix Ore"
+            u.contains("WOOD") -> "🪵" to "Node $nodePrefix Wood"
+            u.contains("FIBER") -> "🌿" to "Node $nodePrefix Fiber"
+            u.contains("HIDE") -> "🦊" to "Node $nodePrefix Hide"
+            u.contains("ROCK") || u.contains("STONE") -> "🪨" to "Node $nodePrefix Stone"
+            u.contains("CORE") || u.contains("CRYSTAL") -> "⚡" to if (q.isNotEmpty()) "Power Core · Strength: $q" else "Power Core"
+            u.contains("ORB") || u.contains("VORTEX") -> "🌀" to if (q.isNotEmpty()) "Energy Vortex · Strength: $q" else "Energy Vortex"
+            u.contains("CHEST") || u.contains("TREASURE") -> {
+                val parts = listOf("Rương", sizeTag, q).filter { it.isNotEmpty() }
+                "📦" to parts.joinToString(" ")
+            }
             else -> null
         }
     }

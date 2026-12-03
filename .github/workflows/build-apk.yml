@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.12.1"
-          body: "Signed Release APK v2.12.1 - Sua loi giai ma mang (List) cho su kien cong khai trong map (Power Core, Energy Vortex, Node lon .4, Ruong Map) tu Ev 111/117/284/395/447/486/487"
+          name: "JS Albion Online Scan v2.12.2"
+          body: "Signed Release APK v2.12.2 - Hien chi tiet Ruong (loai/co/mau + dem nguoc), Power Core Strength (Green/Blue/Purple/Gold) va Node .4 cong khai (loai + Tier + dem nguoc)"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

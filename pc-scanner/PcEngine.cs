@@ -680,29 +680,33 @@ public sealed class PcEngine
         return outList;
     }
 
-    private static string ParseObjQuality(Dictionary<int, object?> p)
+    private static string ParseObjStrength(Dictionary<int, object?> p)
     {
-        foreach (var v in p.Values)
+        foreach (var s in ExtractAllStrings(p))
         {
-            if (v is not string s) continue;
             var u = s.ToUpperInvariant();
-            if (u.Contains("LEGENDARY") || u.Contains("GOLD")) return "🟡Gold";
-            if (u.Contains("RARE") || u.Contains("PURPLE")) return "🟣Purple";
-            if (u.Contains("UNCOMMON") || u.Contains("BLUE")) return "🔵Blue";
-            if (u.Contains("COMMON") || u.Contains("GREEN")) return "🟢Green";
+            if (u.Contains("LEGENDARY") || u.Contains("GOLD") || u.Contains("LEVEL_4")) return "🟡 Gold";
+            if (u.Contains("RARE") || u.Contains("PURPLE") || u.Contains("LEVEL_3")) return "🟣 Purple";
+            if (u.Contains("UNCOMMON") || u.Contains("BLUE") || u.Contains("LEVEL_2")) return "🔵 Blue";
+            if (u.Contains("COMMON") || u.Contains("STANDARD") || u.Contains("GREEN") || u.Contains("LEVEL_1")) return "🟢 Green";
         }
-        return (ToInt(p.GetValueOrDefault(2)) ?? ToInt(p.GetValueOrDefault(3)) ?? ToInt(p.GetValueOrDefault(4))) switch
+        foreach (var key in new[] { 1, 2, 3, 4, 5 })
         {
-            0 => "🟢Green", 1 => "🔵Blue", 2 => "🟣Purple", 3 => "🟡Gold", _ => ""
-        };
+            var v = ToInt(p.GetValueOrDefault(key));
+            if (v == 0) return "🟢 Green";
+            if (v == 1) return "🔵 Blue";
+            if (v == 2) return "🟣 Purple";
+            if (v == 3) return "🟡 Gold";
+        }
+        return "";
     }
 
     private void HandlePublicVortex(Dictionary<int, object?> p)
     {
         long id = ToLong(p.GetValueOrDefault(0)) ?? 0;
-        string q = ParseObjQuality(p);
+        string st = ParseObjStrength(p);
         long unlock = ExtractUnlockMs(p);
-        string label = q.Length > 0 ? $"Energy Vortex ({q})" : "Energy Vortex";
+        string label = st.Length > 0 ? $"Energy Vortex · Strength: {st}" : "Energy Vortex";
         lock (_lock) { _zoneObjectives[$"vortex_{id}"] = ("🌀", label, unlock, NowMs()); _lastLog = $"🌀 Map có {label}"; }
     }
 
@@ -715,27 +719,40 @@ public sealed class PcEngine
     private void HandlePublicCore(Dictionary<int, object?> p)
     {
         long id = ToLong(p.GetValueOrDefault(0)) ?? 0;
-        string q = ParseObjQuality(p);
+        string st = ParseObjStrength(p);
         long unlock = ExtractUnlockMs(p);
-        string label = q.Length > 0 ? $"Power Core ({q})" : "Power Core";
+        string label = st.Length > 0 ? $"Power Core · Strength: {st}" : "Power Core";
         lock (_lock) { _zoneObjectives[$"core_{id}"] = ("⚡", label, unlock, NowMs()); _lastLog = $"⚡ Map có {label}"; }
     }
 
     private static (string Icon, string Label)? ClassifyObjectiveString(string raw)
     {
         var u = raw.ToUpperInvariant();
-        string q = (u.Contains("LEGENDARY") || u.Contains("GOLD")) ? " 🟡Gold"
-            : (u.Contains("RARE") || u.Contains("PURPLE")) ? " 🟣Purple"
-            : (u.Contains("UNCOMMON") || u.Contains("BLUE")) ? " 🔵Blue"
-            : (u.Contains("COMMON") || u.Contains("STANDARD") || u.Contains("GREEN")) ? " 🟢Green" : "";
-        if (u.Contains("ORE")) return ("⛏️", $"Node lớn Ore{q}");
-        if (u.Contains("WOOD")) return ("🪵", $"Node lớn Wood{q}");
-        if (u.Contains("FIBER")) return ("🌿", $"Node lớn Fiber{q}");
-        if (u.Contains("HIDE")) return ("🦊", $"Node lớn Hide{q}");
-        if (u.Contains("ROCK") || u.Contains("STONE")) return ("🪨", $"Node lớn Stone{q}");
-        if (u.Contains("CORE") || u.Contains("CRYSTAL")) return ("⚡", $"Power Core{q}");
-        if (u.Contains("ORB") || u.Contains("VORTEX")) return ("🌀", $"Energy Vortex{q}");
-        if (u.Contains("CHEST") || u.Contains("TREASURE")) return ("📦", $"Rương Map{q}");
+        var tMatch = Regex.Match(u, @"T([4-8])");
+        string tierTag = tMatch.Success ? $"T{tMatch.Groups[1].Value}" : "";
+        string q = (u.Contains("LEGENDARY") || u.Contains("GOLD")) ? "🟡 Gold"
+            : (u.Contains("RARE") || u.Contains("PURPLE")) ? "🟣 Purple"
+            : (u.Contains("UNCOMMON") || u.Contains("BLUE")) ? "🔵 Blue"
+            : (u.Contains("COMMON") || u.Contains("STANDARD") || u.Contains("GREEN")) ? "🟢 Green" : "";
+        string sizeTag = (u.Contains("LARGE") || u.Contains("BIG")) ? "Lớn"
+            : u.Contains("MEDIUM") ? "Vừa"
+            : u.Contains("SMALL") ? "Nhỏ"
+            : u.Contains("GROUP") ? "Group"
+            : u.Contains("SOLO") ? "Solo"
+            : u.Contains("BOOK") ? "Sách" : "";
+        string nodePre = tierTag.Length > 0 ? $"{tierTag}.4" : ".4";
+        if (u.Contains("ORE")) return ("⛏️", $"Node {nodePre} Ore");
+        if (u.Contains("WOOD")) return ("🪵", $"Node {nodePre} Wood");
+        if (u.Contains("FIBER")) return ("🌿", $"Node {nodePre} Fiber");
+        if (u.Contains("HIDE")) return ("🦊", $"Node {nodePre} Hide");
+        if (u.Contains("ROCK") || u.Contains("STONE")) return ("🪨", $"Node {nodePre} Stone");
+        if (u.Contains("CORE") || u.Contains("CRYSTAL")) return ("⚡", q.Length > 0 ? $"Power Core · Strength: {q}" : "Power Core");
+        if (u.Contains("ORB") || u.Contains("VORTEX")) return ("🌀", q.Length > 0 ? $"Energy Vortex · Strength: {q}" : "Energy Vortex");
+        if (u.Contains("CHEST") || u.Contains("TREASURE"))
+        {
+            var parts = new[] { "Rương", sizeTag, q }.Where(x => x.Length > 0);
+            return ("📦", string.Join(" ", parts));
+        }
         return null;
     }
 
