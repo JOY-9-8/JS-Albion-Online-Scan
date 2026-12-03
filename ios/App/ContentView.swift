@@ -68,13 +68,20 @@ struct ContentView: View {
     }
 
     private var headerCard: some View {
-        HStack {
+        HStack(spacing: 12) {
+            Image("AppLogo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(gold, lineWidth: 1.2))
+
             VStack(alignment: .leading, spacing: 3) {
                 Text("JS ALBION SCAN")
-                    .font(.system(size: 19, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundColor(.white)
-                Text("TNC Guild · iOS Companion v2.10.2")
-                    .font(.system(size: 12))
+                Text("TNC Guild · iOS All-in-One")
+                    .font(.system(size: 11.5))
                     .foregroundColor(gold)
             }
             Spacer()
