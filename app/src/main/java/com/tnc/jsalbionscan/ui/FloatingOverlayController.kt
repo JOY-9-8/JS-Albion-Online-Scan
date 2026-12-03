@@ -740,11 +740,6 @@ class FloatingOverlayController(
                     val hasIcon = ItemIconLoader.getCached(u) != null
                     append("$u#$hasIcon,")
                 }
-                for (sp in c.activeSpellUniqueNames) {
-                    val spUid = sp.substringAfter('|', sp)
-                    val hasSp = ItemIconLoader.getCachedSpell(spUid) != null
-                    append("S:$sp#$hasSp,")
-                }
                 append(";")
             }
         }
@@ -813,63 +808,6 @@ class FloatingOverlayController(
             }
             iconScroll.addView(iconRow)
             card.addView(iconScroll)
-
-            if (c.activeSpellUniqueNames.isNotEmpty()) {
-                val spellScroll = HorizontalScrollView(context).apply {
-                    isHorizontalScrollBarEnabled = false
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(4) }
-                }
-                val spellRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                val spSize = sdp(21).coerceIn(dp(18), dp(26))
-                var prevTag = ""
-                for (rawSp in c.activeSpellUniqueNames) {
-                    val parts = rawSp.split('|')
-                    val tag = if (parts.size >= 2) parts[0] else "⚡"
-                    val spUid = if (parts.size >= 2) parts[1] else rawSp
-                    if (tag != prevTag) {
-                        val tagTv = TextView(context).apply {
-                            text = tag
-                            setTextColor(Color.parseColor("#38BDF8"))
-                            textSize = sp(10.2f)
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                if (prevTag.isNotEmpty()) leftMargin = dp(6)
-                                rightMargin = dp(3)
-                            }
-                        }
-                        spellRow.addView(tagTv)
-                        prevTag = tag
-                    }
-                    val siv = ImageView(context).apply {
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        layoutParams = LinearLayout.LayoutParams(spSize, spSize).apply {
-                            rightMargin = dp(3)
-                        }
-                    }
-                    val sbmp = ItemIconLoader.getOrLoadSpell(context, spUid) {
-                        mainHandler.post {
-                            lastItemsSignature = ""
-                            updateUi()
-                        }
-                    }
-                    if (sbmp != null) {
-                        siv.setImageBitmap(sbmp)
-                    } else {
-                        siv.background = roundedBg("#1E293B", 5, "#38BDF8")
-                    }
-                    spellRow.addView(siv)
-                }
-                spellScroll.addView(spellRow)
-                card.addView(spellScroll)
-            }
             container.addView(card)
         }
     }
@@ -1085,34 +1023,37 @@ class FloatingOverlayController(
 
     private fun copyPartyDpsReport() {
         val party = SessionTracker.getPartyCombatMembers(20)
-        if (party.isEmpty()) {
-            ScanStats.log("⚠️ Chưa có dữ liệu DPS Party để sao chép.")
-            Toast.makeText(context, "Chưa có dữ liệu DPS Party", Toast.LENGTH_SHORT).show()
+        val others = SessionTracker.getOtherCombatMembers(20)
+        val list = if (party.isNotEmpty()) party else others
+        if (list.isEmpty()) {
+            ScanStats.log("⚠️ Chưa có dữ liệu DPS để sao chép.")
+            Toast.makeText(context, "Chưa có dữ liệu DPS", Toast.LENGTH_SHORT).show()
             return
         }
         val combatSec = SessionTracker.getCombatSeconds()
-        val partyDmg = party.sumOf { it.damage }.coerceAtLeast(1L)
-        val partyHeal = party.sumOf { it.healing }
+        val totalDmg = list.sumOf { it.damage }.coerceAtLeast(1L)
+        val totalHeal = list.sumOf { it.healing }
         val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
         val timeText = String.format("%02d:%02d", combatSec / 60L, combatSec % 60L)
+        val title = if (party.isNotEmpty()) "⚔️ BÁO CÁO DPS PARTY — JS Albion Scan" else "⚔️ BÁO CÁO DPS METER — JS Albion Scan"
 
         val sb = StringBuilder()
-        sb.appendLine("⚔️ BÁO CÁO DPS PARTY — JS Albion Scan")
+        sb.appendLine(title)
         sb.appendLine("📍 Map: $zoneName · ⏱️ Combat: $timeText")
-        party.forEachIndexed { idx, m ->
+        list.forEachIndexed { idx, m ->
             val dps = m.damage / combatSec
             val hps = m.healing / combatSec
-            val pct = (m.damage * 100L) / partyDmg
+            val pct = (m.damage * 100L) / totalDmg
             val healTag = if (m.healing > 0L) " | 💚 ${fmt(m.healing)} (${fmt(hps)}/s)" else ""
             sb.appendLine("${idx + 1}. ${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
         }
-        val totalHealTag = if (partyHeal > 0L) " | 💚 Tổng Heal: ${fmt(partyHeal)}" else ""
-        sb.append("📊 Tổng Dame Party: ${fmt(party.sumOf { it.damage })} (${fmt(party.sumOf { it.damage } / combatSec)}/s)$totalHealTag")
+        val totalHealTag = if (totalHeal > 0L) " | 💚 Tổng Heal: ${fmt(totalHeal)}" else ""
+        sb.append("📊 Tổng Dame: ${fmt(list.sumOf { it.damage })} (${fmt(list.sumOf { it.damage } / combatSec)}/s)$totalHealTag")
 
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("Party DPS Report", sb.toString()))
-        ScanStats.log("✅ Đã sao chép báo cáo DPS Party (${party.size} thành viên)!")
-        Toast.makeText(context, "✅ Đã sao chép báo cáo DPS Party!", Toast.LENGTH_SHORT).show()
+        cm?.setPrimaryClip(ClipData.newPlainText("DPS Meter Report", sb.toString()))
+        ScanStats.log("✅ Đã sao chép log DPS Meter (${list.size} người)!")
+        Toast.makeText(context, "✅ Đã sao chép log DPS Meter!", Toast.LENGTH_SHORT).show()
     }
 
     private fun buildMapText(): String {

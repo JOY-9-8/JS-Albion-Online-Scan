@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.17.2"
-          body: "Signed Release APK v2.17.2 - Quet day du 14 o Skill (tu dong tim dung mang skill), tai truoc icon 12 luong song song va luu cache o cung giup hien Skill & Gear gan nhu tuc thi"
+          name: "JS Albion Online Scan v2.18.0"
+          body: "Signed Release APK v2.18.0 - Bo dong hien skill trong muc Check va luon hien nut Sao chep DPS Meter canh nut Rest tren Android, iOS va PC"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

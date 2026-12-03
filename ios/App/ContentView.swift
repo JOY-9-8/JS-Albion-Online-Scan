@@ -132,7 +132,8 @@ struct ContentView: View {
                     case 3: chestTabView
                     case 4: fameTabView
                     case 5: dpsTabView
-                    default: mapTabView
+                    case 6: mapTabView
+                    default: checkTabView
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,15 +150,27 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if activeTab != 0 {
-                Button(action: {
-                    vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
-                }) {
-                    Text("Rest")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(obsidian)
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(gold)
-                        .cornerRadius(9)
+                HStack(spacing: 8) {
+                    if activeTab == 5 {
+                        Button(action: copyPartyDpsReport) {
+                            Text(copiedDpsFeedback ? "✅ Đã sao chép!" : "📋 Sao chép DPS")
+                                .font(.system(size: 12.2, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .background(copiedDpsFeedback ? Color.green.opacity(0.85) : Color(red: 0.059, green: 0.463, blue: 0.431))
+                                .cornerRadius(9)
+                        }
+                    }
+                    Button(action: {
+                        vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
+                    }) {
+                        Text("Rest")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(obsidian)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(gold)
+                            .cornerRadius(9)
+                    }
                 }
             }
         }
@@ -335,15 +348,27 @@ struct ContentView: View {
             }
 
             if activeTab != 0 {
-                Button(action: {
-                    vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
-                }) {
-                    Text("Rest")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(obsidian)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(gold)
-                        .cornerRadius(9)
+                HStack(spacing: 8) {
+                    if activeTab == 5 {
+                        Button(action: copyPartyDpsReport) {
+                            Text(copiedDpsFeedback ? "✅ Đã sao chép!" : "📋 Sao chép DPS")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .background(copiedDpsFeedback ? Color.green.opacity(0.85) : Color(red: 0.059, green: 0.463, blue: 0.431))
+                                .cornerRadius(9)
+                        }
+                    }
+                    Button(action: {
+                        vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
+                    }) {
+                        Text("Rest")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(obsidian)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(gold)
+                            .cornerRadius(9)
+                    }
                 }
                 .padding(.top, 4)
             }
@@ -511,22 +536,21 @@ struct ContentView: View {
 
     private func copyPartyDpsReport() {
         let party = vpn.snapshot.partyDps
-        guard !party.isEmpty else { return }
-        let totalDmg = max(1, party.reduce(Int64(0)) { $0 + $1.damage })
-        let totalDps = party.reduce(Int64(0)) { $0 + $1.dps }
-        let totalHeal = party.reduce(Int64(0)) { $0 + $1.healing }
+        let list = !party.isEmpty ? party : vpn.snapshot.otherDps
+        guard !list.isEmpty else { return }
+        let totalDmg = max(1, list.reduce(Int64(0)) { $0 + $1.damage })
+        let totalDps = list.reduce(Int64(0)) { $0 + $1.dps }
+        let totalHeal = list.reduce(Int64(0)) { $0 + $1.healing }
         let firstMapLine = vpn.snapshot.mapSummaryText.split(separator: "\n").first.map(String.init) ?? "📍 Albion Online"
-        var lines = [
-            "⚔️ BÁO CÁO DPS PARTY — JS Albion Scan",
-            firstMapLine
-        ]
-        for (idx, m) in party.enumerated() {
+        let header = !party.isEmpty ? "⚔️ BÁO CÁO DPS PARTY — JS Albion Scan" : "⚔️ BÁO CÁO DPS METER — JS Albion Scan"
+        var lines = [header, firstMapLine]
+        for (idx, m) in list.enumerated() {
             let pct = Int((m.damage * 100) / totalDmg)
             let healTag = m.healing > 0 ? " | 💚 \(fmt(m.healing)) (\(fmt(m.hps))/s)" : ""
             lines.append("\(idx + 1). \(m.name): ⚔️ \(fmt(m.damage)) (\(fmt(m.dps))/s · \(pct)%)\(healTag)")
         }
         let healSum = totalHeal > 0 ? " | 💚 Tổng Heal: \(fmt(totalHeal))" : ""
-        lines.append("📊 Tổng Dame Party: \(fmt(party.reduce(Int64(0)) { $0 + $1.damage })) (\(fmt(totalDps))/s)\(healSum)")
+        lines.append("📊 Tổng Dame: \(fmt(list.reduce(Int64(0)) { $0 + $1.damage })) (\(fmt(totalDps))/s)\(healSum)")
         UIPasteboard.general.string = lines.joined(separator: "\n")
         copiedDpsFeedback = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
@@ -572,34 +596,6 @@ struct ContentView: View {
                                             RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
                                         }
                                         .frame(width: 30, height: 30)
-                                    }
-                                }
-                            }
-                        }
-                        if let spells = c.activeSpellUniqueNames, !spells.isEmpty {
-                            let grouped = groupSpellsBySlot(spells)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(Array(grouped.enumerated()), id: \.offset) { _, grp in
-                                        HStack(spacing: 3) {
-                                            Text(grp.tag)
-                                                .font(.system(size: 11.5))
-                                            ForEach(Array(grp.spells.enumerated()), id: \.offset) { _, sp in
-                                                if let url = ItemRepository.spellIconURL(for: sp) {
-                                                    AsyncImage(url: url) { img in
-                                                        img.resizable().scaledToFit()
-                                                    } placeholder: {
-                                                        RoundedRectangle(cornerRadius: 4).fill(Color.blue.opacity(0.2))
-                                                    }
-                                                    .frame(width: 24, height: 24)
-                                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.6), lineWidth: 1))
-                                                }
-                                            }
-                                        }
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 3)
-                                        .background(cardBg.opacity(0.85))
-                                        .cornerRadius(6)
                                     }
                                 }
                             }
@@ -827,9 +823,6 @@ struct ContentView: View {
                     lines.append("👤 \(c.playerName) — 🛡️ \(guild) — ⚡ \(ip)\(gVal)")
                     if !c.equipmentUniqueNames.isEmpty {
                         lines.append("@@ICONS@@" + c.equipmentUniqueNames.joined(separator: ","))
-                    }
-                    if let spells = c.activeSpellUniqueNames, !spells.isEmpty {
-                        lines.append("@@SPELLS@@" + spells.joined(separator: ","))
                     }
                 }
             }

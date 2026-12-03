@@ -218,20 +218,22 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 const fmt=n=>(n||0).toLocaleString('en-US');
 let lastSnap=null;
 function buildPartyDpsReport(s){
-  const p=(s&&s.partyDps)||[];
-  if(!p.length) return '';
-  const totalDmg=Math.max(1,p.reduce((a,m)=>a+(m.damage||0),0));
-  const totalDps=p.reduce((a,m)=>a+(m.dps||0),0);
-  const totalHeal=p.reduce((a,m)=>a+(m.healing||0),0);
+  const party=(s&&s.partyDps)||[];
+  const list=party.length?party:((s&&s.otherDps)||[]);
+  if(!list.length) return '';
+  const totalDmg=Math.max(1,list.reduce((a,m)=>a+(m.damage||0),0));
+  const totalDps=list.reduce((a,m)=>a+(m.dps||0),0);
+  const totalHeal=list.reduce((a,m)=>a+(m.healing||0),0);
   const mapLine=((s.mapSummaryText||'').split('\n')[0])||'📍 Albion Online';
-  const lines=['⚔️ BÁO CÁO DPS PARTY — JS Albion Scan',mapLine];
-  p.forEach((m,i)=>{
+  const title=party.length?'⚔️ BÁO CÁO DPS PARTY — JS Albion Scan':'⚔️ BÁO CÁO DPS METER — JS Albion Scan';
+  const lines=[title,mapLine];
+  list.forEach((m,i)=>{
     const pct=Math.floor(((m.damage||0)*100)/totalDmg);
     const heal=m.healing>0?` | 💚 ${fmt(m.healing)} (${fmt(m.hps)}/s)`:'';
     lines.push(`${i+1}. ${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(m.dps)}/s · ${pct}%)${heal}`);
   });
   const healSum=totalHeal>0?` | 💚 Tổng Heal: ${fmt(totalHeal)}`:'';
-  lines.push(`📊 Tổng Dame Party: ${fmt(p.reduce((a,m)=>a+(m.damage||0),0))} (${fmt(totalDps)}/s)${healSum}`);
+  lines.push(`📊 Tổng Dame: ${fmt(list.reduce((a,m)=>a+(m.damage||0),0))} (${fmt(totalDps)}/s)${healSum}`);
   return lines.join('\n');
 }
 async function copyPartyDps(){
@@ -260,20 +262,7 @@ async function tick(){
       const ip=c.itemPower>0?`${fmt(c.itemPower)} IP`:'-- IP';
       const gVal=c.estimatedGearValue>0?` · 💰~${fmt(c.estimatedGearValue)}`:'';
       const icons=(c.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:34px;height:34px;margin-right:4px;border-radius:5px;background:#090D16" title="${u}">`).join('');
-      const spArr=c.activeSpellUniqueNames||[];
-      let spells='';
-      if(spArr.length){
-        const grps=[];
-        spArr.forEach(raw=>{
-          const idx=raw.indexOf('|');
-          const tag=idx>0?raw.slice(0,idx):'⚡';
-          const uid=idx>0?raw.slice(idx+1):raw;
-          if(grps.length&&grps[grps.length-1].tag===tag) grps[grps.length-1].list.push(uid);
-          else grps.push({tag,list:[uid]});
-        });
-        spells='<div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:6px">'+grps.map(g=>`<span style="display:inline-flex;align-items:center;gap:3px;background:#131B2E;padding:3px 6px;border-radius:6px"><span style="font-size:12px">${g.tag}</span>`+g.list.map(u=>`<img src="https://render.albiononline.com/v1/spell/${encodeURIComponent(u)}.png?size=64" style="width:24px;height:24px;border-radius:4px;border:1px solid #38BDF8" title="${u}">`).join('')+'</span>').join('')+'</div>';
-      }
-      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">👤 ${c.playerName} — 🛡️ ${guild} — ⚡ ${ip}${gVal}</div><div>${icons}</div>${spells}</div>`;
+      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">👤 ${c.playerName} — 🛡️ ${guild} — ⚡ ${ip}${gVal}</div><div>${icons}</div></div>`;
     }).join(''):'Bấm Inspect vào người chơi trong game để lưu Tên - Guild - IP & icon gear tại đây.';
   }catch(e){}
 }
