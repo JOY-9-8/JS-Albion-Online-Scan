@@ -210,19 +210,47 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 <body>
 <div class="card"><h2>🟢 JS ALBION SCAN · PC HOTSPOT LIVE</h2><div id="status">Đang kết nối...</div></div>
 <div class="card"><h2>⛏️ GATHER · 🎒 LOOT · 📦 CHEST · ⭐ FAME</h2><pre id="stats"></pre></div>
+<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">⚔️ DPS METER (PARTY)</h2><button id="btnCopyDps" onclick="copyPartyDps()" style="background:#0F766E;color:#fff;padding:5px 10px;font-size:12px">📋 Sao chép DPS</button></div><pre id="dps">Chưa có dữ liệu Dame / Heal của Party.</pre></div>
 <div class="card"><h2>🗺️ MAP & AVA ROAD</h2><pre id="map"></pre></div>
 <button onclick="fetch('/api/reset',{method:'POST'})">Rest phiên</button>
 <script>
 const fmt=n=>(n||0).toLocaleString('en-US');
+let lastSnap=null;
+function buildPartyDpsReport(s){
+  const p=(s&&s.partyDps)||[];
+  if(!p.length) return '';
+  const totalDmg=Math.max(1,p.reduce((a,m)=>a+(m.damage||0),0));
+  const totalDps=p.reduce((a,m)=>a+(m.dps||0),0);
+  const totalHeal=p.reduce((a,m)=>a+(m.healing||0),0);
+  const mapLine=((s.mapSummaryText||'').split('\n')[0])||'📍 Albion Online';
+  const lines=['⚔️ BÁO CÁO DPS PARTY — JS Albion Scan',mapLine];
+  p.forEach((m,i)=>{
+    const pct=Math.floor(((m.damage||0)*100)/totalDmg);
+    const heal=m.healing>0?` | 💚 ${fmt(m.healing)} (${fmt(m.hps)}/s)`:'';
+    lines.push(`${i+1}. ${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(m.dps)}/s · ${pct}%)${heal}`);
+  });
+  const healSum=totalHeal>0?` | 💚 Tổng Heal: ${fmt(totalHeal)}`:'';
+  lines.push(`📊 Tổng Dame Party: ${fmt(p.reduce((a,m)=>a+(m.damage||0),0))} (${fmt(totalDps)}/s)${healSum}`);
+  return lines.join('\n');
+}
+async function copyPartyDps(){
+  const txt=buildPartyDpsReport(lastSnap);
+  const btn=document.getElementById('btnCopyDps');
+  if(!txt){btn.textContent='⚠️ Chưa có DPS';setTimeout(()=>btn.textContent='📋 Sao chép DPS',1500);return;}
+  try{await navigator.clipboard.writeText(txt);btn.textContent='✅ Đã sao chép!';setTimeout(()=>btn.textContent='📋 Sao chép DPS',2000);}catch(e){}
+}
 async function tick(){
   try{
     const s=await (await fetch('/api/snapshot')).json();
+    lastSnap=s;
     document.getElementById('status').textContent=`🏙️ ${s.currentCity} · 📡 UDP: ${fmt(s.packetsScanned)} · ☁️ Bot: ${fmt(s.pricesUploaded)}`;
     document.getElementById('stats').textContent=
       `⛏️ Đã thu hoạch: ${fmt(s.gatherCount)} · Fame Gather: ${fmt(s.gatherFame)} · Profit: ${fmt(s.gatherProfit)} (${fmt(s.gatherProfitPerHour)}/h)\n`+
       `📦 Chest: 🟢${s.chestGreen} 🔵${s.chestBlue} 🟣${s.chestPurple} 🟡${s.chestGold}\n`+
       `🔴 Fame Đỏ: ${fmt(s.redFame)} · 🟡 Fame Vàng: ${fmt(s.yellowFame)} · ⚡ ${fmt(s.famePerHour)}/h\n`+
       `💰 Silver: ${fmt(s.silverGained)} (${fmt(s.silverPerHour)}/h) · 🎒 Self Loot: ${(s.selfLoot||[]).length}`;
+    const p=s.partyDps||[];
+    document.getElementById('dps').textContent=p.length?p.map((m,i)=>`${i+1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(m.dps)}/s · ${m.pct}%)${m.healing>0?` | 💚${fmt(m.healing)}`:''}`).join('\n'):'Chưa có dữ liệu Dame / Heal của Party.';
     document.getElementById('map').textContent=s.mapSummaryText||'';
   }catch(e){}
 }

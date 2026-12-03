@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
@@ -120,14 +121,30 @@ public sealed class PcEngine
     private sealed class CombatStats(long id, string name, bool isParty) { public long Id = id; public string Name = name; public bool IsParty = isParty; public long Damage; public long Healing; }
     private sealed class FragBuf(int total, int count) { public int TotalLength = total; public int FragCount = count; public Dictionary<int, byte[]> Chunks = new(); public long CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private sealed record CachedPrice(long Price, long UpdatedAtMs, bool IsFromMarket);
+
+    private static readonly HttpClient Http = CreateHttpClient();
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
+        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JS-Albion-Online-Scan/2.13");
+        return client;
+    }
+
     private const string ServerUrl = "https://joy-6apy.onrender.com/api/albion-prices";
     private const string ApiKey = "0634278";
+    private const long ApiPriceTtlMs = 30L * 60L * 1000L;
+    private const long MarketPriceTtlMs = 24L * 60L * 60L * 1000L;
 
     private readonly object _lock = new();
     private readonly Dictionary<int, ItemEntry> _items = new();
-    private readonly ConcurrentDictionary<string, long> _priceCache = new();
+    private readonly ConcurrentDictionary<string, CachedPrice> _priceCache = new();
     private readonly ConcurrentDictionary<string, byte> _inFlightPrices = new();
+    private readonly string _marketPriceFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_market_prices.json");
 
     private readonly Dictionary<string, ZoneNode> _zones = new();
     private readonly Dictionary<string, string> _zoneByName = new(StringComparer.OrdinalIgnoreCase);
@@ -198,6 +215,7 @@ public sealed class PcEngine
         LoadEmbeddedItems();
         LoadEmbeddedWorldGraph();
         LoadDailyStats();
+        LoadMarketPriceCache();
         _ = Task.Run(async () =>
         {
             while (true)
@@ -207,6 +225,34 @@ public sealed class PcEngine
             }
         });
     }
+
+    private void LoadMarketPriceCache()
+    {
+        try
+        {
+            if (!File.Exists(_marketPriceFilePath)) return;
+            var map = JsonSerializer.Deserialize<Dictionary<string, CachedPrice>>(File.ReadAllText(_marketPriceFilePath));
+            if (map == null) return;
+            long now = NowMs();
+            foreach (var (k, v) in map)
+                if (v.Price > 0 && now - v.UpdatedAtMs <= MarketPriceTtlMs) _priceCache[k] = v;
+        }
+        catch { }
+    }
+
+    private void SaveMarketPriceCache()
+    {
+        try
+        {
+            long now = NowMs();
+            var toSave = _priceCache.Where(kv => kv.Value.IsFromMarket && kv.Value.Price > 0 && now - kv.Value.UpdatedAtMs <= MarketPriceTtlMs)
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
+            File.WriteAllText(_marketPriceFilePath, JsonSerializer.Serialize(toSave));
+        }
+        catch { }
+    }
+
+    private long GetCachedPrice(string uid) => _priceCache.TryGetValue(uid, out var c) ? c.Price : 0L;
 
     private void LoadEmbeddedItems()
     {
@@ -481,25 +527,53 @@ public sealed class PcEngine
 
     private void FetchPriceAsync(string uid, long qtyToAddIfZero)
     {
-        if (string.IsNullOrEmpty(uid) || _priceCache.ContainsKey(uid) || !_inFlightPrices.TryAdd(uid, 1)) return;
+        if (string.IsNullOrEmpty(uid)) return;
+        long now = NowMs();
+        if (_priceCache.TryGetValue(uid, out var existing))
+        {
+            long ttl = existing.IsFromMarket ? MarketPriceTtlMs : ApiPriceTtlMs;
+            if (now - existing.UpdatedAtMs < ttl) return;
+        }
+        if (!_inFlightPrices.TryAdd(uid, 1)) return;
         _ = Task.Run(async () =>
         {
             try
             {
-                string url = $"https://east.albion-online-data.com/api/v2/stats/prices/{Uri.EscapeDataString(uid)}.json?locations=Bridgewatch,Fort%20Sterling,Lymhurst,Martlock,Thetford,Caerleon,Brecilien&qualities=1";
+                // Chỉ lấy 5 thành phố Royal trên server Asia (East) + gzip decompression để tránh throttle & giá ảo
+                string url = $"https://east.albion-online-data.com/api/v2/stats/prices/{Uri.EscapeDataString(uid)}.json?locations=Bridgewatch,Fort%20Sterling,Lymhurst,Martlock,Thetford&qualities=1";
                 var json = await Http.GetStringAsync(url);
                 using var doc = JsonDocument.Parse(json);
-                var prices = new List<long>();
+                var sellCandidates = new List<(string Date, long Price)>();
+                var buyCandidates = new List<(string Date, long Price)>();
                 foreach (var el in doc.RootElement.EnumerateArray())
-                    if (el.TryGetProperty("sell_price_min", out var sp) && sp.GetInt64() > 0) prices.Add(sp.GetInt64());
-                if (prices.Count > 0)
                 {
-                    prices.Sort();
-                    long med = prices[prices.Count / 2];
-                    _priceCache[uid] = med;
-                    if (qtyToAddIfZero > 0)
+                    if (el.TryGetProperty("sell_price_min", out var sp) && sp.GetInt64() > 0 &&
+                        el.TryGetProperty("sell_price_min_date", out var sd))
                     {
-                        lock (_lock) { TodayRecordLocked().GatherProfit += med * qtyToAddIfZero; SaveDailyLocked(); }
+                        string dt = sd.GetString() ?? "";
+                        if (dt.Length > 0 && !dt.StartsWith("0001", StringComparison.Ordinal))
+                            sellCandidates.Add((dt, sp.GetInt64()));
+                    }
+                    if (el.TryGetProperty("buy_price_max", out var bp) && bp.GetInt64() > 0 &&
+                        el.TryGetProperty("buy_price_max_date", out var bd))
+                    {
+                        string dt = bd.GetString() ?? "";
+                        if (dt.Length > 0 && !dt.StartsWith("0001", StringComparison.Ordinal))
+                            buyCandidates.Add((dt, bp.GetInt64()));
+                    }
+                }
+                var src = sellCandidates.Count > 0 ? sellCandidates : buyCandidates;
+                var top = src.OrderByDescending(x => x.Date).Take(3).Select(x => x.Price).OrderBy(x => x).ToList();
+                if (top.Count > 0)
+                {
+                    long med = top[top.Count / 2];
+                    if (!_priceCache.TryGetValue(uid, out var cur) || !cur.IsFromMarket)
+                    {
+                        _priceCache[uid] = new CachedPrice(med, NowMs(), false);
+                        if (qtyToAddIfZero > 0)
+                        {
+                            lock (_lock) { TodayRecordLocked().GatherProfit += med * qtyToAddIfZero; SaveDailyLocked(); }
+                        }
                     }
                 }
             }
@@ -518,7 +592,7 @@ public sealed class PcEngine
         if (!_gatherItems.TryGetValue(uid, out var st)) _gatherItems[uid] = st = new GatherStats(uid, name);
         st.Quantity += qty;
 
-        long cached = _priceCache.GetValueOrDefault(uid, 0L);
+        long cached = GetCachedPrice(uid);
         var today = TodayRecordLocked();
         today.GatherCount += qty;
         today.GatherProfit += cached * qty;
@@ -858,16 +932,27 @@ public sealed class PcEngine
             }
             catch { }
         }
+        bool updatedMarketCache = false;
+        long nowMs = NowMs();
         lock (_lock)
         {
             foreach (var key in offers.Keys.Union(reqs.Keys))
             {
                 var sp = key.Split('|');
                 if (sp.Length != 2) continue;
+                long sell = offers.GetValueOrDefault(key, 0);
+                long buy = reqs.GetValueOrDefault(key, 0);
+                long unit = sell > 0 ? sell : buy;
+                if (unit > 0)
+                {
+                    _priceCache[sp[0]] = new CachedPrice(unit, nowMs, true);
+                    updatedMarketCache = true;
+                }
                 _pricesCaptured++;
-                _pendingPrices[key] = (sp[0], sp[1], offers.GetValueOrDefault(key, 0), reqs.GetValueOrDefault(key, 0));
+                _pendingPrices[key] = (sp[0], sp[1], sell, buy);
             }
         }
+        if (updatedMarketCache) SaveMarketPriceCache();
     }
 
     private void HandleNewCharacter(Dictionary<int, object?> p)
@@ -1438,7 +1523,7 @@ public sealed class PcEngine
             var topG = new List<GatherItemDto>();
             foreach (var g in _gatherItems.Values)
             {
-                long est = _priceCache.GetValueOrDefault(g.UniqueName, 0L) * g.Quantity;
+                long est = GetCachedPrice(g.UniqueName) * g.Quantity;
                 gProfit += est;
                 topG.Add(new GatherItemDto { UniqueName = g.UniqueName, DisplayName = g.DisplayName, Quantity = g.Quantity, EstimatedValue = est });
             }

@@ -10,11 +10,20 @@ public final class ItemRepository {
         public let englishName: String
     }
 
+    private struct CachedPrice {
+        let price: Int64
+        let updatedAt: TimeInterval
+        let isFromMarket: Bool
+    }
+
     private let lock = NSLock()
     private var byIndex: [Int: ItemEntry] = [:]
-    private var priceCache: [String: Int64] = [:]
+    private var priceCache: [String: CachedPrice] = [:]
     private var inFlight: Set<String> = []
     private var loaded = false
+    private let marketPricesDefaultsKey = "js_albion_market_prices_v1"
+    private let apiTtlSec: TimeInterval = 30 * 60
+    private let marketTtlSec: TimeInterval = 24 * 60 * 60
 
     private init() {}
 
@@ -28,6 +37,17 @@ public final class ItemRepository {
         lock.unlock()
 
         DispatchQueue.global(qos: .utility).async {
+            if let saved = UserDefaults.standard.dictionary(forKey: self.marketPricesDefaultsKey) as? [String: String] {
+                let now = Date().timeIntervalSince1970
+                self.lock.lock()
+                for (k, raw) in saved {
+                    let parts = raw.split(separator: "|")
+                    if parts.count >= 2, let p = Int64(parts[0]), let ts = TimeInterval(parts[1]), p > 0, now - ts <= self.marketTtlSec {
+                        self.priceCache[k] = CachedPrice(price: p, updatedAt: ts, isFromMarket: true)
+                    }
+                }
+                self.lock.unlock()
+            }
             guard let url = Bundle.main.url(forResource: "items_index", withExtension: "tsv"),
                   let content = try? String(contentsOf: url, encoding: .utf8) else { return }
             var map = [Int: ItemEntry](minimumCapacity: 13000)
@@ -84,16 +104,36 @@ public final class ItemRepository {
         return "\(prefix)\(englishName)".trimmingCharacters(in: .whitespaces)
     }
 
+    public func recordMarketPrice(_ uniqueName: String, sellPriceMin: Int64, buyPriceMax: Int64) {
+        let unit = sellPriceMin > 0 ? sellPriceMin : buyPriceMax
+        guard !uniqueName.isEmpty, unit > 0 else { return }
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        priceCache[uniqueName] = CachedPrice(price: unit, updatedAt: now, isFromMarket: true)
+        lock.unlock()
+        var saved = (UserDefaults.standard.dictionary(forKey: marketPricesDefaultsKey) as? [String: String]) ?? [:]
+        saved[uniqueName] = "\(unit)|\(Int64(now))"
+        UserDefaults.standard.set(saved, forKey: marketPricesDefaultsKey)
+    }
+
     public func getCachedPrice(_ uniqueName: String) -> Int64 {
         lock.lock()
         defer { lock.unlock() }
-        return priceCache[uniqueName] ?? 0
+        return priceCache[uniqueName]?.price ?? 0
     }
 
     public func fetchEstimatedPriceAsync(_ uniqueName: String, onUpdated: @escaping () -> Void) {
         guard !uniqueName.isEmpty else { return }
+        let now = Date().timeIntervalSince1970
         lock.lock()
-        if priceCache[uniqueName] != nil || inFlight.contains(uniqueName) {
+        if let existing = priceCache[uniqueName] {
+            let ttl = existing.isFromMarket ? marketTtlSec : apiTtlSec
+            if now - existing.updatedAt < ttl {
+                lock.unlock()
+                return
+            }
+        }
+        if inFlight.contains(uniqueName) {
             lock.unlock()
             return
         }
@@ -101,10 +141,12 @@ public final class ItemRepository {
         lock.unlock()
 
         let encodedId = uniqueName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? uniqueName
-        let locs = "Bridgewatch,Fort%20Sterling,Lymhurst,Martlock,Thetford,Caerleon,Brecilien"
+        let locs = "Bridgewatch,Fort%20Sterling,Lymhurst,Martlock,Thetford"
         guard let url = URL(string: "https://east.albion-online-data.com/api/v2/stats/prices/\(encodedId).json?locations=\(locs)&qualities=1") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.setValue("JS-Albion-Online-Scan/2.13", forHTTPHeaderField: "User-Agent")
 
-        URLSession.shared.dataTask(with: url) { data, _, _ in
+        URLSession.shared.dataTask(with: req) { data, _, _ in
             defer {
                 self.lock.lock()
                 self.inFlight.remove(uniqueName)
@@ -112,19 +154,31 @@ public final class ItemRepository {
             }
             guard let data = data,
                   let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
-            var prices = [Int64]()
+            var sellCandidates = [(String, Int64)]()
+            var buyCandidates = [(String, Int64)]()
             for obj in arr {
-                if let sell = (obj["sell_price_min"] as? NSNumber)?.int64Value, sell > 0 {
-                    prices.append(sell)
+                if let sell = (obj["sell_price_min"] as? NSNumber)?.int64Value, sell > 0,
+                   let dt = obj["sell_price_min_date"] as? String, !dt.isEmpty, !dt.hasPrefix("0001") {
+                    sellCandidates.append((dt, sell))
+                }
+                if let buy = (obj["buy_price_max"] as? NSNumber)?.int64Value, buy > 0,
+                   let dt = obj["buy_price_max_date"] as? String, !dt.isEmpty, !dt.hasPrefix("0001") {
+                    buyCandidates.append((dt, buy))
                 }
             }
-            guard !prices.isEmpty else { return }
-            prices.sort()
-            let median = prices[prices.count / 2]
+            let src = !sellCandidates.isEmpty ? sellCandidates : buyCandidates
+            let top = src.sorted { $0.0 > $1.0 }.prefix(3).map { $0.1 }.sorted()
+            guard !top.isEmpty else { return }
+            let median = top[top.count / 2]
             self.lock.lock()
-            self.priceCache[uniqueName] = median
-            self.lock.unlock()
-            onUpdated()
+            let cur = self.priceCache[uniqueName]
+            if cur == nil || !cur!.isFromMarket {
+                self.priceCache[uniqueName] = CachedPrice(price: median, updatedAt: Date().timeIntervalSince1970, isFromMarket: false)
+                self.lock.unlock()
+                onUpdated()
+            } else {
+                self.lock.unlock()
+            }
         }.resume()
     }
 

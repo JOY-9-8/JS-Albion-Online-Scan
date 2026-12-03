@@ -1,6 +1,9 @@
 package com.tnc.jsalbionscan.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -69,6 +72,8 @@ class FloatingOverlayController(
     private var txtScaleLabel: TextView? = null
     private var txtAlphaLabel: TextView? = null
     private var btnResetSession: TextView? = null
+    private var btnCopyDps: TextView? = null
+    private var actionRowView: LinearLayout? = null
     private var txtBody: TextView? = null
     private var itemListContainer: LinearLayout? = null
     private var txtLog: TextView? = null
@@ -337,7 +342,35 @@ class FloatingOverlayController(
         }
         txtLog = logView
 
-        // Nút Rest đặt ở dưới cùng
+        // Hàng nút chức năng ở dưới cùng (📋 Sao chép DPS + Rest)
+        val actionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) }
+            visibility = View.GONE
+        }
+        actionRowView = actionRow
+
+        val copyDpsBtn = TextView(context).apply {
+            text = "📋 Sao chép DPS"
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            textSize = 11.2f
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#0F766E", 9, "#2DD4BF")
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1.3f
+            ).apply { rightMargin = dp(6) }
+            visibility = View.GONE
+            setOnClickListener { copyPartyDpsReport() }
+        }
+        btnCopyDps = copyDpsBtn
+
         val resetBtn = TextView(context).apply {
             text = "Rest"
             gravity = Gravity.CENTER
@@ -347,10 +380,10 @@ class FloatingOverlayController(
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = roundedBg("#D4AF37", 9)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(7) }
-            visibility = View.GONE
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
             setOnClickListener {
                 if (activeTab == 6) {
                     MapRepository.clearAvaLinks()
@@ -363,13 +396,15 @@ class FloatingOverlayController(
             }
         }
         btnResetSession = resetBtn
+        actionRow.addView(copyDpsBtn)
+        actionRow.addView(resetBtn)
 
         panel.addView(header)
         panel.addView(tabScroll)
         panel.addView(bodyCard)
         panel.addView(settingsCard)
         panel.addView(logView)
-        panel.addView(resetBtn)
+        panel.addView(actionRow)
         panelContainer = panel
 
         root.addView(bubble)
@@ -645,7 +680,10 @@ class FloatingOverlayController(
             }
         }
 
-        btnResetSession?.visibility = if (!settingsOpen && activeTab != 0) View.VISIBLE else View.GONE
+        val showActions = !settingsOpen && activeTab != 0
+        actionRowView?.visibility = if (showActions) View.VISIBLE else View.GONE
+        btnResetSession?.visibility = if (showActions) View.VISIBLE else View.GONE
+        btnCopyDps?.visibility = if (!settingsOpen && activeTab == 5) View.VISIBLE else View.GONE
         txtLog?.text = ScanStats.lastLog
 
         if (settingsOpen) return
@@ -880,6 +918,38 @@ class FloatingOverlayController(
         }
 
         return sb.toString().trimEnd()
+    }
+
+    private fun copyPartyDpsReport() {
+        val party = SessionTracker.getPartyCombatMembers(20)
+        if (party.isEmpty()) {
+            ScanStats.log("⚠️ Chưa có dữ liệu DPS Party để sao chép.")
+            Toast.makeText(context, "Chưa có dữ liệu DPS Party", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val combatSec = SessionTracker.getCombatSeconds()
+        val partyDmg = party.sumOf { it.damage }.coerceAtLeast(1L)
+        val partyHeal = party.sumOf { it.healing }
+        val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
+        val timeText = String.format("%02d:%02d", combatSec / 60L, combatSec % 60L)
+
+        val sb = StringBuilder()
+        sb.appendLine("⚔️ BÁO CÁO DPS PARTY — JS Albion Scan")
+        sb.appendLine("📍 Map: $zoneName · ⏱️ Combat: $timeText")
+        party.forEachIndexed { idx, m ->
+            val dps = m.damage / combatSec
+            val hps = m.healing / combatSec
+            val pct = (m.damage * 100L) / partyDmg
+            val healTag = if (m.healing > 0L) " | 💚 ${fmt(m.healing)} (${fmt(hps)}/s)" else ""
+            sb.appendLine("${idx + 1}. ${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
+        }
+        val totalHealTag = if (partyHeal > 0L) " | 💚 Tổng Heal: ${fmt(partyHeal)}" else ""
+        sb.append("📊 Tổng Dame Party: ${fmt(party.sumOf { it.damage })} (${fmt(party.sumOf { it.damage } / combatSec)}/s)$totalHealTag")
+
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("Party DPS Report", sb.toString()))
+        ScanStats.log("✅ Đã sao chép báo cáo DPS Party (${party.size} thành viên)!")
+        Toast.makeText(context, "✅ Đã sao chép báo cáo DPS Party!", Toast.LENGTH_SHORT).show()
     }
 
     private fun buildMapText(): String {

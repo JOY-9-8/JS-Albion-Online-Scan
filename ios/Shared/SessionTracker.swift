@@ -610,7 +610,10 @@ public final class SessionTracker {
         for key in allKeys {
             let parts = key.split(separator: "|").map(String.init)
             guard parts.count == 2 else { continue }
-            enqueueMarketPrice(MarketPriceUpdate(itemId: parts[0], city: parts[1], sellPriceMin: offers[key] ?? 0, buyPriceMax: requests[key] ?? 0))
+            let sell = offers[key] ?? 0
+            let buy = requests[key] ?? 0
+            ItemRepository.shared.recordMarketPrice(parts[0], sellPriceMin: sell, buyPriceMax: buy)
+            enqueueMarketPrice(MarketPriceUpdate(itemId: parts[0], city: parts[1], sellPriceMin: sell, buyPriceMax: buy))
         }
     }
 

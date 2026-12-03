@@ -207,12 +207,15 @@ class PhotonMarketParser(
         for (key in allKeys) {
             val parts = key.split('|')
             if (parts.size != 2) continue
+            val sell = offersByKey[key] ?: 0L
+            val buy = requestsByKey[key] ?: 0L
+            com.tnc.jsalbionscan.data.ItemRepository.recordMarketPrice(parts[0], sell, buy)
             onPriceFound(
                 MarketPriceUpdate(
                     itemId = parts[0],
                     city = parts[1],
-                    sellPriceMin = offersByKey[key] ?: 0L,
-                    buyPriceMax = requestsByKey[key] ?: 0L
+                    sellPriceMin = sell,
+                    buyPriceMax = buy
                 )
             )
         }

@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var activeTab: Int = 0
     @State private var selectedDayIndex: Int = 0
     @State private var compactMode: Bool = false
+    @State private var copiedDpsFeedback: Bool = false
 
     private let obsidian = Color(red: 0.035, green: 0.051, blue: 0.086)
     private let cardBg = Color(red: 0.075, green: 0.106, blue: 0.180)
@@ -453,7 +454,21 @@ struct ContentView: View {
                     .foregroundColor(.gray)
             } else {
                 if !vpn.snapshot.partyDps.isEmpty {
-                    Text("👥 Party của tôi:").font(.system(size: 12.5, weight: .bold)).foregroundColor(gold)
+                    HStack {
+                        Text("👥 Party của tôi:")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(gold)
+                        Spacer()
+                        Button(action: copyPartyDpsReport) {
+                            Text(copiedDpsFeedback ? "✅ Đã sao chép!" : "📋 Sao chép DPS")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(copiedDpsFeedback ? Color.green.opacity(0.8) : Color(red: 0.059, green: 0.463, blue: 0.431))
+                                .cornerRadius(8)
+                        }
+                    }
                     ForEach(Array(vpn.snapshot.partyDps.enumerated()), id: \.element.id) { idx, m in
                         Text("\(idx + 1). \(m.name): ⚔️\(fmt(m.damage)) (\(fmt(m.dps))/s · \(m.pct)%)\(m.healing > 0 ? " | 💚\(fmt(m.healing))" : "")")
                             .font(.system(size: 12.5)).foregroundColor(.white)
@@ -467,6 +482,31 @@ struct ContentView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func copyPartyDpsReport() {
+        let party = vpn.snapshot.partyDps
+        guard !party.isEmpty else { return }
+        let totalDmg = max(1, party.reduce(Int64(0)) { $0 + $1.damage })
+        let totalDps = party.reduce(Int64(0)) { $0 + $1.dps }
+        let totalHeal = party.reduce(Int64(0)) { $0 + $1.healing }
+        let firstMapLine = vpn.snapshot.mapSummaryText.split(separator: "\n").first.map(String.init) ?? "📍 Albion Online"
+        var lines = [
+            "⚔️ BÁO CÁO DPS PARTY — JS Albion Scan",
+            firstMapLine
+        ]
+        for (idx, m) in party.enumerated() {
+            let pct = Int((m.damage * 100) / totalDmg)
+            let healTag = m.healing > 0 ? " | 💚 \(fmt(m.healing)) (\(fmt(m.hps))/s)" : ""
+            lines.append("\(idx + 1). \(m.name): ⚔️ \(fmt(m.damage)) (\(fmt(m.dps))/s · \(pct)%)\(healTag)")
+        }
+        let healSum = totalHeal > 0 ? " | 💚 Tổng Heal: \(fmt(totalHeal))" : ""
+        lines.append("📊 Tổng Dame Party: \(fmt(party.reduce(Int64(0)) { $0 + $1.damage })) (\(fmt(totalDps))/s)\(healSum)")
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        copiedDpsFeedback = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            copiedDpsFeedback = false
         }
     }
 
