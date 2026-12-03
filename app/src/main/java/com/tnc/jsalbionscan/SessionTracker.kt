@@ -111,6 +111,7 @@ object SessionTracker {
     @Volatile private var evUpdateMoney = 81
     @Volatile private var evUpdateFame = 82
     @Volatile private var evUpdateReSpecPoints = 84
+    @Volatile private var evCharacterEquipmentChanged = 90
     @Volatile private var evNewLoot = 98
     @Volatile private var evAttachItemContainer = 99
     @Volatile private var evDetachItemContainer = 100
@@ -201,6 +202,7 @@ object SessionTracker {
     private val playerNames = ConcurrentHashMap<Long, String>()
     private val playerGuids = ConcurrentHashMap<Long, String>()
     private val playerProfilesByGuid = ConcurrentHashMap<String, PlayerProfile>()
+    private val playerEquipByGuid = ConcurrentHashMap<String, List<String>>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
     private val partyNames = ConcurrentHashMap.newKeySet<String>()
     private val combatStats = ConcurrentHashMap<Long, CombatMemberStats>()
@@ -417,6 +419,8 @@ object SessionTracker {
             val opCode = (p[253] as? Number)?.toInt() ?: msg.code
             if (opCode == opInventoryMoveItem) {
                 handleInventoryMoveItemRequest(p)
+            } else if (opCode in 140..152) {
+                handleInspectRequest(p)
             }
             return
         }
@@ -429,6 +433,12 @@ object SessionTracker {
                 opAuctionGetOffers -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
                 opAuctionGetRequests -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
                 opGetCharacterEquipment -> handleInspectEquipmentResponse(p)
+                else -> {
+                    val g0 = bytesToHex(p[0] as? ByteArray)
+                    if (g0.length == 32 && (opCode in 140..152 || extractIntArray(p[1]).size >= 8)) {
+                        handleInspectEquipmentResponse(p)
+                    }
+                }
             }
             return
         }
@@ -438,6 +448,7 @@ object SessionTracker {
             when (eventCode) {
                 evLeave -> handleLeave(p)
                 evNewCharacter -> handleNewCharacter(p)
+                evCharacterEquipmentChanged -> handleCharacterEquipmentChanged(p)
                 evNewEquipmentItem, evNewSimpleItem -> handleDiscoveredItem(p)
                 evNewLoot -> handleNewLoot(p)
                 evNewLootChest, evNewTreasureChest, evNewMatchLootChest -> handleNewLootChest(p)
@@ -882,6 +893,8 @@ object SessionTracker {
             val alliance = (p[51] as? String)?.trim().orEmpty()
             playerProfilesByGuid[guidHex] = PlayerProfile(name, guild, alliance)
             if (playerProfilesByGuid.size > 600) playerProfilesByGuid.clear()
+            val eq = resolveEquipmentUniqueNames(extractIntArray(p[40]))
+            if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
             for (c in checkLog) {
                 if (c.guid == guidHex) c.leftRangeAtMs = 0L
             }
@@ -892,6 +905,29 @@ object SessionTracker {
             it.name = name
             it.isParty = inParty
         }
+    }
+
+    private fun handleCharacterEquipmentChanged(p: Map<Int, Any?>) {
+        val id = (p[0] as? Number)?.toLong() ?: return
+        val guidHex = playerGuids[id] ?: return
+        val eq = resolveEquipmentUniqueNames(extractIntArray(p[2]))
+        if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
+    }
+
+    private fun resolveEquipmentUniqueNames(rawEquip: List<Int>): List<String> {
+        val out = ArrayList<String>()
+        for (idx in rawEquip) {
+            if (idx <= 0) continue
+            val direct = ItemRepository.getUniqueName(idx)
+            if (!direct.isNullOrEmpty()) {
+                out.add(direct)
+            } else {
+                val disc = discoveredItems[idx.toLong()]
+                val viaObj = disc?.let { ItemRepository.getUniqueName(it.itemIndex) }
+                if (!viaObj.isNullOrEmpty()) out.add(viaObj)
+            }
+        }
+        return out
     }
 
     private fun extractIntArray(raw: Any?): List<Int> {
@@ -906,26 +942,19 @@ object SessionTracker {
         return out
     }
 
-    private fun handleInspectEquipmentResponse(p: Map<Int, Any?>) {
-        val guidHex = bytesToHex(p[0] as? ByteArray)
-        val rawEquip = extractIntArray(p[1])
-        if (rawEquip.isEmpty()) return
-        val ip = ((p[3] as? Number)?.toDouble() ?: 0.0).toInt()
-        val equipNames = ArrayList<String>()
-        for (idx in rawEquip) {
-            if (idx > 0) {
-                val uid = ItemRepository.getUniqueName(idx)
-                if (!uid.isNullOrEmpty()) equipNames.add(uid)
-            }
-        }
-        if (equipNames.isEmpty()) return
-
+    private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, ip: Int) {
         val profile = if (guidHex.isNotEmpty()) playerProfilesByGuid[guidHex] else null
-        val playerName = profile?.name ?: (if (guidHex.length >= 6) "Player #${guidHex.take(6)}" else "Player")
+        val finalEquip = if (equipNames.isNotEmpty()) equipNames else (playerEquipByGuid[guidHex] ?: emptyList())
+        if (finalEquip.isEmpty() && profile == null && fallbackName.isNullOrBlank()) return
+
+        val playerName = profile?.name ?: fallbackName?.takeIf { it.isNotBlank() }
+            ?: (if (guidHex.length >= 6) "Player #${guidHex.take(6)}" else "Player")
         val guildName = profile?.guild.orEmpty()
         val allianceName = profile?.alliance.orEmpty()
         val keyGuid = guidHex.ifEmpty { playerName }
 
+        val prevIp = checkLog.firstOrNull { it.guid == keyGuid }?.itemPower ?: 0
+        val finalIp = if (ip > 0) ip else prevIp
         checkLog.removeAll { it.guid == keyGuid }
         checkLog.add(
             0,
@@ -935,16 +964,40 @@ object SessionTracker {
                 playerName = playerName,
                 guildName = guildName,
                 allianceName = allianceName,
-                itemPower = ip,
-                equipmentUniqueNames = equipNames
+                itemPower = finalIp,
+                equipmentUniqueNames = finalEquip
             )
         )
         while (checkLog.size > 40) {
             checkLog.removeAt(checkLog.lastIndex)
         }
-        val ipTag = if (ip > 0) " (${ip} IP)" else ""
+        val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
         ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")
         ScanStats.notifyListeners()
+    }
+
+    private fun handleInspectRequest(p: Map<Int, Any?>) {
+        val guidHex = bytesToHex(p[0] as? ByteArray).ifEmpty { bytesToHex(p[1] as? ByteArray) }
+        if (guidHex.length == 32 && playerProfilesByGuid.containsKey(guidHex)) {
+            recordManualInspect(guidHex, null, emptyList(), 0)
+            return
+        }
+        val targetName = (p[0] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: (p[1] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        if (targetName != null) {
+            val match = playerProfilesByGuid.entries.firstOrNull { it.value.name.equals(targetName, ignoreCase = true) }
+            if (match != null) {
+                recordManualInspect(match.key, targetName, emptyList(), 0)
+            }
+        }
+    }
+
+    private fun handleInspectEquipmentResponse(p: Map<Int, Any?>) {
+        val guidHex = bytesToHex(p[0] as? ByteArray)
+        val equipNames = resolveEquipmentUniqueNames(extractIntArray(p[1]))
+        val ip = ((p[3] as? Number)?.toDouble() ?: (p[2] as? Number)?.toDouble() ?: 0.0).toInt()
+        if (equipNames.isEmpty() && (guidHex.isEmpty() || !playerProfilesByGuid.containsKey(guidHex))) return
+        recordManualInspect(guidHex, null, equipNames, ip)
     }
 
     private fun handlePartyJoined(p: Map<Int, Any?>) {

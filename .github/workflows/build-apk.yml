@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.15.2"
-          body: "Signed Release APK v2.15.2 - Sua dung ma mau Power Core & Energy Vortex (1=Green, 2=Blue, 3=Purple, 4=Gold)"
+          name: "JS Albion Online Scan v2.15.3"
+          body: "Signed Release APK v2.15.3 - Sua bat nut Inspect tren mobile (ho tro ca Request & Response Op 140-152 va map dung icon trang bi)"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

@@ -96,6 +96,7 @@ public final class SessionTracker {
     private var playerNames: [Int64: String] = [:]
     private var playerGuids: [Int64: String] = [:]
     private var playerProfilesByGuid: [String: (name: String, guild: String, alliance: String)] = [:]
+    private var playerEquipByGuid: [String: [String]] = [:]
     private var checkLog: [CheckEntrySnapshot] = []
     private var checkLeftRangeMs: [String: Int64] = [:]
     private var partyGuids: Set<String> = []
@@ -245,6 +246,8 @@ public final class SessionTracker {
             let opCode = intVal(p[253]) ?? msg.code
             if opCode == 30 {
                 handleInventoryMoveItemRequest(p)
+            } else if opCode >= 140 && opCode <= 152 {
+                handleInspectRequest(p)
             }
             return
         }
@@ -256,7 +259,11 @@ public final class SessionTracker {
             case 81: handleAuctionResponse(p, isRequest: false)
             case 82: handleAuctionResponse(p, isRequest: true)
             case 143: handleInspectEquipmentResponse(p)
-            default: break
+            default:
+                let g0 = hexStr(p[0])
+                if g0.count == 32 && ((opCode >= 140 && opCode <= 152) || extractIntArray(p[1]).count >= 8) {
+                    handleInspectEquipmentResponse(p)
+                }
             }
             return
         }
@@ -272,6 +279,7 @@ public final class SessionTracker {
             case 81: handleUpdateMoney(p)
             case 82: handleUpdateFame(p)
             case 84: handleUpdateReSpecPoints(p)
+            case 90: handleCharacterEquipmentChanged(p)
             case 98: handleNewLoot(p)
             case 99: handleAttachItemContainer(p)
             case 100: handleDetachItemContainer(p)
@@ -677,6 +685,8 @@ public final class SessionTracker {
             playerGuids[id] = guidHex
             playerProfilesByGuid[guidHex] = (name: name, guild: guild, alliance: alliance)
             if playerProfilesByGuid.count > 600 { playerProfilesByGuid.removeAll() }
+            let eq = resolveEquipmentUniqueNamesLocked(extractIntArray(p[40]))
+            if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
             checkLeftRangeMs.removeValue(forKey: guidHex)
         }
         let inParty = isPartyMemberLocked(id: id, name: name)
@@ -688,28 +698,48 @@ public final class SessionTracker {
         lock.unlock()
     }
 
-    private func handleInspectEquipmentResponse(_ p: [Int: Any]) {
-        let guidHex = hexStr(p[0])
-        var rawEquip = [Int]()
-        if let arr = p[1] as? [Any] {
-            for el in arr { rawEquip.append(intVal(el) ?? 0) }
-        } else if let data = p[1] as? Data {
-            for b in data { rawEquip.append(Int(b)) }
+    private func handleCharacterEquipmentChanged(_ p: [Int: Any]) {
+        guard let id = int64Val(p[0]) else { return }
+        lock.lock()
+        if let guidHex = playerGuids[id], !guidHex.isEmpty {
+            let eq = resolveEquipmentUniqueNamesLocked(extractIntArray(p[2]))
+            if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
         }
-        guard !rawEquip.isEmpty else { return }
-        let ip = Int(doubleVal(p[3]) ?? 0)
-        var equipNames = [String]()
+        lock.unlock()
+    }
+
+    private func extractIntArray(_ raw: Any?) -> [Int] {
+        var out = [Int]()
+        if let arr = raw as? [Any] {
+            for el in arr { out.append(intVal(el) ?? 0) }
+        } else if let data = raw as? Data {
+            for b in data { out.append(Int(b)) }
+        }
+        return out
+    }
+
+    private func resolveEquipmentUniqueNamesLocked(_ rawEquip: [Int]) -> [String] {
+        var out = [String]()
         for idx in rawEquip where idx > 0 {
-            if let uid = ItemRepository.shared.getUniqueName(idx), !uid.isEmpty {
-                equipNames.append(uid)
+            if let direct = ItemRepository.shared.getUniqueName(idx), !direct.isEmpty {
+                out.append(direct)
+            } else if let disc = discoveredItems[Int64(idx)], let via = ItemRepository.shared.getUniqueName(disc.itemIndex), !via.isEmpty {
+                out.append(via)
             }
         }
-        guard !equipNames.isEmpty else { return }
+        return out
+    }
 
-        lock.lock()
+    private func recordManualInspectLocked(guidHex: String, fallbackName: String?, equipNames: [String], ip: Int) {
         let prof = !guidHex.isEmpty ? playerProfilesByGuid[guidHex] : nil
-        let pName = prof?.name ?? (guidHex.count >= 6 ? "Player #\(guidHex.prefix(6))" : "Player")
+        let finalEquip = !equipNames.isEmpty ? equipNames : (playerEquipByGuid[guidHex] ?? [])
+        if finalEquip.isEmpty && prof == nil && (fallbackName?.isEmpty ?? true) { return }
+
+        let pName = prof?.name ?? (fallbackName?.isEmpty == false ? fallbackName! : (guidHex.count >= 6 ? "Player #\(guidHex.prefix(6))" : "Player"))
         let keyGuid = guidHex.isEmpty ? pName : guidHex
+        let prevIp = checkLog.first(where: { $0.guid == keyGuid })?.itemPower ?? 0
+        let finalIp = ip > 0 ? ip : prevIp
+
         checkLog.removeAll { $0.guid == keyGuid }
         checkLeftRangeMs.removeValue(forKey: keyGuid)
         let entry = CheckEntrySnapshot(
@@ -718,13 +748,44 @@ public final class SessionTracker {
             playerName: pName,
             guildName: prof?.guild ?? "",
             allianceName: prof?.alliance ?? "",
-            itemPower: ip,
-            equipmentUniqueNames: equipNames
+            itemPower: finalIp,
+            equipmentUniqueNames: finalEquip
         )
         checkLog.insert(entry, at: 0)
         if checkLog.count > 40 { checkLog.removeLast() }
-        lastLog = "🔍 Đã lưu Inspect: \(pName)\(ip > 0 ? " (\(ip) IP)" : "")"
+        lastLog = "🔍 Đã lưu Inspect: \(pName)\(finalIp > 0 ? " (\(finalIp) IP)" : "")"
         saveSnapshotLocked(force: true)
+    }
+
+    private func handleInspectRequest(_ p: [Int: Any]) {
+        var guidHex = hexStr(p[0])
+        if guidHex.count != 32 { guidHex = hexStr(p[1]) }
+        lock.lock()
+        if guidHex.count == 32 && playerProfilesByGuid[guidHex] != nil {
+            recordManualInspectLocked(guidHex: guidHex, fallbackName: nil, equipNames: [], ip: 0)
+            lock.unlock()
+            return
+        }
+        let targetName = ((p[0] as? String)?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? ((p[1] as? String)?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 }
+        if let tn = targetName,
+           let match = playerProfilesByGuid.first(where: { $0.value.name.caseInsensitiveCompare(tn) == .orderedSame }) {
+            recordManualInspectLocked(guidHex: match.key, fallbackName: tn, equipNames: [], ip: 0)
+        }
+        lock.unlock()
+    }
+
+    private func handleInspectEquipmentResponse(_ p: [Int: Any]) {
+        let guidHex = hexStr(p[0])
+        let rawEquip = extractIntArray(p[1])
+        let ip = Int(doubleVal(p[3]) ?? doubleVal(p[2]) ?? 0)
+        lock.lock()
+        let equipNames = resolveEquipmentUniqueNamesLocked(rawEquip)
+        if equipNames.isEmpty && (guidHex.isEmpty || playerProfilesByGuid[guidHex] == nil) {
+            lock.unlock()
+            return
+        }
+        recordManualInspectLocked(guidHex: guidHex, fallbackName: nil, equipNames: equipNames, ip: ip)
         lock.unlock()
     }
 
