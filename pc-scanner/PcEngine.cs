@@ -60,6 +60,17 @@ public sealed class CombatMemberDto
     [JsonPropertyName("pct")] public int Pct { get; set; }
 }
 
+public sealed class CheckEntryDto
+{
+    [JsonPropertyName("guid")] public string Guid { get; set; } = "";
+    [JsonPropertyName("timeText")] public string TimeText { get; set; } = "";
+    [JsonPropertyName("playerName")] public string PlayerName { get; set; } = "";
+    [JsonPropertyName("guildName")] public string GuildName { get; set; } = "";
+    [JsonPropertyName("allianceName")] public string AllianceName { get; set; } = "";
+    [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
+    [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
+}
+
 public sealed class DailyRecordDto
 {
     [JsonPropertyName("date")] public string Date { get; set; } = "";
@@ -108,6 +119,7 @@ public sealed class LiveSnapshotDto
     [JsonPropertyName("otherDps")] public List<CombatMemberDto> OtherDps { get; set; } = new();
 
     [JsonPropertyName("mapSummaryText")] public string MapSummaryText { get; set; } = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.";
+    [JsonPropertyName("checkLog")] public List<CheckEntryDto> CheckLog { get; set; } = new();
     [JsonPropertyName("dailyHistory")] public List<DailyRecordDto> DailyHistory { get; set; } = new();
     [JsonPropertyName("updatedAtMs")] public long UpdatedAtMs { get; set; }
 }
@@ -209,6 +221,8 @@ public sealed class PcEngine
     private readonly Dictionary<string, long> _selfLootDedup = new();
     private readonly Dictionary<long, string> _playerNames = new();
     private readonly Dictionary<long, string> _playerGuids = new();
+    private readonly Dictionary<string, (string Name, string Guild, string Alliance)> _playerProfilesByGuid = new();
+    private readonly List<CheckEntryDto> _checkLog = new();
     private readonly HashSet<string> _partyGuids = new();
     private readonly HashSet<string> _partyNames = new();
     private readonly Dictionary<long, CombatStats> _combatStats = new();
@@ -402,6 +416,7 @@ public sealed class PcEngine
             _lootLog.Clear();
             _chestLog.Clear();
             _chestById.Clear();
+            _checkLog.Clear();
             _lastOpenedChestId = 0;
             _lastOpenedChestMs = 0;
             _combatStats.Clear();
@@ -504,6 +519,7 @@ public sealed class PcEngine
             else if (op == 41) HandleChangeCluster(p);
             else if (op == 81) HandleAuction(p, false);
             else if (op == 82) HandleAuction(p, true);
+            else if (op == 143) HandleInspectEquipment(p);
             return;
         }
         if (decoded.MsgType == 4)
@@ -993,11 +1009,59 @@ public sealed class PcEngine
         var name = (p.GetValueOrDefault(1) as string)?.Trim() ?? "";
         if (id == null || name.Length == 0) return;
         var guid = ToHex(p.GetValueOrDefault(7));
+        var guild = (p.GetValueOrDefault(8) as string)?.Trim() ?? "";
+        var alliance = (p.GetValueOrDefault(51) as string)?.Trim() ?? "";
         lock (_lock)
         {
             _playerNames[id.Value] = name;
-            if (guid.Length > 0) _playerGuids[id.Value] = guid;
+            if (guid.Length > 0)
+            {
+                _playerGuids[id.Value] = guid;
+                _playerProfilesByGuid[guid] = (name, guild, alliance);
+                if (_playerProfilesByGuid.Count > 600) _playerProfilesByGuid.Clear();
+            }
             if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
+        }
+    }
+
+    private static List<int> ExtractIntList(object? raw)
+    {
+        var outList = new List<int>();
+        if (raw is List<object?> list) foreach (var el in list) outList.Add(ToInt(el) ?? 0);
+        else if (raw is int[] ia) foreach (var v in ia) outList.Add(v);
+        else if (raw is short[] sa) foreach (var v in sa) outList.Add(v);
+        else if (raw is byte[] ba) foreach (var v in ba) outList.Add(v);
+        else if (raw is long[] la) foreach (var v in la) outList.Add((int)v);
+        return outList;
+    }
+
+    private void HandleInspectEquipment(Dictionary<int, object?> p)
+    {
+        var guid = ToHex(p.GetValueOrDefault(0));
+        var rawEquip = ExtractIntList(p.GetValueOrDefault(1));
+        if (rawEquip.Count == 0) return;
+        int ip = (int)(ToDouble(p.GetValueOrDefault(3)) ?? 0);
+        var equipNames = new List<string>();
+        foreach (var idx in rawEquip)
+        {
+            if (idx > 0 && _items.TryGetValue(idx, out var it) && it.UniqueName.Length > 0)
+                equipNames.Add(it.UniqueName);
+        }
+        if (equipNames.Count == 0) return;
+        lock (_lock)
+        {
+            _playerProfilesByGuid.TryGetValue(guid, out var prof);
+            string pName = !string.IsNullOrEmpty(prof.Name) ? prof.Name : (guid.Length >= 6 ? $"Player #{guid[..6]}" : "Player");
+            string keyGuid = guid.Length > 0 ? guid : pName;
+            _checkLog.RemoveAll(x => x.Guid == keyGuid);
+            _checkLog.Insert(0, new CheckEntryDto
+            {
+                Guid = keyGuid, TimeText = TimeNow(), PlayerName = pName,
+                GuildName = prof.Guild ?? "", AllianceName = prof.Alliance ?? "",
+                ItemPower = ip, EquipmentUniqueNames = equipNames
+            });
+            if (_checkLog.Count > 40) _checkLog.RemoveAt(_checkLog.Count - 1);
+            _lastLog = $"🔍 Đã lưu Inspect: {pName}{(ip > 0 ? $" ({ip} IP)" : "")}";
         }
     }
 
@@ -1671,6 +1735,7 @@ public sealed class PcEngine
                 PartyDps = party,
                 OtherDps = other,
                 MapSummaryText = BuildMapSummaryLocked(),
+                CheckLog = _checkLog.Take(30).ToList(),
                 DailyHistory = _daily.Values.OrderByDescending(x => x.Date).Take(30).ToList(),
                 UpdatedAtMs = now
             };

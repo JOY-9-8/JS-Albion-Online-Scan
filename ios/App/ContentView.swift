@@ -32,7 +32,7 @@ struct ContentView: View {
     private let goldLight = Color(red: 0.953, green: 0.843, blue: 0.490)
     private let borderSlate = Color(red: 0.141, green: 0.196, blue: 0.302)
 
-    private let tabs = ["🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map"]
+    private let tabs = ["🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map", "🔍Check"]
 
     private func fmt(_ v: Int64) -> String {
         let f = NumberFormatter()
@@ -325,7 +325,8 @@ struct ContentView: View {
             case 3: chestTabView
             case 4: fameTabView
             case 5: dpsTabView
-            default: mapTabView
+            case 6: mapTabView
+            default: checkTabView
             }
 
             if activeTab != 0 {
@@ -535,6 +536,49 @@ struct ContentView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var checkTabView: some View {
+        let checks = vpn.snapshot.checkLog ?? []
+        return VStack(alignment: .leading, spacing: 8) {
+            if checks.isEmpty {
+                Text("🔍 Chưa có lịch sử Check.\n👉 Bấm Inspect (Y) vào 1 người chơi trong game để lưu Tên, Guild và icon trang bị tại đây.")
+                    .font(.system(size: 12.8))
+                    .foregroundColor(.gray)
+            } else {
+                Text("🔍 Lịch sử Inspect (\(checks.count)):")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(gold)
+                ForEach(checks) { c in
+                    VStack(alignment: .leading, spacing: 5) {
+                        let ally = c.allianceName.isEmpty ? "" : "[\(c.allianceName)] "
+                        let guild = c.guildName.isEmpty ? "" : " · \(ally)\(c.guildName)"
+                        let ip = c.itemPower > 0 ? " · \(c.itemPower) IP" : ""
+                        Text("[\(c.timeText)] \(c.playerName)\(guild)\(ip)")
+                            .font(.system(size: 12.2, weight: .bold))
+                            .foregroundColor(goldLight)
+                            .lineLimit(1)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                ForEach(Array(c.equipmentUniqueNames.enumerated()), id: \.offset) { _, uid in
+                                    if let url = ItemRepository.iconURL(for: uid) {
+                                        AsyncImage(url: url) { img in
+                                            img.resizable().scaledToFit()
+                                        } placeholder: {
+                                            RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
+                                        }
+                                        .frame(width: 28, height: 28)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(8)
+                    .background(obsidian.opacity(0.75))
+                    .cornerRadius(8)
+                }
+            }
+        }
+    }
+
     private func itemRow(uniqueName: String, title: String, trailing: String?) -> some View {
         HStack(spacing: 8) {
             if let url = ItemRepository.iconURL(for: uniqueName) {
@@ -715,9 +759,25 @@ struct ContentView: View {
             }
             if lines.isEmpty { lines.append("⚔️ Chưa có dữ liệu Dame / Heal của người chơi trong map.") }
             return ("\(statusDot) · DPS", lines, 5)
-        default:
+        case 6:
             let mapLines = s.mapSummaryText.components(separatedBy: "\n")
             return ("\(statusDot) · MAP", mapLines, 6)
+        default:
+            let checks = s.checkLog ?? []
+            var lines = [String]()
+            if checks.isEmpty {
+                lines.append("🔍 Chưa có lịch sử Check.")
+                lines.append("👉 Bấm Inspect (Y) vào 1 người chơi để lưu tại đây.")
+            } else {
+                lines.append("🔍 Lịch sử Inspect (\(checks.count)):")
+                for c in checks.prefix(6) {
+                    let ally = c.allianceName.isEmpty ? "" : "[\(c.allianceName)] "
+                    let guild = c.guildName.isEmpty ? "" : " · \(ally)\(c.guildName)"
+                    let ip = c.itemPower > 0 ? " · \(c.itemPower) IP" : ""
+                    lines.append("• [\(c.timeText)] \(c.playerName)\(guild)\(ip) (\(c.equipmentUniqueNames.count) món)")
+                }
+            }
+            return ("\(statusDot) · CHECK", lines, 7)
         }
     }
 }

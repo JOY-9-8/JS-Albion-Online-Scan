@@ -212,6 +212,7 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 <div class="card"><h2>⛏️ GATHER · 🎒 LOOT · 📦 CHEST · ⭐ FAME</h2><pre id="stats"></pre></div>
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">⚔️ DPS METER (PARTY)</h2><button id="btnCopyDps" onclick="copyPartyDps()" style="background:#0F766E;color:#fff;padding:5px 10px;font-size:12px">📋 Sao chép DPS</button></div><pre id="dps">Chưa có dữ liệu Dame / Heal của Party.</pre></div>
 <div class="card"><h2>🗺️ MAP & AVA ROAD</h2><pre id="map"></pre></div>
+<div class="card"><h2>🔍 CHECK (INSPECT)</h2><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect (Y) vào người chơi trong game để lưu Tên, Guild & icon trang bị tại đây.</div></div>
 <button onclick="fetch('/api/reset',{method:'POST'})">Rest phiên</button>
 <script>
 const fmt=n=>(n||0).toLocaleString('en-US');
@@ -252,6 +253,14 @@ async function tick(){
     const p=s.partyDps||[];
     document.getElementById('dps').textContent=p.length?p.map((m,i)=>`${i+1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(m.dps)}/s · ${m.pct}%)${m.healing>0?` | 💚${fmt(m.healing)}`:''}`).join('\n'):'Chưa có dữ liệu Dame / Heal của Party.';
     document.getElementById('map').textContent=s.mapSummaryText||'';
+    const cl=s.checkLog||[];
+    document.getElementById('checkList').innerHTML=cl.length?cl.map(c=>{
+      const ally=c.allianceName?`[${c.allianceName}] `:'';
+      const guild=c.guildName?` · ${ally}${c.guildName}`:'';
+      const ip=c.itemPower>0?` · ${c.itemPower} IP`:'';
+      const icons=(c.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:32px;height:32px;margin-right:4px;border-radius:4px;background:#090D16" title="${u}">`).join('');
+      return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">[${c.timeText}] ${c.playerName}${guild}${ip}</div><div>${icons}</div></div>`;
+    }).join(''):'Bấm Inspect (Y) vào người chơi trong game để lưu Tên, Guild & icon trang bị tại đây.';
   }catch(e){}
 }
 setInterval(tick,1000);tick();

@@ -246,7 +246,7 @@ class FloatingOverlayController(
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val tabLabels = listOf("🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map")
+        val tabLabels = listOf("🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map", "🔍Check")
         val builtTabs = ArrayList<TextView>()
         tabLabels.forEachIndexed { idx, label ->
             val tv = TextView(context).apply {
@@ -711,11 +711,102 @@ class FloatingOverlayController(
                 txtBody?.text = buildDpsText()
                 itemListContainer?.visibility = View.GONE
             }
-            else -> {
+            6 -> {
                 txtBody?.visibility = View.VISIBLE
                 txtBody?.text = buildMapText()
                 itemListContainer?.visibility = View.GONE
             }
+            else -> renderCheckTab()
+        }
+    }
+
+    private fun renderCheckTab() {
+        val logs = SessionTracker.checkLog.take(30)
+        val container = itemListContainer ?: return
+
+        if (logs.isEmpty()) {
+            txtBody?.visibility = View.VISIBLE
+            txtBody?.text = "🔍 Chưa có lịch sử Check.\n👉 Bấm Inspect (Y) vào 1 người chơi trong game để lưu Tên, Guild và icon trang bị tại đây."
+            container.visibility = View.GONE
+            return
+        }
+
+        txtBody?.visibility = View.GONE
+        val sig = buildString {
+            append("CHK:${uiScale}:")
+            for (c in logs) {
+                append("${c.guid}|${c.timeText}|${c.itemPower}|")
+                for (u in c.equipmentUniqueNames) {
+                    val hasIcon = ItemIconLoader.getCached(u) != null
+                    append("$u#$hasIcon,")
+                }
+                append(";")
+            }
+        }
+        container.visibility = View.VISIBLE
+        if (sig == lastItemsSignature) return
+        lastItemsSignature = sig
+
+        container.removeAllViews()
+        container.addView(createSectionHeader("🔍 Lịch sử Inspect (${logs.size}):"))
+        val iconSize = sdp(24).coerceIn(dp(20), dp(30))
+        for (c in logs) {
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(7), dp(6), dp(7), dp(6))
+                background = roundedBg("#990B1120", 8, "#1E2D47")
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            val allyTag = if (c.allianceName.isNotBlank()) "[${c.allianceName}] " else ""
+            val guildTag = if (c.guildName.isNotBlank()) " · $allyTag${c.guildName}" else ""
+            val ipTag = if (c.itemPower > 0) " · ${c.itemPower} IP" else ""
+            val headerTv = TextView(context).apply {
+                text = "[${c.timeText}] ${c.playerName}$guildTag$ipTag"
+                setTextColor(Color.parseColor("#F3D77D"))
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = sp(10.6f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            card.addView(headerTv)
+
+            val iconScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            val iconRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            for (uid in c.equipmentUniqueNames) {
+                val iv = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+                        rightMargin = dp(4)
+                    }
+                }
+                val bmp = ItemIconLoader.getOrLoad(context, uid) {
+                    mainHandler.post {
+                        lastItemsSignature = ""
+                        updateUi()
+                    }
+                }
+                if (bmp != null) {
+                    iv.setImageBitmap(bmp)
+                } else {
+                    iv.background = roundedBg("#1E293B", 5, "#334155")
+                }
+                iconRow.addView(iv)
+            }
+            iconScroll.addView(iconRow)
+            card.addView(iconScroll)
+            container.addView(card)
         }
     }
 

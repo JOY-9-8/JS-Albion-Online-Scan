@@ -84,6 +84,22 @@ object SessionTracker {
         }
     }
 
+    data class CheckEntry(
+        val guid: String,
+        val timeText: String,
+        val playerName: String,
+        val guildName: String,
+        val allianceName: String,
+        val itemPower: Int,
+        val equipmentUniqueNames: List<String>
+    )
+
+    private data class PlayerProfile(
+        val name: String,
+        val guild: String,
+        val alliance: String
+    )
+
     @Volatile private var evLeave = 1
     @Volatile private var evHealthUpdate = 6
     @Volatile private var evInventoryPutItem = 26
@@ -124,6 +140,7 @@ object SessionTracker {
     @Volatile private var opChangeCluster = 41
     @Volatile private var opAuctionGetOffers = 81
     @Volatile private var opAuctionGetRequests = 82
+    @Volatile private var opGetCharacterEquipment = 143
 
     private const val OTA_CONFIG_URL = "https://joy-6apy.onrender.com/api/scan-config"
     private val otaExecutor = Executors.newSingleThreadExecutor()
@@ -163,6 +180,7 @@ object SessionTracker {
     val silverGained = AtomicLong(0L)
     val lootLog = CopyOnWriteArrayList<LootEntry>()
     val chestLog = CopyOnWriteArrayList<ChestEntry>()
+    val checkLog = CopyOnWriteArrayList<CheckEntry>()
     val chestGreenCount = AtomicLong(0L)
     val chestBlueCount = AtomicLong(0L)
     val chestPurpleCount = AtomicLong(0L)
@@ -181,6 +199,7 @@ object SessionTracker {
     @Volatile private var selfInventoryGuid: String = ""
     private val playerNames = ConcurrentHashMap<Long, String>()
     private val playerGuids = ConcurrentHashMap<Long, String>()
+    private val playerProfilesByGuid = ConcurrentHashMap<String, PlayerProfile>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
     private val partyNames = ConcurrentHashMap.newKeySet<String>()
     private val combatStats = ConcurrentHashMap<Long, CombatMemberStats>()
@@ -302,6 +321,7 @@ object SessionTracker {
         chestPurpleCount.set(0L)
         chestGoldCount.set(0L)
         chestByObjectId.clear()
+        checkLog.clear()
         lastOpenedChestId = 0L
         lastOpenedChestMs = 0L
         combatStats.clear()
@@ -398,6 +418,7 @@ object SessionTracker {
                 opChangeCluster -> handleChangeClusterResponse(p)
                 opAuctionGetOffers -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
                 opAuctionGetRequests -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
+                opGetCharacterEquipment -> handleInspectEquipmentResponse(p)
             }
             return
         }
@@ -841,13 +862,72 @@ object SessionTracker {
 
         playerNames[id] = name
         val guidHex = bytesToHex(p[7] as? ByteArray)
-        if (guidHex.isNotEmpty()) playerGuids[id] = guidHex
+        if (guidHex.isNotEmpty()) {
+            playerGuids[id] = guidHex
+            val guild = (p[8] as? String)?.trim().orEmpty()
+            val alliance = (p[51] as? String)?.trim().orEmpty()
+            playerProfilesByGuid[guidHex] = PlayerProfile(name, guild, alliance)
+            if (playerProfilesByGuid.size > 600) playerProfilesByGuid.clear()
+        }
 
         val inParty = isPartyMember(id, name)
         combatStats[id]?.let {
             it.name = name
             it.isParty = inParty
         }
+    }
+
+    private fun extractIntArray(raw: Any?): List<Int> {
+        val out = ArrayList<Int>()
+        when (raw) {
+            is List<*> -> for (el in raw) out.add((el as? Number)?.toInt() ?: 0)
+            is IntArray -> for (v in raw) out.add(v)
+            is ShortArray -> for (v in raw) out.add(v.toInt())
+            is ByteArray -> for (v in raw) out.add(v.toInt() and 0xFF)
+            is LongArray -> for (v in raw) out.add(v.toInt())
+        }
+        return out
+    }
+
+    private fun handleInspectEquipmentResponse(p: Map<Int, Any?>) {
+        val guidHex = bytesToHex(p[0] as? ByteArray)
+        val rawEquip = extractIntArray(p[1])
+        if (rawEquip.isEmpty()) return
+        val ip = ((p[3] as? Number)?.toDouble() ?: 0.0).toInt()
+        val equipNames = ArrayList<String>()
+        for (idx in rawEquip) {
+            if (idx > 0) {
+                val uid = ItemRepository.getUniqueName(idx)
+                if (!uid.isNullOrEmpty()) equipNames.add(uid)
+            }
+        }
+        if (equipNames.isEmpty()) return
+
+        val profile = if (guidHex.isNotEmpty()) playerProfilesByGuid[guidHex] else null
+        val playerName = profile?.name ?: (if (guidHex.length >= 6) "Player #${guidHex.take(6)}" else "Player")
+        val guildName = profile?.guild.orEmpty()
+        val allianceName = profile?.alliance.orEmpty()
+        val keyGuid = guidHex.ifEmpty { playerName }
+
+        checkLog.removeAll { it.guid == keyGuid }
+        checkLog.add(
+            0,
+            CheckEntry(
+                guid = keyGuid,
+                timeText = timeFormat.format(Date()),
+                playerName = playerName,
+                guildName = guildName,
+                allianceName = allianceName,
+                itemPower = ip,
+                equipmentUniqueNames = equipNames
+            )
+        )
+        while (checkLog.size > 40) {
+            checkLog.removeAt(checkLog.lastIndex)
+        }
+        val ipTag = if (ip > 0) " (${ip} IP)" else ""
+        ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")
+        ScanStats.notifyListeners()
     }
 
     private fun handlePartyJoined(p: Map<Int, Any?>) {

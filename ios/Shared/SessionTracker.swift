@@ -95,6 +95,8 @@ public final class SessionTracker {
 
     private var playerNames: [Int64: String] = [:]
     private var playerGuids: [Int64: String] = [:]
+    private var playerProfilesByGuid: [String: (name: String, guild: String, alliance: String)] = [:]
+    private var checkLog: [CheckEntrySnapshot] = []
     private var partyGuids: Set<String> = []
     private var partyNames: Set<String> = []
     private var combatStats: [Int64: CombatStats] = [:]
@@ -191,6 +193,7 @@ public final class SessionTracker {
         chestByObjectId.removeAll()
         chestLeftRangeMs.removeAll()
         chestItemsByObjId.removeAll()
+        checkLog.removeAll()
         lastOpenedChestId = 0
         lastOpenedChestMs = 0
         combatStats.removeAll()
@@ -250,6 +253,7 @@ public final class SessionTracker {
             case 41: handleChangeClusterResponse(p)
             case 81: handleAuctionResponse(p, isRequest: false)
             case 82: handleAuctionResponse(p, isRequest: true)
+            case 143: handleInspectEquipmentResponse(p)
             default: break
             }
             return
@@ -659,15 +663,60 @@ public final class SessionTracker {
         guard let id = int64Val(p[0]),
               let name = (p[1] as? String)?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
         let guidHex = hexStr(p[7])
+        let guild = (p[8] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let alliance = (p[51] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         lock.lock()
         playerNames[id] = name
-        if !guidHex.isEmpty { playerGuids[id] = guidHex }
+        if !guidHex.isEmpty {
+            playerGuids[id] = guidHex
+            playerProfilesByGuid[guidHex] = (name: name, guild: guild, alliance: alliance)
+            if playerProfilesByGuid.count > 600 { playerProfilesByGuid.removeAll() }
+        }
         let inParty = isPartyMemberLocked(id: id, name: name)
         if var st = combatStats[id] {
             st.name = name
             st.isParty = inParty
             combatStats[id] = st
         }
+        lock.unlock()
+    }
+
+    private func handleInspectEquipmentResponse(_ p: [Int: Any]) {
+        let guidHex = hexStr(p[0])
+        var rawEquip = [Int]()
+        if let arr = p[1] as? [Any] {
+            for el in arr { rawEquip.append(intVal(el) ?? 0) }
+        } else if let data = p[1] as? Data {
+            for b in data { rawEquip.append(Int(b)) }
+        }
+        guard !rawEquip.isEmpty else { return }
+        let ip = Int(doubleVal(p[3]) ?? 0)
+        var equipNames = [String]()
+        for idx in rawEquip where idx > 0 {
+            if let uid = ItemRepository.shared.getUniqueName(idx), !uid.isEmpty {
+                equipNames.append(uid)
+            }
+        }
+        guard !equipNames.isEmpty else { return }
+
+        lock.lock()
+        let prof = !guidHex.isEmpty ? playerProfilesByGuid[guidHex] : nil
+        let pName = prof?.name ?? (guidHex.count >= 6 ? "Player #\(guidHex.prefix(6))" : "Player")
+        let keyGuid = guidHex.isEmpty ? pName : guidHex
+        checkLog.removeAll { $0.guid == keyGuid }
+        let entry = CheckEntrySnapshot(
+            guid: keyGuid,
+            timeText: timeNowText(),
+            playerName: pName,
+            guildName: prof?.guild ?? "",
+            allianceName: prof?.alliance ?? "",
+            itemPower: ip,
+            equipmentUniqueNames: equipNames
+        )
+        checkLog.insert(entry, at: 0)
+        if checkLog.count > 40 { checkLog.removeLast() }
+        lastLog = "🔍 Đã lưu Inspect: \(pName)\(ip > 0 ? " (\(ip) IP)" : "")"
+        saveSnapshotLocked(force: true)
         lock.unlock()
     }
 
@@ -1204,6 +1253,7 @@ public final class SessionTracker {
         snap.otherDps = Array(otherList)
 
         snap.mapSummaryText = MapRepository.shared.buildMapSummaryText()
+        snap.checkLog = Array(checkLog.prefix(30))
         snap.updatedAtMs = now
         SharedStore.saveSnapshot(snap)
     }

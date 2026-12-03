@@ -18,7 +18,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     private var pipController: AVPictureInPictureController?
     private var renderTimer: Timer?
     private var textProvider: (() -> (String, [String], Int))?
-    private let shortTabNames = ["Chợ", "Gath", "Loot", "Chest", "Fame", "DPS", "Map"]
+    private let shortTabNames = ["Chợ", "Gath", "Loot", "Chest", "Fame", "DPS", "Map", "Check"]
 
     override init() {
         super.init()

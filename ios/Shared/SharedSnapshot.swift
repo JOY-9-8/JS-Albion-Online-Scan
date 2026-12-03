@@ -56,6 +56,17 @@ public struct CombatMemberSnapshot: Codable, Identifiable {
     public let pct: Int
 }
 
+public struct CheckEntrySnapshot: Codable, Identifiable {
+    public var id: String { guid }
+    public let guid: String
+    public let timeText: String
+    public let playerName: String
+    public let guildName: String
+    public let allianceName: String
+    public let itemPower: Int
+    public let equipmentUniqueNames: [String]
+}
+
 public struct DailyRecordSnapshot: Codable, Identifiable {
     public var id: String { date }
     public let date: String
@@ -103,6 +114,7 @@ public struct LiveScanSnapshot: Codable {
     public var otherDps: [CombatMemberSnapshot] = []
 
     public var mapSummaryText: String = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn."
+    public var checkLog: [CheckEntrySnapshot]? = []
     public var dailyHistory: [DailyRecordSnapshot]? = nil
     public var updatedAtMs: Int64 = 0
 }
