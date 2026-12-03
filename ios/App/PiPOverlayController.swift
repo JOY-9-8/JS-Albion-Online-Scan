@@ -22,6 +22,27 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     private let iconLock = NSLock()
     private var iconCache: [String: UIImage] = [:]
     private var iconInFlight: Set<String> = []
+    private lazy var iconSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.httpMaximumConnectionsPerHost = 12
+        cfg.requestCachePolicy = .returnCacheDataElseLoad
+        cfg.urlCache = URLCache(memoryCapacity: 24 * 1024 * 1024, diskCapacity: 60 * 1024 * 1024, diskPath: "albion_icons_cache")
+        cfg.timeoutIntervalForRequest = 4.0
+        return URLSession(configuration: cfg)
+    }()
+
+    func prefetchIcons(for checks: [CheckEntrySnapshot]) {
+        for c in checks.prefix(5) {
+            for uid in c.equipmentUniqueNames { _ = getCachedIcon(uid, isSpell: false) }
+            if let spells = c.activeSpellUniqueNames {
+                for raw in spells {
+                    let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+                    let spUid = parts.count == 2 ? parts[1] : raw
+                    _ = getCachedIcon(spUid, isSpell: true)
+                }
+            }
+        }
+    }
 
     private func getCachedIcon(_ uniqueName: String, isSpell: Bool = false) -> UIImage? {
         guard !uniqueName.isEmpty else { return nil }
@@ -39,13 +60,13 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
             ? "https://render.albiononline.com/v1/spell/\(uniqueName).png?size=64"
             : "https://render.albiononline.com/v1/item/\(uniqueName).png?size=64"
         if shouldFetch, let url = URL(string: urlStr) {
-            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            iconSession.dataTask(with: url) { [weak self] data, _, _ in
                 guard let self = self else { return }
                 let loaded = data.flatMap { UIImage(data: $0) }
                 self.iconLock.lock()
                 self.iconInFlight.remove(cacheKey)
                 if let img = loaded {
-                    if self.iconCache.count > 260 { self.iconCache.removeAll() }
+                    if self.iconCache.count > 400 { self.iconCache.removeAll() }
                     self.iconCache[cacheKey] = img
                 }
                 self.iconLock.unlock()

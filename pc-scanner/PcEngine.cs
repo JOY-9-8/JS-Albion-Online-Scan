@@ -1052,7 +1052,7 @@ public sealed class PcEngine
                 if (_playerProfilesByGuid.Count > 600) _playerProfilesByGuid.Clear();
                 var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(40)));
                 if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
-                var sp = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(43)));
+                var sp = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 43, 40));
                 if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
                 foreach (var ch in _checkLog) if (ch.Guid == guid) ch.LeftRangeAtMs = 0;
             }
@@ -1069,9 +1069,26 @@ public sealed class PcEngine
             if (!_playerGuids.TryGetValue(id.Value, out var guid) || guid.Length == 0) return;
             var eq = ResolveEquipmentUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(2)));
             if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
-            var sp = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(7)));
+            var sp = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 7, 2));
             if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
         }
+    }
+
+    private List<int> FindSpellArrayLocked(Dictionary<int, object?> p, int preferredKey, int equipKey)
+    {
+        var pref = ExtractIntList(p.GetValueOrDefault(preferredKey));
+        if (pref.Count >= 6 && pref.Any(v => v > 0 && _spells.ContainsKey(v))) return pref;
+        foreach (var kv in p)
+        {
+            if (kv.Key == equipKey || kv.Key == 0 || kv.Key == 252 || kv.Key == 253) continue;
+            var arr = ExtractIntList(kv.Value);
+            if (arr.Count is >= 6 and <= 20)
+            {
+                int hits = arr.Count(v => v > 0 && _spells.ContainsKey(v));
+                if (hits >= 2) return arr;
+            }
+        }
+        return pref;
     }
 
     private List<string> ResolveActiveSpellUniqueNamesLocked(List<int> rawSpells)
@@ -1084,6 +1101,7 @@ public sealed class PcEngine
             ("🪖", 4), ("🪖", 8),
             ("🥋", 3), ("🥋", 7),
             ("🥾", 5), ("🥾", 9),
+            ("🎒", 10), ("🐎", 11),
             ("🧪", 12), ("🍖", 13)
         };
         foreach (var (tag, slot) in orderedSlots)
@@ -1178,8 +1196,7 @@ public sealed class PcEngine
         lock (_lock)
         {
             var equipNames = ResolveEquipmentUniqueNamesLocked(rawEquip);
-            var spellNames = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(2)));
-            if (spellNames.Count == 0) spellNames = ResolveActiveSpellUniqueNamesLocked(ExtractIntList(p.GetValueOrDefault(4)));
+            var spellNames = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 2, 1));
             if (equipNames.Count == 0 && (guid.Length == 0 || !_playerProfilesByGuid.ContainsKey(guid))) return;
             RecordManualInspectLocked(guid, null, equipNames, spellNames, ip);
         }

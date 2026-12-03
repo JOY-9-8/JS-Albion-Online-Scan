@@ -17,10 +17,10 @@ import java.util.concurrent.Executors
  */
 object ItemIconLoader {
 
-    private val memoryCache = object : LruCache<String, Bitmap>(320) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(400) {}
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val failedKeys = ConcurrentHashMap.newKeySet<String>()
-    private val executor = Executors.newFixedThreadPool(8)
+    private val executor = Executors.newFixedThreadPool(12)
 
     private fun safeFileName(uniqueName: String): String {
         return uniqueName.replace(Regex("[^A-Za-z0-9_@-]"), "_") + ".png"

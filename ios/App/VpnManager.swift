@@ -204,7 +204,7 @@ final class VpnManager: ObservableObject {
     }
 
     private func startPolling() {
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.30, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             if self.usePcHotspot {
                 if self.pcPollingActive { self.pollPcOnce() }

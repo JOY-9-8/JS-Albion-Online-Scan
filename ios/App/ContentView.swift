@@ -87,6 +87,11 @@ struct ContentView: View {
                 activeTab = (activeTab + delta + tabs.count) % tabs.count
             }
         }
+        .onChange(of: vpn.snapshot.updatedAtMs) { _ in
+            if let checks = vpn.snapshot.checkLog, !checks.isEmpty {
+                pip.prefetchIcons(for: checks)
+            }
+        }
     }
 
     private var compactAndroidOverlayView: some View {

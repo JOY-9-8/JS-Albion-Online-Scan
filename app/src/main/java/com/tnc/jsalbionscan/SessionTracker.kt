@@ -906,7 +906,7 @@ object SessionTracker {
             if (playerProfilesByGuid.size > 600) playerProfilesByGuid.clear()
             val eq = resolveEquipmentUniqueNames(extractIntArray(p[40]))
             if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
-            val sp = resolveActiveSpellUniqueNames(extractIntArray(p[43]))
+            val sp = resolveActiveSpellUniqueNames(findSpellArray(p, 43, 40))
             if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
             for (c in checkLog) {
                 if (c.guid == guidHex) c.leftRangeAtMs = 0L
@@ -925,19 +925,34 @@ object SessionTracker {
         val guidHex = playerGuids[id] ?: return
         val eq = resolveEquipmentUniqueNames(extractIntArray(p[2]))
         if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
-        val sp = resolveActiveSpellUniqueNames(extractIntArray(p[7]))
+        val sp = resolveActiveSpellUniqueNames(findSpellArray(p, 7, 2))
         if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
+    }
+
+    private fun findSpellArray(p: Map<Int, Any?>, preferredKey: Int, equipKey: Int): List<Int> {
+        val pref = extractIntArray(p[preferredKey])
+        if (pref.size >= 6 && pref.any { it > 0 && !ItemRepository.getSpellUniqueName(it).isNullOrEmpty() }) {
+            return pref
+        }
+        for ((k, v) in p) {
+            if (k == equipKey || k == 0 || k == 252 || k == 253) continue
+            val arr = extractIntArray(v)
+            if (arr.size in 6..20) {
+                val hits = arr.count { it > 0 && !ItemRepository.getSpellUniqueName(it).isNullOrEmpty() }
+                if (hits >= 2) return arr
+            }
+        }
+        return pref
     }
 
     private fun resolveActiveSpellUniqueNames(rawSpells: List<Int>): List<String> {
         val out = ArrayList<String>()
-        // Mapping chuẩn Albion: 0,1,2=Q,W,E (Vũ khí), 6=Passive Vũ khí; 4=D (Nón), 8=Passive Nón;
-        // 3=R (Áo), 7=Passive Áo; 5=F (Giày), 9=Passive Giày; 12=Potion; 13=Food
         val orderedSlots = listOf(
             "⚔️" to 0, "⚔️" to 1, "⚔️" to 2, "⚔️" to 6,
             "🪖" to 4, "🪖" to 8,
             "🥋" to 3, "🥋" to 7,
             "🥾" to 5, "🥾" to 9,
+            "🎒" to 10, "🐎" to 11,
             "🧪" to 12, "🍖" to 13
         )
         val seen = HashSet<String>()
@@ -1042,9 +1057,7 @@ object SessionTracker {
     private fun handleInspectEquipmentResponse(p: Map<Int, Any?>) {
         val guidHex = bytesToHex(p[0] as? ByteArray)
         val equipNames = resolveEquipmentUniqueNames(extractIntArray(p[1]))
-        val spellNames = resolveActiveSpellUniqueNames(extractIntArray(p[2])).ifEmpty {
-            resolveActiveSpellUniqueNames(extractIntArray(p[4]))
-        }
+        val spellNames = resolveActiveSpellUniqueNames(findSpellArray(p, 2, 1))
         val ip = ((p[3] as? Number)?.toDouble() ?: (p[2] as? Number)?.toDouble() ?: 0.0).toInt()
         if (equipNames.isEmpty() && (guidHex.isEmpty() || !playerProfilesByGuid.containsKey(guidHex))) return
         recordManualInspect(guidHex, null, equipNames, spellNames, ip)

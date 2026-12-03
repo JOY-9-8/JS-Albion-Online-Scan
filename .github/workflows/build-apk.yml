@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.17.1"
-          body: "Signed Release APK v2.17.1 - Hien day du skill active & passive khi Inspect va phan nhom ro theo tung trang bi (Vu khi, Non, Ao, Giay, Potion, Food)"
+          name: "JS Albion Online Scan v2.17.2"
+          body: "Signed Release APK v2.17.2 - Quet day du 14 o Skill (tu dong tim dung mang skill), tai truoc icon 12 luong song song va luu cache o cung giup hien Skill & Gear gan nhu tuc thi"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

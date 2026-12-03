@@ -688,7 +688,7 @@ public final class SessionTracker {
             if playerProfilesByGuid.count > 600 { playerProfilesByGuid.removeAll() }
             let eq = resolveEquipmentUniqueNamesLocked(extractIntArray(p[40]))
             if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
-            let sp = resolveActiveSpellUniqueNames(extractIntArray(p[43]))
+            let sp = resolveActiveSpellUniqueNames(findSpellArray(p, preferredKey: 43, equipKey: 40))
             if !sp.isEmpty { playerSpellsByGuid[guidHex] = sp }
             checkLeftRangeMs.removeValue(forKey: guidHex)
         }
@@ -707,10 +707,26 @@ public final class SessionTracker {
         if let guidHex = playerGuids[id], !guidHex.isEmpty {
             let eq = resolveEquipmentUniqueNamesLocked(extractIntArray(p[2]))
             if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
-            let sp = resolveActiveSpellUniqueNames(extractIntArray(p[7]))
+            let sp = resolveActiveSpellUniqueNames(findSpellArray(p, preferredKey: 7, equipKey: 2))
             if !sp.isEmpty { playerSpellsByGuid[guidHex] = sp }
         }
         lock.unlock()
+    }
+
+    private func findSpellArray(_ p: [Int: Any], preferredKey: Int, equipKey: Int) -> [Int] {
+        let pref = extractIntArray(p[preferredKey])
+        if pref.count >= 6 && pref.contains(where: { $0 > 0 && !(ItemRepository.shared.getSpellUniqueName($0) ?? "").isEmpty }) {
+            return pref
+        }
+        for (k, v) in p {
+            if k == equipKey || k == 0 || k == 252 || k == 253 { continue }
+            let arr = extractIntArray(v)
+            if arr.count >= 6 && arr.count <= 20 {
+                let hits = arr.filter { $0 > 0 && !(ItemRepository.shared.getSpellUniqueName($0) ?? "").isEmpty }.count
+                if hits >= 2 { return arr }
+            }
+        }
+        return pref
     }
 
     private func resolveActiveSpellUniqueNames(_ rawSpells: [Int]) -> [String] {
@@ -721,6 +737,7 @@ public final class SessionTracker {
             ("🪖", 4), ("🪖", 8),
             ("🥋", 3), ("🥋", 7),
             ("🥾", 5), ("🥾", 9),
+            ("🎒", 10), ("🐎", 11),
             ("🧪", 12), ("🍖", 13)
         ]
         for (tag, slot) in orderedSlots {
@@ -815,8 +832,7 @@ public final class SessionTracker {
         let ip = Int(doubleVal(p[3]) ?? doubleVal(p[2]) ?? 0)
         lock.lock()
         let equipNames = resolveEquipmentUniqueNamesLocked(rawEquip)
-        var spellNames = resolveActiveSpellUniqueNames(extractIntArray(p[2]))
-        if spellNames.isEmpty { spellNames = resolveActiveSpellUniqueNames(extractIntArray(p[4])) }
+        let spellNames = resolveActiveSpellUniqueNames(findSpellArray(p, preferredKey: 2, equipKey: 1))
         if equipNames.isEmpty && (guidHex.isEmpty || playerProfilesByGuid[guidHex] == nil) {
             lock.unlock()
             return
