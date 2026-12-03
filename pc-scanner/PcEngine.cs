@@ -800,8 +800,8 @@ public sealed class PcEngine
     private string CurrentCompassDirectionLocked()
     {
         if (!_hasSelfPos) return "";
-        double east = _selfPosX - _selfPosY;
-        double north = _selfPosX + _selfPosY;
+        double east = _selfPosX + _selfPosY;
+        double north = _selfPosY - _selfPosX;
         if (Math.Sqrt(east * east + north * north) < 55.0) return "Giữa map";
         double deg = Math.Atan2(north, east) * 180.0 / Math.PI;
         if (deg < 0) deg += 360.0;

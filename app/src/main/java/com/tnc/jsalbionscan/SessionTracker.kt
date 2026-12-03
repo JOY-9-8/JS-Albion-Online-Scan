@@ -659,8 +659,8 @@ object SessionTracker {
 
     private fun currentCompassDirection(): String {
         if (!hasSelfPos) return ""
-        val east = selfPosX - selfPosY
-        val north = selfPosX + selfPosY
+        val east = selfPosX + selfPosY
+        val north = selfPosY - selfPosX
         if (kotlin.math.hypot(east, north) < 55.0) return "Giữa map"
         var deg = Math.toDegrees(kotlin.math.atan2(north, east))
         if (deg < 0.0) deg += 360.0

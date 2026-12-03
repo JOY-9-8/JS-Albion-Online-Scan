@@ -496,8 +496,8 @@ public final class SessionTracker {
 
     private func currentCompassDirectionLocked() -> String {
         guard hasSelfPos else { return "" }
-        let east = selfPosX - selfPosY
-        let north = selfPosX + selfPosY
+        let east = selfPosX + selfPosY
+        let north = selfPosY - selfPosX
         if hypot(east, north) < 55.0 { return "Giữa map" }
         var deg = atan2(north, east) * 180.0 / Double.pi
         if deg < 0 { deg += 360.0 }

@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.20.0"
-          body: "Signed Release APK v2.20.0 - He thong Dang nhap / Dang ky tai khoan (tang 24h dung thu mien phi cho thiet bi moi) & gia han qua Discord Bot /appuser"
+          name: "JS Albion Online Scan v2.20.1"
+          body: "Signed Release APK v2.20.1 - Sua chuan goc xoay la ban minimap -45 do (khop 100% N/S/E/W/NE/NW/SE/SW theo toa do thuc te trong game)"
           files: JS-Albion-Online-Scan.apk
           make_latest: true
