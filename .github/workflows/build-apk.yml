@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.10.2"
-          body: "Signed Release APK v2.10.2 - Sua gon nhan Pham chat ruong chuan: Green / Blue / Purple / Gold"
+          name: "JS Albion Online Scan v2.11.0"
+          body: "Signed Release APK v2.11.0 - Nang cap thong minh phan Map: Duong an toan uu tien HO, Smuggler's Den, Rest, Portal, City va sap xep loi ra tu an toan -> nguy hiem"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

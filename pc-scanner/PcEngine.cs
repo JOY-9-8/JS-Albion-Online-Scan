@@ -133,6 +133,8 @@ public sealed class PcEngine
     private readonly Dictionary<string, string> _zoneByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AvaLink> _avaLinks = new();
     private readonly HashSet<string> _brecilienZones = new();
+    private readonly HashSet<string> _hideoutZones = new();
+    private readonly Dictionary<string, string> _denByParent = new();
 
     private readonly Dictionary<string, DailyRecordDto> _daily = new();
     private readonly string _dailyFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_daily_30d.json");
@@ -262,6 +264,11 @@ public sealed class PcEngine
             {
                 _zones[id] = new ZoneNode(id, name, type, tier, g, b, y, spots, neighbors);
                 _zoneByName[name] = id;
+                if (type == "DEN" && id.StartsWith("BLACKBANK-", StringComparison.Ordinal))
+                {
+                    var pid = id["BLACKBANK-".Length..];
+                    if (pid.Length > 0) _denByParent[pid] = id;
+                }
             }
         }
     }
@@ -1050,13 +1057,21 @@ public sealed class PcEngine
 
     private ZoneNode? OnEnteredClusterLocked(string? raw)
     {
-        var newId = FindClusterIdLocked(raw);
+        var r = raw?.Trim() ?? "";
+        if (r.Contains("HIDEOUT", StringComparison.OrdinalIgnoreCase) && _currentClusterId.Length > 0)
+        {
+            _hideoutZones.Add(_currentClusterId);
+            return _zones.GetValueOrDefault(_currentClusterId);
+        }
+        var newId = FindClusterIdLocked(r);
         if (newId == null || !_zones.TryGetValue(newId, out var newNode)) return null;
         if (_currentClusterId.Length > 0 && _currentClusterId != newId)
         {
             _zones.TryGetValue(_currentClusterId, out var prevNode);
-            bool isStatic = prevNode?.Neighbors.Contains(newId) == true || newNode.Neighbors.Contains(_currentClusterId);
-            if (prevNode?.Type == "AVA" || newNode.Type == "AVA" || (!isStatic && prevNode != null && prevNode.Type != "CITY" && newNode.Type != "CITY"))
+            bool isStatic = prevNode?.Neighbors.Contains(newId) == true || newNode.Neighbors.Contains(_currentClusterId) || _denByParent.GetValueOrDefault(_currentClusterId) == newId || _denByParent.GetValueOrDefault(newId) == _currentClusterId;
+            bool prevSafe = prevNode?.Type is "CITY" or "PORTAL" or "REST" or "DEN";
+            bool newSafe = newNode.Type is "CITY" or "PORTAL" or "REST" or "DEN";
+            if (prevNode?.Type == "AVA" || newNode.Type == "AVA" || (!isStatic && prevNode != null && !prevSafe && !newSafe))
                 RecordAvaLinkLocked(_currentClusterId, newId);
             if (prevNode?.Type == "AVA" && IsBrecilienLocked(newId)) _brecilienZones.Add(_currentClusterId);
             else if (newNode.Type == "AVA" && IsBrecilienLocked(_currentClusterId)) _brecilienZones.Add(newId);
@@ -1075,7 +1090,8 @@ public sealed class PcEngine
         _avaLinks[key] = new AvaLink(a, b, now, now + 8L * 3600 * 1000);
     }
 
-    private static string ZoneBadge(string t) => t switch { "CITY" => "🏙️", "BLUE" => "🔵", "YELLOW" => "🟡", "RED" => "🔴", "BLACK" => "⚫", "AVA" => "🟣", "STATIC" => "⚔️", _ => "🗺️" };
+    private static string ZoneBadge(string t) => t switch { "HO" => "🏠", "CITY" => "🏙️", "PORTAL" => "🌀", "REST" => "🏕️", "DEN" => "🏴", "BLUE" => "🔵", "YELLOW" => "🟡", "RED" => "🔴", "BLACK" => "⚫", "AVA" => "🟣", "STATIC" => "⚔️", _ => "🗺️" };
+    private int SafetyPriorityLocked(ZoneNode z) => _hideoutZones.Contains(z.Id) ? 0 : z.Type switch { "CITY" => 1, "PORTAL" => 2, "REST" => 3, "DEN" => 4, "BLUE" => 5, "YELLOW" => 6, "AVA" => 7, "RED" => 8, "BLACK" => 9, "STATIC" => 98, _ => 99 };
     private static string ResIcon(string r) => r switch { "Ore" => "⛏️", "Wood" => "🪵", "Fiber" => "🌿", "Hide" => "🦊", "Stone" => "🪨", _ => "📦" };
 
     private string BuildMapSummaryLocked()
@@ -1102,14 +1118,26 @@ public sealed class PcEngine
             sb.AppendLine($"  🌀 Cổng Brecilien: {(hasBrec ? "✅ CÓ cổng về Brecilien" : "❌ Chưa thấy trong map")}");
         }
 
-        var cityRoute = FindSafePathLocked(_currentClusterId, z => z.Type == "CITY");
-        var safeRoute = FindSafePathLocked(_currentClusterId, z => z.Type is "BLUE" or "YELLOW");
-        if (cityRoute != null || safeRoute != null)
+        var candidates = new List<(string Label, string Dest, int Hops, string Chain)>();
+        if (_hideoutZones.Count > 0 && FindSafePathLocked(_currentClusterId, z => _hideoutZones.Contains(z.Id)) is { } hoR)
+            candidates.Add(("🏠 Về HO gần nhất", hoR.Dest, hoR.Hops, hoR.Chain));
+        if (FindSafePathLocked(_currentClusterId, z => z.Type == "DEN") is { } denR)
+            candidates.Add(("🏴 Về Den gần nhất", denR.Dest, denR.Hops, denR.Chain));
+        if (FindSafePathLocked(_currentClusterId, z => z.Type == "REST") is { } restR)
+            candidates.Add(("🏕️ Về Rest gần nhất", restR.Dest, restR.Hops, restR.Chain));
+        if (FindSafePathLocked(_currentClusterId, z => z.Type is "PORTAL" or "CITY") is { } cityR)
+            candidates.Add((cityR.Chain.Contains("🌀") ? "🌀 Về Portal gần nhất" : "🏙️ Về City gần nhất", cityR.Dest, cityR.Hops, cityR.Chain));
+        if (FindSafePathLocked(_currentClusterId, z => z.Type is "BLUE" or "YELLOW") is { } safeR)
+            candidates.Add(("🛡️ Về vùng Xanh / Vàng", safeR.Dest, safeR.Hops, safeR.Chain));
+
+        var seenDest = new HashSet<string>();
+        var topRoutes = candidates.OrderBy(x => x.Hops).Where(x => seenDest.Add(x.Dest)).Take(3).ToList();
+        if (topRoutes.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine("🛡️ TUYẾN ĐƯỜNG AN TOÀN:");
-            if (cityRoute != null) sb.AppendLine($"🏙️ Về Thành / Rest ({cityRoute.Value.Hops} map):\n  {cityRoute.Value.Chain}");
-            if (safeRoute != null && safeRoute.Value.Dest != cityRoute?.Dest) sb.AppendLine($"🛡️ Về vùng Xanh / Vàng ({safeRoute.Value.Hops} map):\n  {safeRoute.Value.Chain}");
+            sb.AppendLine("🛡️ TUYẾN ĐƯỜNG AN TOÀN NHẤT:");
+            foreach (var r in topRoutes)
+                sb.AppendLine($"{r.Label} ({(r.Hops == 0 ? "đang an toàn" : $"{r.Hops} map")}):\n  {r.Chain}");
         }
 
         var directAva = _avaLinks.Values
@@ -1128,16 +1156,18 @@ public sealed class PcEngine
             }
         }
 
-        if (node.Neighbors.Count > 0)
+        var nIds = new HashSet<string>(node.Neighbors);
+        if (_denByParent.TryGetValue(_currentClusterId, out var localDen)) nIds.Add(localDen);
+        var sortedN = nIds.Where(id => _zones.ContainsKey(id)).Select(id => _zones[id]).OrderBy(SafetyPriorityLocked).ToList();
+        if (sortedN.Count > 0)
         {
             var ow = new List<string>(); var statics = new List<string>();
-            foreach (var nid in node.Neighbors)
+            foreach (var n in sortedN)
             {
-                if (!_zones.TryGetValue(nid, out var n)) continue;
                 if (n.Type == "STATIC") statics.Add($"Static: {n.Name}{(n.Tier.Length > 0 ? $" ({n.Tier})" : "")}");
-                else if (n.Type != "OTHER") ow.Add($"{ZoneBadge(n.Type)}{n.Name}");
+                else if (n.Type != "OTHER") ow.Add($"{(_hideoutZones.Contains(n.Id) ? "🏠" : ZoneBadge(n.Type))}{n.Name}");
             }
-            if (ow.Count > 0) { sb.AppendLine(); sb.AppendLine($"🚪 Cổng Open World: {string.Join(", ", ow.Take(6))}"); }
+            if (ow.Count > 0) { sb.AppendLine(); sb.AppendLine($"🚪 Lối ra (xếp theo độ an toàn): {string.Join(", ", ow.Take(6))}"); }
             if (statics.Count > 0) sb.Append($"⚔️ {string.Join(" · ", statics)}");
         }
         return sb.ToString().TrimEnd();
@@ -1170,10 +1200,12 @@ public sealed class PcEngine
             if (!_zones.TryGetValue(id, out var cur)) continue;
             if (id != startId && isGoal(cur)) { found = id; break; }
 
-            foreach (var nid in cur.Neighbors)
+            var allStatic = new List<string>(cur.Neighbors);
+            if (_denByParent.TryGetValue(id, out var dId)) allStatic.Add(dId);
+            foreach (var nid in allStatic)
             {
                 if (!_zones.TryGetValue(nid, out var nn) || nn.Type is "STATIC" or "OTHER") continue;
-                int nc = cost + (nn.Type is "CITY" or "BLUE" or "YELLOW" ? 1 : nn.Type == "AVA" ? 2 : nn.Type == "RED" ? 3 : 4);
+                int nc = cost + (nn.Type is "CITY" or "PORTAL" or "REST" or "DEN" or "BLUE" or "YELLOW" ? 1 : nn.Type == "AVA" ? 2 : nn.Type == "RED" ? 3 : 4);
                 if (nc < dist.GetValueOrDefault(nid, int.MaxValue)) { dist[nid] = nc; parent[nid] = (id, false); pq.Enqueue((nid, nc, hops + 1), (nc, hops + 1)); }
             }
             if (avaAdj.TryGetValue(id, out var al))

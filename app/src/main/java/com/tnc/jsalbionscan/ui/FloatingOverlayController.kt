@@ -943,12 +943,12 @@ class FloatingOverlayController(
             }
         }
 
-        // 4) Tách riêng Cổng Open World và Static Dungeon
-        if (curNode.staticNeighbors.isNotEmpty()) {
+        // 4) Tách riêng Cổng Open World (sắp xếp từ AN TOÀN nhất -> NGUY HIỂM nhất) và Static Dungeon
+        val smartNeighbors = MapRepository.getSmartNeighbors(curId)
+        if (smartNeighbors.isNotEmpty()) {
             val openWorldExits = ArrayList<String>()
             val staticExits = ArrayList<String>()
-            for (nid in curNode.staticNeighbors) {
-                val n = MapRepository.getZone(nid) ?: continue
+            for (n in smartNeighbors) {
                 when (n.type) {
                     "STATIC" -> {
                         val t = if (n.tier.isNotEmpty()) " (${n.tier})" else ""
@@ -956,13 +956,14 @@ class FloatingOverlayController(
                     }
                     "OTHER" -> continue
                     else -> {
-                        openWorldExits.add("${MapRepository.getZoneBadge(n.type)}${n.name}")
+                        val b = if (MapRepository.isHideoutZone(n.id)) "🏠" else MapRepository.getZoneBadge(n.type)
+                        openWorldExits.add("$b${n.name}")
                     }
                 }
             }
             if (openWorldExits.isNotEmpty()) {
                 sb.appendLine()
-                sb.appendLine("🚪 Cổng Open World: ${openWorldExits.take(6).joinToString(", ")}")
+                sb.appendLine("🚪 Lối ra (xếp theo độ an toàn): ${openWorldExits.take(6).joinToString(", ")}")
             }
             if (staticExits.isNotEmpty()) {
                 sb.append("⚔️ ${staticExits.joinToString(" · ")}")

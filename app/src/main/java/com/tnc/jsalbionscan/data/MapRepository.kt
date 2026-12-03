@@ -59,12 +59,15 @@ object MapRepository {
 
     private const val PREFS_NAME = "js_albion_ava_map_prefs"
     private const val KEY_AVA_LINKS = "ava_links_json"
+    private const val KEY_HO_ZONES = "ho_zones_json"
     private const val DEFAULT_AVA_TTL_MS = 8L * 60L * 60L * 1000L // 8 giờ
 
     private val zonesById = ConcurrentHashMap<String, ZoneNode>()
     private val zoneIdByLowerName = ConcurrentHashMap<String, String>()
     private val avaLinks = ConcurrentHashMap<String, AvaLink>() // key = sorted "idA|idB"
     private val brecilienPortalZones = ConcurrentHashMap.newKeySet<String>()
+    private val hideoutZones = ConcurrentHashMap.newKeySet<String>()
+    private val denByParentZone = ConcurrentHashMap<String, String>()
     private val loaded = AtomicBoolean(false)
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
@@ -126,10 +129,15 @@ object MapRepository {
                             if (id.isEmpty() || name.isEmpty()) continue
                             zonesById[id] = ZoneNode(id, name, type, tier, g, b, y, spots, neighbors)
                             zoneIdByLowerName[name.lowercase()] = id
+                            if (type == "DEN" && id.startsWith("BLACKBANK-")) {
+                                val parentId = id.removePrefix("BLACKBANK-")
+                                if (parentId.isNotEmpty()) denByParentZone[parentId] = id
+                            }
                         }
                     }
                 }
                 loadPersistedLinks(ctx)
+                loadHideoutZones(ctx)
             } catch (_: Exception) {
             }
         }
@@ -167,16 +175,22 @@ object MapRepository {
     }
 
     fun onEnteredCluster(rawCluster: String?): ZoneNode? {
-        val newId = findClusterId(rawCluster) ?: return null
+        val raw = rawCluster?.trim().orEmpty()
+        if (raw.contains("HIDEOUT", ignoreCase = true) && currentClusterId.isNotEmpty()) {
+            markHideoutZone(currentClusterId)
+            return zonesById[currentClusterId]
+        }
+        val newId = findClusterId(raw) ?: return null
         val newNode = zonesById[newId] ?: return null
         val prevId = currentClusterId
 
         if (prevId.isNotEmpty() && prevId != newId) {
             val prevNode = zonesById[prevId]
             val isStaticNeighbor = prevNode?.staticNeighbors?.contains(newId) == true ||
-                newNode.staticNeighbors.contains(prevId)
+                newNode.staticNeighbors.contains(prevId) ||
+                denByParentZone[prevId] == newId || denByParentZone[newId] == prevId
             val involvesAva = prevNode?.type == "AVA" || newNode.type == "AVA"
-            if (involvesAva || (!isStaticNeighbor && prevNode != null && prevNode.type != "CITY" && newNode.type != "CITY")) {
+            if (involvesAva || (!isStaticNeighbor && prevNode != null && !isSafeHavenType(prevNode.type) && !isSafeHavenType(newNode.type))) {
                 recordAvaLink(prevId, newId)
             }
             if (prevNode?.type == "AVA" && isBrecilienId(newId)) {
@@ -191,6 +205,18 @@ object MapRepository {
         currentZoneType = newNode.type
         return newNode
     }
+
+    fun markHideoutZone(clusterId: String) {
+        if (clusterId.isBlank()) return
+        if (hideoutZones.add(clusterId)) {
+            persistHideoutZonesAsync()
+        }
+    }
+
+    fun isHideoutZone(clusterId: String): Boolean = hideoutZones.contains(clusterId)
+
+    private fun isSafeHavenType(type: String): Boolean =
+        type == "CITY" || type == "PORTAL" || type == "REST" || type == "DEN"
 
     fun onSawTunnelExit(params: Map<Int, Any?>): String? {
         val curId = currentClusterId
@@ -275,7 +301,11 @@ object MapRepository {
     }
 
     fun getZoneBadge(type: String): String = when (type) {
+        "HO" -> "🏠"
         "CITY" -> "🏙️"
+        "PORTAL" -> "🌀"
+        "REST" -> "🏕️"
+        "DEN" -> "🏴"
         "BLUE" -> "🔵"
         "YELLOW" -> "🟡"
         "RED" -> "🔴"
@@ -283,6 +313,31 @@ object MapRepository {
         "AVA" -> "🟣"
         "STATIC" -> "⚔️"
         else -> "🗺️"
+    }
+
+    fun safetyPriority(node: ZoneNode): Int {
+        if (hideoutZones.contains(node.id)) return 0
+        return when (node.type) {
+            "CITY" -> 1
+            "PORTAL" -> 2
+            "REST" -> 3
+            "DEN" -> 4
+            "BLUE" -> 5
+            "YELLOW" -> 6
+            "AVA" -> 7
+            "RED" -> 8
+            "BLACK" -> 9
+            "STATIC" -> 98
+            else -> 99
+        }
+    }
+
+    fun getSmartNeighbors(clusterId: String): List<ZoneNode> {
+        val cur = zonesById[clusterId] ?: return emptyList()
+        val ids = LinkedHashSet<String>()
+        ids.addAll(cur.staticNeighbors)
+        denByParentZone[clusterId]?.let { ids.add(it) }
+        return ids.mapNotNull { zonesById[it] }.sortedBy { safetyPriority(it) }
     }
 
     fun getResourceIcon(resource: String): String = when (resource) {
@@ -324,7 +379,7 @@ object MapRepository {
     private fun hopCost(type: String, viaAva: Boolean): Int {
         if (viaAva) return 2
         return when (type) {
-            "CITY", "BLUE", "YELLOW" -> 1
+            "CITY", "PORTAL", "REST", "DEN", "BLUE", "YELLOW" -> 1
             "AVA" -> 2
             "RED" -> 3
             "BLACK" -> 4
@@ -333,23 +388,39 @@ object MapRepository {
     }
 
     /**
-     * Tìm tuyến đường thoát gank an toàn nhất từ map hiện tại:
-     * - TUYỆT ĐỐI KHÔNG đi qua Static Dungeon (STATIC) hoặc vùng không hợp lệ (OTHER).
+     * Tìm & sắp xếp thông minh top 3 tuyến đường thoát gank an toàn nhất:
+     * Ưu tiên HO (Hideout) · Den (Smuggler's Den) · Rest · Portal · City · Blue/Yellow.
+     * TUYỆT ĐỐI KHÔNG đi qua Static Dungeon (STATIC).
      */
     fun findSafeEscapeRoutes(startId: String = currentClusterId): List<SafeRoute> {
         pruneExpiredLinks()
         if (startId.isBlank() || !zonesById.containsKey(startId)) return emptyList()
 
-        val results = ArrayList<SafeRoute>()
-        findShortestPath(startId) { it.type == "CITY" }?.let {
-            results.add(it.copy(label = "🏙️ Về Thành / Rest gần nhất"))
-        }
-        findShortestPath(startId) { it.type == "BLUE" || it.type == "YELLOW" }?.let { route ->
-            if (results.none { it.destinationName == route.destinationName }) {
-                results.add(route.copy(label = "🛡️ Về vùng Xanh / Vàng"))
+        val candidates = ArrayList<SafeRoute>()
+        if (hideoutZones.isNotEmpty()) {
+            findShortestPath(startId) { hideoutZones.contains(it.id) }?.let {
+                candidates.add(it.copy(label = "🏠 Về HO gần nhất"))
             }
         }
-        return results
+        findShortestPath(startId) { it.type == "DEN" }?.let {
+            candidates.add(it.copy(label = "🏴 Về Den gần nhất"))
+        }
+        findShortestPath(startId) { it.type == "REST" }?.let {
+            candidates.add(it.copy(label = "🏕️ Về Rest gần nhất"))
+        }
+        findShortestPath(startId) { it.type == "PORTAL" || it.type == "CITY" }?.let {
+            val tag = if (zonesById[it.steps.lastOrNull()?.zoneId]?.type == "PORTAL") "🌀 Về Portal gần nhất" else "🏙️ Về City gần nhất"
+            candidates.add(it.copy(label = tag))
+        }
+        findShortestPath(startId) { it.type == "BLUE" || it.type == "YELLOW" }?.let {
+            candidates.add(it.copy(label = "🛡️ Về vùng Xanh / Vàng"))
+        }
+
+        val seenDest = HashSet<String>()
+        return candidates
+            .sortedWith(compareBy<SafeRoute> { it.hops }.thenBy { it.steps.sumOf { s -> hopCost(s.zoneType, s.viaAvaPortal) } })
+            .filter { seenDest.add(it.destinationName) }
+            .take(3)
     }
 
     private data class PathState(
@@ -394,8 +465,12 @@ object MapRepository {
                 break
             }
 
-            // 1) Cổng Open World tĩnh — BỎ QUA HOÀN TOÀN STATIC & OTHER
-            for (nextId in curNode.staticNeighbors) {
+            // 1) Cổng Open World tĩnh + Smuggler's Den trong map — BỎ QUA HOÀN TOÀN STATIC & OTHER
+            val allStaticIds = ArrayList<String>(curNode.staticNeighbors.size + 1).apply {
+                addAll(curNode.staticNeighbors)
+                denByParentZone[cur.id]?.let { add(it) }
+            }
+            for (nextId in allStaticIds) {
                 val nextNode = zonesById[nextId] ?: continue
                 if (nextNode.type == "STATIC" || nextNode.type == "OTHER") continue
                 val newCost = cur.cost + hopCost(nextNode.type, viaAva = false)
@@ -483,6 +558,34 @@ object MapRepository {
                 ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putString(KEY_AVA_LINKS, arr.toString())
+                    .apply()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun loadHideoutZones(context: Context) {
+        try {
+            val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_HO_ZONES, null) ?: return
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i, "").trim()
+                if (id.isNotEmpty()) hideoutZones.add(id)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistHideoutZonesAsync() {
+        val ctx = appContext ?: return
+        ioExecutor.execute {
+            try {
+                val arr = JSONArray()
+                for (id in hideoutZones) arr.put(id)
+                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_HO_ZONES, arr.toString())
                     .apply()
             } catch (_: Exception) {
             }

@@ -44,6 +44,7 @@ public final class MapRepository {
     }
 
     private let keyAvaLinks = "js_albion_ios_ava_links_v1"
+    private let keyHoZones = "js_albion_ios_ho_zones_v1"
     private let defaultTtlMs: Int64 = 8 * 60 * 60 * 1000
     private let lock = NSLock()
 
@@ -51,6 +52,8 @@ public final class MapRepository {
     private var zoneIdByLowerName: [String: String] = [:]
     private var avaLinks: [String: AvaLink] = [:]
     private var brecilienZones: Set<String> = []
+    private var hideoutZones: Set<String> = []
+    private var denByParent: [String: String] = [:]
     private var loaded = false
 
     public var currentClusterId: String = ""
@@ -73,6 +76,7 @@ public final class MapRepository {
                   let content = try? String(contentsOf: url, encoding: .utf8) else { return }
             var byId = [String: ZoneNode](minimumCapacity: 1500)
             var byName = [String: String](minimumCapacity: 1500)
+            var denMap = [String: String]()
 
             content.enumerateLines { line, _ in
                 let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
@@ -110,12 +114,20 @@ public final class MapRepository {
                 guard !id.isEmpty, !name.isEmpty else { return }
                 byId[id] = ZoneNode(id: id, name: name, type: type, tier: tier, greenChests: g, blueChests: b, goldChests: y, gatherSpots: spots, staticNeighbors: neighbors)
                 byName[name.lowercased()] = id
+                if type == "DEN" && id.hasPrefix("BLACKBANK-") {
+                    let pid = String(id.dropFirst("BLACKBANK-".count))
+                    if !pid.isEmpty { denMap[pid] = id }
+                }
             }
 
             self.lock.lock()
             self.zonesById = byId
             self.zoneIdByLowerName = byName
+            self.denByParent = denMap
             self.loadPersistedLinksLocked()
+            if let hoArr = SharedStore.defaults.stringArray(forKey: self.keyHoZones) {
+                self.hideoutZones = Set(hoArr)
+            }
             self.lock.unlock()
         }
     }
@@ -155,13 +167,21 @@ public final class MapRepository {
     public func onEnteredCluster(_ raw: String?) -> ZoneNode? {
         lock.lock()
         defer { lock.unlock() }
-        guard let newId = findClusterIdLocked(raw), let newNode = zonesById[newId] else { return nil }
+        let rawStr = (raw ?? "").trimmingCharacters(in: .whitespaces)
+        if rawStr.uppercased().contains("HIDEOUT") && !currentClusterId.isEmpty {
+            if hideoutZones.insert(currentClusterId).inserted {
+                SharedStore.defaults.set(Array(hideoutZones), forKey: keyHoZones)
+            }
+            return zonesById[currentClusterId]
+        }
+        guard let newId = findClusterIdLocked(rawStr), let newNode = zonesById[newId] else { return nil }
         let prevId = currentClusterId
         if !prevId.isEmpty && prevId != newId {
             let prevNode = zonesById[prevId]
-            let isStatic = prevNode?.staticNeighbors.contains(newId) == true || newNode.staticNeighbors.contains(prevId)
+            let isStatic = prevNode?.staticNeighbors.contains(newId) == true || newNode.staticNeighbors.contains(prevId) || denByParent[prevId] == newId || denByParent[newId] == prevId
             let involvesAva = prevNode?.type == "AVA" || newNode.type == "AVA"
-            if involvesAva || (!isStatic && prevNode != nil && prevNode?.type != "CITY" && newNode.type != "CITY") {
+            let safeTypes: Set<String> = ["CITY", "PORTAL", "REST", "DEN"]
+            if involvesAva || (!isStatic && prevNode != nil && !safeTypes.contains(prevNode!.type) && !safeTypes.contains(newNode.type)) {
                 recordAvaLinkLocked(prevId, newId)
             }
             if prevNode?.type == "AVA" && isBrecilienLocked(newId) { brecilienZones.insert(prevId) }
@@ -241,7 +261,11 @@ public final class MapRepository {
 
     public func zoneBadge(_ type: String) -> String {
         switch type {
+        case "HO": return "🏠"
         case "CITY": return "🏙️"
+        case "PORTAL": return "🌀"
+        case "REST": return "🏕️"
+        case "DEN": return "🏴"
         case "BLUE": return "🔵"
         case "YELLOW": return "🟡"
         case "RED": return "🔴"
@@ -249,6 +273,23 @@ public final class MapRepository {
         case "AVA": return "🟣"
         case "STATIC": return "⚔️"
         default: return "🗺️"
+        }
+    }
+
+    private func safetyPriorityLocked(_ node: ZoneNode) -> Int {
+        if hideoutZones.contains(node.id) { return 0 }
+        switch node.type {
+        case "CITY": return 1
+        case "PORTAL": return 2
+        case "REST": return 3
+        case "DEN": return 4
+        case "BLUE": return 5
+        case "YELLOW": return 6
+        case "AVA": return 7
+        case "RED": return 8
+        case "BLACK": return 9
+        case "STATIC": return 98
+        default: return 99
         }
     }
 
@@ -290,7 +331,7 @@ public final class MapRepository {
     private func hopCost(_ type: String, viaAva: Bool) -> Int {
         if viaAva { return 2 }
         switch type {
-        case "CITY", "BLUE", "YELLOW": return 1
+        case "CITY", "PORTAL", "REST", "DEN", "BLUE", "YELLOW": return 1
         case "AVA": return 2
         case "RED": return 3
         case "BLACK": return 4
@@ -327,7 +368,9 @@ public final class MapRepository {
                 break
             }
 
-            for nextId in curNode.staticNeighbors {
+            var allStatic = curNode.staticNeighbors
+            if let denId = denByParent[cur.id] { allStatic.append(denId) }
+            for nextId in allStatic {
                 guard let nextNode = zonesById[nextId], nextNode.type != "STATIC", nextNode.type != "OTHER" else { continue }
                 let nc = cur.cost + hopCost(nextNode.type, viaAva: false)
                 if nc < (dist[nextId] ?? Int.max) {
@@ -389,17 +432,29 @@ public final class MapRepository {
             lines.append("  🌀 Cổng Brecilien: \(hasBrec ? "✅ CÓ cổng về Brecilien" : "❌ Chưa thấy trong map")")
         }
 
-        var routes = [SafeRoute]()
-        if let cityR = findShortestPathLocked(startId: curId, isGoal: { $0.type == "CITY" }) {
-            routes.append(SafeRoute(label: "🏙️ Về Thành / Rest gần nhất", destinationName: cityR.destinationName, hops: cityR.hops, steps: cityR.steps))
+        var candidates = [SafeRoute]()
+        if !hideoutZones.isEmpty, let hoR = findShortestPathLocked(startId: curId, isGoal: { hideoutZones.contains($0.id) }) {
+            candidates.append(SafeRoute(label: "🏠 Về HO gần nhất", destinationName: hoR.destinationName, hops: hoR.hops, steps: hoR.steps))
         }
-        if let safeR = findShortestPathLocked(startId: curId, isGoal: { $0.type == "BLUE" || $0.type == "YELLOW" }),
-           !routes.contains(where: { $0.destinationName == safeR.destinationName }) {
-            routes.append(SafeRoute(label: "🛡️ Về vùng Xanh / Vàng", destinationName: safeR.destinationName, hops: safeR.hops, steps: safeR.steps))
+        if let denR = findShortestPathLocked(startId: curId, isGoal: { $0.type == "DEN" }) {
+            candidates.append(SafeRoute(label: "🏴 Về Den gần nhất", destinationName: denR.destinationName, hops: denR.hops, steps: denR.steps))
         }
+        if let restR = findShortestPathLocked(startId: curId, isGoal: { $0.type == "REST" }) {
+            candidates.append(SafeRoute(label: "🏕️ Về Rest gần nhất", destinationName: restR.destinationName, hops: restR.hops, steps: restR.steps))
+        }
+        if let cityR = findShortestPathLocked(startId: curId, isGoal: { $0.type == "PORTAL" || $0.type == "CITY" }) {
+            let isPortal = zonesById[cityR.steps.last?.zoneId ?? ""]?.type == "PORTAL"
+            candidates.append(SafeRoute(label: isPortal ? "🌀 Về Portal gần nhất" : "🏙️ Về City gần nhất", destinationName: cityR.destinationName, hops: cityR.hops, steps: cityR.steps))
+        }
+        if let safeR = findShortestPathLocked(startId: curId, isGoal: { $0.type == "BLUE" || $0.type == "YELLOW" }) {
+            candidates.append(SafeRoute(label: "🛡️ Về vùng Xanh / Vàng", destinationName: safeR.destinationName, hops: safeR.hops, steps: safeR.steps))
+        }
+        candidates.sort { $0.hops != $1.hops ? $0.hops < $1.hops : $0.steps.count < $1.steps.count }
+        var seenDest = Set<String>()
+        let routes = candidates.filter { seenDest.insert($0.destinationName).inserted }.prefix(3)
         if !routes.isEmpty {
             lines.append("")
-            lines.append("🛡️ TUYẾN ĐƯỜNG AN TOÀN:")
+            lines.append("🛡️ TUYẾN ĐƯỜNG AN TOÀN NHẤT:")
             for r in routes {
                 let hopText = r.hops == 0 ? "đang an toàn" : "\(r.hops) map"
                 lines.append("\(r.label) (\(hopText)):")
@@ -426,21 +481,24 @@ public final class MapRepository {
             }
         }
 
-        if !node.staticNeighbors.isEmpty {
+        var neighborIds = node.staticNeighbors
+        if let denId = denByParent[curId], !neighborIds.contains(denId) { neighborIds.append(denId) }
+        let sortedNeighbors = neighborIds.compactMap { zonesById[$0] }.sorted { safetyPriorityLocked($0) < safetyPriorityLocked($1) }
+        if !sortedNeighbors.isEmpty {
             var ow = [String]()
             var statics = [String]()
-            for nid in node.staticNeighbors {
-                guard let n = zonesById[nid] else { continue }
+            for n in sortedNeighbors {
                 if n.type == "STATIC" {
                     let t = n.tier.isEmpty ? "" : " (\(n.tier))"
                     statics.append("Static: \(n.name)\(t)")
                 } else if n.type != "OTHER" {
-                    ow.append("\(zoneBadge(n.type))\(n.name)")
+                    let b = hideoutZones.contains(n.id) ? "🏠" : zoneBadge(n.type)
+                    ow.append("\(b)\(n.name)")
                 }
             }
             if !ow.isEmpty {
                 lines.append("")
-                lines.append("🚪 Cổng Open World: \(ow.prefix(6).joined(separator: ", "))")
+                lines.append("🚪 Lối ra (xếp theo độ an toàn): \(ow.prefix(6).joined(separator: ", "))")
             }
             if !statics.isEmpty {
                 lines.append("⚔️ \(statics.joined(separator: " · "))")
