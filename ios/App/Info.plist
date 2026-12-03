@@ -32,6 +32,8 @@
         <string>audio</string>
         <string>processing</string>
     </array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Kết nối tới JS Albion PC Hotspot Scanner trên mạng Wi-Fi nội bộ (192.168.137.1:8787).</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

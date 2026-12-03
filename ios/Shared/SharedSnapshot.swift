@@ -91,6 +91,7 @@ public struct LiveScanSnapshot: Codable {
     public var otherDps: [CombatMemberSnapshot] = []
 
     public var mapSummaryText: String = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn."
+    public var dailyHistory: [DailyRecordSnapshot]? = nil
     public var updatedAtMs: Int64 = 0
 }
 

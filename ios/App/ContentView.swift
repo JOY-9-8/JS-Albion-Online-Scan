@@ -46,6 +46,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     headerCard
+                    modeCard
                     actionRow
                     if !vpn.errorMessage.isEmpty {
                         Text(vpn.errorMessage)
@@ -100,10 +101,54 @@ struct ContentView: View {
         .cornerRadius(14)
     }
 
+    private var modeCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button(action: { vpn.usePcHotspot = true }) {
+                    Text("📡 PC Hotspot (Free)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(vpn.usePcHotspot ? obsidian : .white)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(vpn.usePcHotspot ? gold : obsidian)
+                        .cornerRadius(8)
+                }
+                Button(action: { vpn.usePcHotspot = false }) {
+                    Text("🔒 iOS VPN (Dev)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(!vpn.usePcHotspot ? obsidian : .white)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(!vpn.usePcHotspot ? gold : obsidian)
+                        .cornerRadius(8)
+                }
+            }
+            if vpn.usePcHotspot {
+                HStack(spacing: 8) {
+                    Text("IP PC:")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(goldLight)
+                    TextField("192.168.137.1:8787", text: $vpn.pcAddress)
+                        .font(.system(size: 13))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(obsidian)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(borderSlate, lineWidth: 1))
+                        .cornerRadius(8)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                }
+            }
+        }
+        .padding(12)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSlate, lineWidth: 1))
+        .cornerRadius(12)
+    }
+
     private var actionRow: some View {
         HStack(spacing: 10) {
             Button(action: { vpn.toggleScan() }) {
-                Text(vpn.isConnected ? "⏹️ DỪNG QUÉT" : "▶️ BẮT ĐẦU QUÉT")
+                Text(vpn.isConnected ? (vpn.usePcHotspot ? "⏹️ NGẮT PC" : "⏹️ DỪNG QUÉT") : (vpn.usePcHotspot ? "▶️ KẾT NỐI PC" : "▶️ BẮT ĐẦU QUÉT"))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(vpn.isConnected ? .white : obsidian)
                     .frame(maxWidth: .infinity, minHeight: 48)

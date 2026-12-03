@@ -1,0 +1,1269 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace JSAlbionPcScanner;
+
+public sealed class GatherItemDto
+{
+    [JsonPropertyName("uniqueName")] public string UniqueName { get; set; } = "";
+    [JsonPropertyName("displayName")] public string DisplayName { get; set; } = "";
+    [JsonPropertyName("quantity")] public long Quantity { get; set; }
+    [JsonPropertyName("estimatedValue")] public long EstimatedValue { get; set; }
+}
+
+public sealed class LootEntryDto
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("timeText")] public string TimeText { get; set; } = "";
+    [JsonPropertyName("looter")] public string Looter { get; set; } = "";
+    [JsonPropertyName("itemName")] public string ItemName { get; set; } = "";
+    [JsonPropertyName("uniqueName")] public string UniqueName { get; set; } = "";
+    [JsonPropertyName("quantity")] public int Quantity { get; set; }
+    [JsonPropertyName("source")] public string Source { get; set; } = "";
+    [JsonPropertyName("isSelf")] public bool IsSelf { get; set; }
+}
+
+public sealed class ChestEntryDto
+{
+    [JsonPropertyName("objectId")] public long ObjectId { get; set; }
+    [JsonPropertyName("timeText")] public string TimeText { get; set; } = "";
+    [JsonPropertyName("chestColor")] public string ChestColor { get; set; } = "";
+    [JsonPropertyName("chestType")] public string ChestType { get; set; } = "";
+    [JsonPropertyName("quality")] public string Quality { get; set; } = "";
+    [JsonPropertyName("qualityLabel")] public string QualityLabel { get; set; } = "";
+    [JsonPropertyName("zoneName")] public string ZoneName { get; set; } = "";
+}
+
+public sealed class CombatMemberDto
+{
+    [JsonPropertyName("id")] public long Id { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("isParty")] public bool IsParty { get; set; }
+    [JsonPropertyName("damage")] public long Damage { get; set; }
+    [JsonPropertyName("healing")] public long Healing { get; set; }
+    [JsonPropertyName("dps")] public long Dps { get; set; }
+    [JsonPropertyName("hps")] public long Hps { get; set; }
+    [JsonPropertyName("pct")] public int Pct { get; set; }
+}
+
+public sealed class DailyRecordDto
+{
+    [JsonPropertyName("date")] public string Date { get; set; } = "";
+    [JsonPropertyName("gatherCount")] public long GatherCount { get; set; }
+    [JsonPropertyName("gatherFame")] public long GatherFame { get; set; }
+    [JsonPropertyName("gatherProfit")] public long GatherProfit { get; set; }
+    [JsonPropertyName("redFame")] public long RedFame { get; set; }
+    [JsonPropertyName("yellowFame")] public long YellowFame { get; set; }
+    [JsonPropertyName("silverGained")] public long SilverGained { get; set; }
+    [JsonPropertyName("lootCount")] public long LootCount { get; set; }
+}
+
+public sealed class LiveSnapshotDto
+{
+    [JsonPropertyName("isRunning")] public bool IsRunning { get; set; } = true;
+    [JsonPropertyName("currentCity")] public string CurrentCity { get; set; } = "Đang nhận diện...";
+    [JsonPropertyName("packetsScanned")] public long PacketsScanned { get; set; }
+    [JsonPropertyName("pricesCaptured")] public long PricesCaptured { get; set; }
+    [JsonPropertyName("pricesUploaded")] public long PricesUploaded { get; set; }
+    [JsonPropertyName("lastSyncText")] public string LastSyncText { get; set; } = "Chưa gửi";
+    [JsonPropertyName("lastLog")] public string LastLog { get; set; } = "PC Scanner đang lắng nghe gói tin Albion Online...";
+
+    [JsonPropertyName("gatherCount")] public long GatherCount { get; set; }
+    [JsonPropertyName("gatherFame")] public long GatherFame { get; set; }
+    [JsonPropertyName("gatherProfit")] public long GatherProfit { get; set; }
+    [JsonPropertyName("gatherProfitPerHour")] public long GatherProfitPerHour { get; set; }
+    [JsonPropertyName("topGathered")] public List<GatherItemDto> TopGathered { get; set; } = new();
+
+    [JsonPropertyName("selfLoot")] public List<LootEntryDto> SelfLoot { get; set; } = new();
+    [JsonPropertyName("otherLoot")] public List<LootEntryDto> OtherLoot { get; set; } = new();
+
+    [JsonPropertyName("chestGreen")] public long ChestGreen { get; set; }
+    [JsonPropertyName("chestBlue")] public long ChestBlue { get; set; }
+    [JsonPropertyName("chestPurple")] public long ChestPurple { get; set; }
+    [JsonPropertyName("chestGold")] public long ChestGold { get; set; }
+    [JsonPropertyName("chestLog")] public List<ChestEntryDto> ChestLog { get; set; } = new();
+
+    [JsonPropertyName("redFame")] public long RedFame { get; set; }
+    [JsonPropertyName("yellowFame")] public long YellowFame { get; set; }
+    [JsonPropertyName("famePerHour")] public long FamePerHour { get; set; }
+    [JsonPropertyName("silverGained")] public long SilverGained { get; set; }
+    [JsonPropertyName("silverPerHour")] public long SilverPerHour { get; set; }
+    [JsonPropertyName("elapsedMinutes")] public long ElapsedMinutes { get; set; }
+
+    [JsonPropertyName("partyDps")] public List<CombatMemberDto> PartyDps { get; set; } = new();
+    [JsonPropertyName("otherDps")] public List<CombatMemberDto> OtherDps { get; set; } = new();
+
+    [JsonPropertyName("mapSummaryText")] public string MapSummaryText { get; set; } = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.";
+    [JsonPropertyName("dailyHistory")] public List<DailyRecordDto> DailyHistory { get; set; } = new();
+    [JsonPropertyName("updatedAtMs")] public long UpdatedAtMs { get; set; }
+}
+
+public sealed class PcEngine
+{
+    private sealed record ItemEntry(string UniqueName, string EnglishName);
+    private sealed record GatherSpot(string Resource, bool IsLarge);
+    private sealed record ZoneNode(string Id, string Name, string Type, string Tier, int G, int B, int Y, List<GatherSpot> Spots, List<string> Neighbors);
+    private sealed record AvaLink(string FromId, string ToId, long DiscoveredAtMs, long ExpiresAtMs);
+    private sealed record DiscoveredItem(int ItemIndex, int Quantity);
+    private sealed class LootContainer(long objId, List<long> slots) { public long ObjectId = objId; public List<long> Slots = slots; }
+    private sealed class GatherStats(string uid, string name) { public string UniqueName = uid; public string DisplayName = name; public long Quantity; }
+    private sealed class CombatStats(long id, string name, bool isParty) { public long Id = id; public string Name = name; public bool IsParty = isParty; public long Damage; public long Healing; }
+    private sealed class FragBuf(int total, int count) { public int TotalLength = total; public int FragCount = count; public Dictionary<int, byte[]> Chunks = new(); public long CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private const string ServerUrl = "https://joy-6apy.onrender.com/api/albion-prices";
+    private const string ApiKey = "0634278";
+
+    private readonly object _lock = new();
+    private readonly Dictionary<int, ItemEntry> _items = new();
+    private readonly ConcurrentDictionary<string, long> _priceCache = new();
+    private readonly ConcurrentDictionary<string, byte> _inFlightPrices = new();
+
+    private readonly Dictionary<string, ZoneNode> _zones = new();
+    private readonly Dictionary<string, string> _zoneByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AvaLink> _avaLinks = new();
+    private readonly HashSet<string> _brecilienZones = new();
+
+    private readonly Dictionary<string, DailyRecordDto> _daily = new();
+    private readonly string _dailyFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_daily_30d.json");
+
+    private readonly ConcurrentDictionary<int, FragBuf> _frags = new();
+    private readonly Dictionary<string, (string ItemId, string City, long Sell, long Buy)> _pendingPrices = new();
+
+    private static readonly Dictionary<string, string> ClusterToCity = new()
+    {
+        ["0007"] = "Thetford", ["7"] = "Thetford", ["0301"] = "Thetford",
+        ["1002"] = "Lymhurst", ["1301"] = "Lymhurst",
+        ["2004"] = "Bridgewatch", ["2301"] = "Bridgewatch",
+        ["3003"] = "Black Market", ["3005"] = "Caerleon",
+        ["3008"] = "Martlock", ["3301"] = "Martlock",
+        ["4002"] = "Fort Sterling", ["4301"] = "Fort Sterling",
+        ["5003"] = "Brecilien", ["5000"] = "Brecilien"
+    };
+
+    private long _sessionStartMs = NowMs();
+    private long _combatStartMs;
+    private long _lastKnownSilver = -1;
+    private long _selfObjectId = -1;
+    private string _selfName = "";
+    private string _selfInventoryGuid = "";
+    private long _lastGatherMs;
+    private long _lastFishMs;
+
+    private string _currentCity = "Đang nhận diện...";
+    private string _currentClusterId = "";
+    private string _currentZoneName = "Đang nhận diện...";
+    private string _currentZoneType = "OTHER";
+    private string _lastSyncText = "Chưa gửi";
+    private string _lastLog = "PC Hotspot Scanner sẵn sàng! Hãy kết nối iPhone/iPad vào Wi-Fi Hotspot và mở Albion Online.";
+
+    private long _packetsScanned, _pricesCaptured, _pricesUploaded;
+    private long _redFame, _yellowFame, _gatherFame, _gatherCount, _silverGained;
+    private long _chestGreen, _chestBlue, _chestPurple, _chestGold;
+
+    private readonly Dictionary<string, GatherStats> _gatherItems = new();
+    private readonly List<LootEntryDto> _lootLog = new();
+    private readonly List<ChestEntryDto> _chestLog = new();
+    private readonly Dictionary<long, ChestEntryDto> _chestById = new();
+    private readonly Dictionary<long, DiscoveredItem> _discoveredItems = new();
+    private readonly Dictionary<long, string> _lootBodies = new();
+    private readonly Dictionary<string, LootContainer> _containers = new();
+    private readonly Dictionary<long, string> _lootContainerItems = new();
+    private readonly Dictionary<string, long> _selfLootDedup = new();
+    private readonly Dictionary<long, string> _playerNames = new();
+    private readonly Dictionary<long, string> _playerGuids = new();
+    private readonly HashSet<string> _partyGuids = new();
+    private readonly HashSet<string> _partyNames = new();
+    private readonly Dictionary<long, CombatStats> _combatStats = new();
+
+    private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private static string TimeNow() => DateTime.Now.ToString("HH:mm:ss");
+    private static string TodayKey() => DateTime.Now.ToString("yyyy-MM-dd");
+
+    public void Initialize()
+    {
+        LoadEmbeddedItems();
+        LoadEmbeddedWorldGraph();
+        LoadDailyStats();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(3000);
+                await FlushMarketPricesAsync();
+            }
+        });
+    }
+
+    private void LoadEmbeddedItems()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream("items_index.tsv");
+        if (stream == null) return;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+        {
+            var p = line.Split('\t');
+            if (p.Length >= 3 && int.TryParse(p[0], out int idx))
+                _items[idx] = new ItemEntry(p[1], p[2]);
+        }
+    }
+
+    private void LoadEmbeddedWorldGraph()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream("world_graph.tsv");
+        if (stream == null) return;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+        {
+            var p = line.Split('\t');
+            if (p.Length < 3) continue;
+            string id = p[0].Trim(), name = p[1].Trim(), type = p[2].Trim();
+            string tier = p.Length > 3 ? p[3].Trim() : "";
+            string meta = p.Length > 4 ? p[4].Trim() : "";
+            string nRaw = p.Length > 5 ? p[5].Trim() : "";
+            int g = 0, b = 0, y = 0;
+            var spots = new List<GatherSpot>();
+            if (!string.IsNullOrEmpty(meta))
+            {
+                var mp = meta.Split('|');
+                foreach (var kv in mp[0].Split(','))
+                {
+                    var pair = kv.Split(':');
+                    if (pair.Length == 2 && int.TryParse(pair[1], out int cnt))
+                    {
+                        if (pair[0] == "G") g = cnt;
+                        else if (pair[0] == "B") b = cnt;
+                        else if (pair[0] == "Y") y = cnt;
+                    }
+                }
+                if (mp.Length > 1 && !string.IsNullOrEmpty(mp[1]))
+                {
+                    foreach (var kv in mp[1].Split(','))
+                    {
+                        var pair = kv.Split(':');
+                        if (pair.Length == 2) spots.Add(new GatherSpot(pair[0], pair[1] == "L"));
+                    }
+                }
+            }
+            var neighbors = string.IsNullOrEmpty(nRaw) ? new List<string>() : nRaw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToList();
+            if (id.Length > 0 && name.Length > 0)
+            {
+                _zones[id] = new ZoneNode(id, name, type, tier, g, b, y, spots, neighbors);
+                _zoneByName[name] = id;
+            }
+        }
+    }
+
+    private void LoadDailyStats()
+    {
+        try
+        {
+            if (!File.Exists(_dailyFilePath)) return;
+            var list = JsonSerializer.Deserialize<List<DailyRecordDto>>(File.ReadAllText(_dailyFilePath));
+            if (list == null) return;
+            foreach (var r in list) _daily[r.Date] = r;
+            PruneDailyLocked();
+        }
+        catch { }
+    }
+
+    private DailyRecordDto TodayRecordLocked()
+    {
+        var k = TodayKey();
+        if (!_daily.TryGetValue(k, out var r))
+        {
+            r = new DailyRecordDto { Date = k };
+            _daily[k] = r;
+            PruneDailyLocked();
+        }
+        return r;
+    }
+
+    private void PruneDailyLocked()
+    {
+        if (_daily.Count <= 30) return;
+        var keep = _daily.Keys.OrderByDescending(x => x).Take(30).ToHashSet();
+        foreach (var k in _daily.Keys.Where(k => !keep.Contains(k)).ToList()) _daily.Remove(k);
+    }
+
+    private void SaveDailyLocked()
+    {
+        try
+        {
+            PruneDailyLocked();
+            var list = _daily.Values.OrderByDescending(x => x.Date).ToList();
+            File.WriteAllText(_dailyFilePath, JsonSerializer.Serialize(list));
+        }
+        catch { }
+    }
+
+    public void ResetSession()
+    {
+        lock (_lock)
+        {
+            _sessionStartMs = NowMs();
+            _combatStartMs = 0;
+            _redFame = _yellowFame = _gatherFame = _gatherCount = _silverGained = 0;
+            _chestGreen = _chestBlue = _chestPurple = _chestGold = 0;
+            _gatherItems.Clear();
+            _lootLog.Clear();
+            _chestLog.Clear();
+            _chestById.Clear();
+            _combatStats.Clear();
+            _lastLog = "Đã reset phiên hiện tại.";
+        }
+    }
+
+    public void ClearAvaLinks()
+    {
+        lock (_lock)
+        {
+            _avaLinks.Clear();
+            _brecilienZones.Clear();
+            _lastLog = "Đã xóa liên kết cổng Ava Road đã quét.";
+        }
+    }
+
+    public void FeedUdpPayload(byte[] payload)
+    {
+        if (payload.Length < 12) return;
+        lock (_lock) { _packetsScanned++; }
+
+        int cmdCount = payload[3];
+        int offset = 12;
+        for (int i = 0; i < cmdCount; i++)
+        {
+            if (offset + 12 > payload.Length) break;
+            byte cmdType = payload[offset];
+            int cmdLen = ReadInt32BE(payload, offset + 4);
+            if (cmdLen < 12 || offset + cmdLen > payload.Length) break;
+            int bodyStart = offset + 12;
+            int bodyLen = cmdLen - 12;
+
+            if (cmdType == 6)
+            {
+                var msg = new byte[bodyLen];
+                Buffer.BlockCopy(payload, bodyStart, msg, 0, bodyLen);
+                ProcessDecoded(msg);
+            }
+            else if (cmdType == 7 && bodyLen > 4)
+            {
+                var msg = new byte[bodyLen - 4];
+                Buffer.BlockCopy(payload, bodyStart + 4, msg, 0, bodyLen - 4);
+                ProcessDecoded(msg);
+            }
+            else if (cmdType == 8 && bodyLen >= 20)
+            {
+                int startSeq = ReadInt32BE(payload, bodyStart);
+                int fragCount = ReadInt32BE(payload, bodyStart + 4);
+                int totalLen = ReadInt32BE(payload, bodyStart + 12);
+                int fragOff = ReadInt32BE(payload, bodyStart + 16);
+                var chunk = new byte[bodyLen - 20];
+                Buffer.BlockCopy(payload, bodyStart + 20, chunk, 0, chunk.Length);
+                HandleFragment(startSeq, fragCount, totalLen, fragOff, chunk);
+            }
+            offset += cmdLen;
+        }
+    }
+
+    private void HandleFragment(int startSeq, int fragCount, int totalLen, int fragOff, byte[] chunk)
+    {
+        if (fragCount <= 0 || fragCount > 512 || totalLen <= 0 || totalLen > 4_000_000) return;
+        var buf = _frags.GetOrAdd(startSeq, _ => new FragBuf(totalLen, fragCount));
+        lock (buf)
+        {
+            buf.Chunks[fragOff] = chunk;
+            if (buf.Chunks.Count >= buf.FragCount)
+            {
+                _frags.TryRemove(startSeq, out _);
+                var assembled = new byte[buf.TotalLength];
+                foreach (var (off, bytes) in buf.Chunks)
+                    if (off >= 0 && off + bytes.Length <= assembled.Length)
+                        Buffer.BlockCopy(bytes, 0, assembled, off, bytes.Length);
+                ProcessDecoded(assembled);
+            }
+        }
+        if (_frags.Count > 96)
+        {
+            long now = NowMs();
+            foreach (var kv in _frags) if (now - kv.Value.CreatedAt > 15000) _frags.TryRemove(kv.Key, out _);
+        }
+    }
+
+    private void ProcessDecoded(byte[] msg)
+    {
+        var decoded = Protocol18Decoder.Decode(msg);
+        if (decoded == null) return;
+        var p = decoded.Params;
+
+        if (decoded.MsgType == 2)
+        {
+            int op = ToInt(p.GetValueOrDefault(253)) ?? decoded.Code;
+            if (op == 30) HandleInventoryMoveItem(p);
+            return;
+        }
+        if (decoded.MsgType == 3)
+        {
+            int op = ToInt(p.GetValueOrDefault(253)) ?? decoded.Code;
+            if (op == 2) HandleJoin(p);
+            else if (op == 41) HandleChangeCluster(p);
+            else if (op == 81) HandleAuction(p, false);
+            else if (op == 82) HandleAuction(p, true);
+            return;
+        }
+        if (decoded.MsgType == 4)
+        {
+            int ev = ToInt(p.GetValueOrDefault(252)) ?? decoded.Code;
+            switch (ev)
+            {
+                case 6: HandleHealthUpdate(p); break;
+                case 26: HandleInventoryPutItem(p); break;
+                case 29: HandleNewCharacter(p); break;
+                case 30 or 32: HandleDiscoveredItem(p); break;
+                case 61: HandleHarvestFinished(p); break;
+                case 81: HandleUpdateMoney(p); break;
+                case 82: HandleUpdateFame(p); break;
+                case 84: HandleUpdateReSpec(p); break;
+                case 98: HandleNewLoot(p); break;
+                case 99: HandleAttachContainer(p); break;
+                case 100: HandleDetachContainer(p); break;
+                case 117 or 135 or 392: HandleNewLootChest(p); break;
+                case 230: HandlePartyJoined(p); break;
+                case 232: HandlePartyPlayerJoined(p); break;
+                case 278: HandleGrabbedLoot(p); break;
+                case 357: HandleFishingFinished(p); break;
+                case 393: HandleUpdateLootChest(p); break;
+                case 448 or 524: HandleTunnelExit(p); break;
+                case 528: HandleBrecilienPortal(); break;
+            }
+        }
+    }
+
+    private string GetDisplayName(int idx)
+    {
+        if (!_items.TryGetValue(idx, out var e)) return $"Item #{idx}";
+        var tM = Regex.Match(e.UniqueName, @"^T(\d)_");
+        var eM = Regex.Match(e.UniqueName, @"@(\d)$");
+        string pre = (tM.Success, eM.Success) switch
+        {
+            (true, true) => $"T{tM.Groups[1].Value}.{eM.Groups[1].Value} ",
+            (true, false) => $"T{tM.Groups[1].Value} ",
+            _ => ""
+        };
+        return (pre + e.EnglishName).Trim();
+    }
+
+    private void FetchPriceAsync(string uid, long qtyToAddIfZero)
+    {
+        if (string.IsNullOrEmpty(uid) || _priceCache.ContainsKey(uid) || !_inFlightPrices.TryAdd(uid, 1)) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                string url = $"https://east.albion-online-data.com/api/v2/stats/prices/{Uri.EscapeDataString(uid)}.json?locations=Bridgewatch,Fort%20Sterling,Lymhurst,Martlock,Thetford,Caerleon,Brecilien&qualities=1";
+                var json = await Http.GetStringAsync(url);
+                using var doc = JsonDocument.Parse(json);
+                var prices = new List<long>();
+                foreach (var el in doc.RootElement.EnumerateArray())
+                    if (el.TryGetProperty("sell_price_min", out var sp) && sp.GetInt64() > 0) prices.Add(sp.GetInt64());
+                if (prices.Count > 0)
+                {
+                    prices.Sort();
+                    long med = prices[prices.Count / 2];
+                    _priceCache[uid] = med;
+                    if (qtyToAddIfZero > 0)
+                    {
+                        lock (_lock) { TodayRecordLocked().GatherProfit += med * qtyToAddIfZero; SaveDailyLocked(); }
+                    }
+                }
+            }
+            catch { }
+            finally { _inFlightPrices.TryRemove(uid, out _); }
+        });
+    }
+
+    private void RecordGatheredLocked(int itemIndex, long qty)
+    {
+        if (itemIndex <= 0 || qty <= 0) return;
+        string uid = _items.TryGetValue(itemIndex, out var e) ? e.UniqueName : $"ITEM_{itemIndex}";
+        string name = GetDisplayName(itemIndex);
+        _lastGatherMs = NowMs();
+        _gatherCount += qty;
+        if (!_gatherItems.TryGetValue(uid, out var st)) _gatherItems[uid] = st = new GatherStats(uid, name);
+        st.Quantity += qty;
+
+        long cached = _priceCache.GetValueOrDefault(uid, 0L);
+        var today = TodayRecordLocked();
+        today.GatherCount += qty;
+        today.GatherProfit += cached * qty;
+        SaveDailyLocked();
+        if (e != null) FetchPriceAsync(e.UniqueName, cached == 0 ? qty : 0);
+    }
+
+    private void HandleHarvestFinished(Dictionary<int, object?> p)
+    {
+        var uid = ToLong(p.GetValueOrDefault(0));
+        var itemId = ToInt(p.GetValueOrDefault(4));
+        if (uid == null || itemId == null) return;
+        lock (_lock)
+        {
+            if (_selfObjectId > 0 && uid != _selfObjectId) return;
+            long total = Math.Max(1, (ToLong(p.GetValueOrDefault(5)) ?? 0) + (ToLong(p.GetValueOrDefault(6)) ?? 0) + (ToLong(p.GetValueOrDefault(7)) ?? 0));
+            RecordGatheredLocked(itemId.Value, total);
+        }
+    }
+
+    private void HandleFishingFinished(Dictionary<int, object?> p)
+    {
+        if (p.GetValueOrDefault(1) is bool ok && !ok) return;
+        lock (_lock)
+        {
+            long now = NowMs();
+            _lastFishMs = _lastGatherMs = now;
+            var fid = ToInt(p.GetValueOrDefault(2)) ?? ToInt(p.GetValueOrDefault(3));
+            if (fid is > 0 && _items.ContainsKey(fid.Value)) RecordGatheredLocked(fid.Value, 1);
+        }
+    }
+
+    private void HandleInventoryPutItem(Dictionary<int, object?> p)
+    {
+        long objId = ToLong(p.GetValueOrDefault(0)) ?? 0;
+        string targetGuid = ToHex(p.GetValueOrDefault(2));
+        lock (_lock)
+        {
+            if (targetGuid.Length > 0 && _selfInventoryGuid.Length == 0) _selfInventoryGuid = targetGuid;
+            if (objId > 0 && _lootContainerItems.Remove(objId, out var src) && _discoveredItems.TryGetValue(objId, out var item))
+            {
+                string uid = _items.TryGetValue(item.ItemIndex, out var e) ? e.UniqueName : "";
+                AddLootLocked(_selfName.Length > 0 ? _selfName : "Tôi", GetDisplayName(item.ItemIndex), uid, item.Quantity, src, true);
+            }
+            if (NowMs() - _lastFishMs <= 4000)
+            {
+                var iid = ToInt(p.GetValueOrDefault(1)) ?? ToInt(p.GetValueOrDefault(2));
+                if (iid is > 0 && _items.TryGetValue(iid.Value, out var e) && (e.UniqueName.Contains("_FISH_") || e.UniqueName.Contains("_SEAWEED")))
+                {
+                    long qty = Math.Clamp(ToLong(p.GetValueOrDefault(2)) ?? ToLong(p.GetValueOrDefault(3)) ?? 1, 1, 20);
+                    RecordGatheredLocked(iid.Value, qty);
+                }
+            }
+        }
+    }
+
+    private void HandleJoin(Dictionary<int, object?> p)
+    {
+        lock (_lock)
+        {
+            var uid = ToLong(p.GetValueOrDefault(0));
+            var guid = ToHex(p.GetValueOrDefault(1));
+            var name = (p.GetValueOrDefault(2) as string)?.Trim() ?? "";
+            if (uid != null && name.Length > 0)
+            {
+                _selfObjectId = uid.Value;
+                _selfName = name;
+                _playerNames[uid.Value] = name;
+                if (guid.Length > 0) { _playerGuids[uid.Value] = guid; _partyGuids.Add(guid); }
+                _partyNames.Add(name);
+            }
+            var mapRaw = p.GetValueOrDefault(8)?.ToString();
+            var zone = OnEnteredClusterLocked(mapRaw);
+            var city = ResolveCity(mapRaw);
+            if (city != null) { _currentCity = city; _lastLog = $"Tự động nhận diện: {city}"; }
+            else if (zone != null) { _lastLog = $"📍 Map: {zone.Name}"; }
+            var silver = ToLong(p.GetValueOrDefault(33));
+            if (silver is > 0) _lastKnownSilver = silver.Value / 10000;
+        }
+    }
+
+    private void HandleChangeCluster(Dictionary<int, object?> p)
+    {
+        lock (_lock)
+        {
+            _playerNames.Clear(); _playerGuids.Clear(); _lootBodies.Clear(); _containers.Clear(); _lootContainerItems.Clear(); _chestById.Clear();
+            if (_discoveredItems.Count > 500) _discoveredItems.Clear();
+            if (_selfObjectId > 0 && _selfName.Length > 0) _playerNames[_selfObjectId] = _selfName;
+            var raw = p.GetValueOrDefault(0)?.ToString();
+            var zone = OnEnteredClusterLocked(raw);
+            var city = ResolveCity(raw);
+            if (city != null) { _currentCity = city; _lastLog = $"Đã di chuyển tới: {city}"; }
+            else if (zone != null) { _lastLog = $"📍 Đang ở: {zone.Name}"; }
+        }
+    }
+
+    private void HandleTunnelExit(Dictionary<int, object?> p)
+    {
+        lock (_lock)
+        {
+            if (_currentClusterId.Length == 0) return;
+            foreach (var v in p.Values)
+            {
+                if (v is not string s) continue;
+                var t = s.Trim();
+                if (t.Length < 3 || t.Length > 64) continue;
+                var dest = FindClusterIdLocked(t);
+                if (dest != null && dest != _currentClusterId)
+                {
+                    RecordAvaLinkLocked(_currentClusterId, dest);
+                    if (IsBrecilienLocked(dest)) _brecilienZones.Add(_currentClusterId);
+                    _lastLog = $"🟣 Nối cổng Ava: {_currentZoneName} ↔ {(_zones.TryGetValue(dest, out var zn) ? zn.Name : dest)}";
+                    break;
+                }
+            }
+        }
+    }
+
+    private void HandleBrecilienPortal()
+    {
+        lock (_lock)
+        {
+            if (_currentClusterId.Length == 0) return;
+            if (_brecilienZones.Add(_currentClusterId))
+            {
+                if (_zones.ContainsKey("5000")) RecordAvaLinkLocked(_currentClusterId, "5000");
+                _lastLog = $"🌀 Phát hiện cổng về Brecilien tại {_currentZoneName}!";
+            }
+        }
+    }
+
+    private void HandleAuction(Dictionary<int, object?> p, bool isReq)
+    {
+        if (p.GetValueOrDefault(0) is not List<object?> orders) return;
+        var offers = new Dictionary<string, long>();
+        var reqs = new Dictionary<string, long>();
+        string fallbackCity;
+        lock (_lock) { fallbackCity = _currentCity; }
+
+        foreach (var o in orders)
+        {
+            if (o is not string js) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(js);
+                var root = doc.RootElement;
+                string itemId = root.TryGetProperty("ItemTypeId", out var it) ? it.GetString()?.Trim() ?? "" : "";
+                int qual = root.TryGetProperty("QualityLevel", out var ql) ? ql.GetInt32() : 1;
+                if (itemId.Length == 0 || qual != 1) continue;
+                long rawP = root.TryGetProperty("UnitPriceSilver", out var up) ? up.GetInt64() : 0;
+                long silver = rawP >= 10000 ? rawP / 10000 : rawP;
+                if (silver <= 0) continue;
+                string locRaw = root.TryGetProperty("LocationId", out var li) ? li.ToString() : "";
+                var locCity = ResolveCity(locRaw);
+                if (locCity != null) lock (_lock) { _currentCity = locCity; }
+                string city = locCity ?? fallbackCity;
+                if (city.Length == 0 || city == "Đang nhận diện...") continue;
+                string aType = root.TryGetProperty("AuctionType", out var at) ? (at.GetString() ?? "").ToLowerInvariant() : (isReq ? "request" : "offer");
+                string key = $"{itemId}|{city}";
+                if (aType == "request") reqs[key] = Math.Max(reqs.GetValueOrDefault(key, 0), silver);
+                else offers[key] = Math.Min(offers.GetValueOrDefault(key, long.MaxValue), silver);
+            }
+            catch { }
+        }
+        lock (_lock)
+        {
+            foreach (var key in offers.Keys.Union(reqs.Keys))
+            {
+                var sp = key.Split('|');
+                if (sp.Length != 2) continue;
+                _pricesCaptured++;
+                _pendingPrices[key] = (sp[0], sp[1], offers.GetValueOrDefault(key, 0), reqs.GetValueOrDefault(key, 0));
+            }
+        }
+    }
+
+    private void HandleNewCharacter(Dictionary<int, object?> p)
+    {
+        var id = ToLong(p.GetValueOrDefault(0));
+        var name = (p.GetValueOrDefault(1) as string)?.Trim() ?? "";
+        if (id == null || name.Length == 0) return;
+        var guid = ToHex(p.GetValueOrDefault(7));
+        lock (_lock)
+        {
+            _playerNames[id.Value] = name;
+            if (guid.Length > 0) _playerGuids[id.Value] = guid;
+            if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
+        }
+    }
+
+    private void HandlePartyJoined(Dictionary<int, object?> p)
+    {
+        lock (_lock)
+        {
+            _partyGuids.Clear(); _partyNames.Clear();
+            if (_selfName.Length > 0) _partyNames.Add(_selfName);
+            if (p.GetValueOrDefault(4) is List<object?> gs) foreach (var g in gs) { var h = ToHex(g); if (h.Length > 0) _partyGuids.Add(h); }
+            if (p.GetValueOrDefault(5) is List<object?> ns) foreach (var n in ns) if (n is string s && s.Trim().Length > 0) _partyNames.Add(s.Trim());
+            foreach (var st in _combatStats.Values) st.IsParty = IsPartyLocked(st.Id, st.Name);
+        }
+    }
+
+    private void HandlePartyPlayerJoined(Dictionary<int, object?> p)
+    {
+        var guid = ToHex(p.GetValueOrDefault(1));
+        var name = (p.GetValueOrDefault(2) as string)?.Trim() ?? "";
+        lock (_lock)
+        {
+            if (guid.Length > 0) _partyGuids.Add(guid);
+            if (name.Length > 0) { _partyNames.Add(name); foreach (var st in _combatStats.Values) if (st.Name == name) st.IsParty = true; }
+        }
+    }
+
+    private void HandleHealthUpdate(Dictionary<int, object?> p)
+    {
+        var delta = ToDouble(p.GetValueOrDefault(2));
+        var causer = ToLong(p.GetValueOrDefault(6));
+        if (delta == null || delta == 0 || causer == null || causer <= 0) return;
+        long amt = (long)Math.Abs(delta.Value);
+        if (amt <= 0 || amt > 500_000) return;
+        lock (_lock)
+        {
+            if (!_playerNames.TryGetValue(causer.Value, out var realName)) return;
+            if (_combatStartMs == 0) _combatStartMs = NowMs();
+            if (!_combatStats.TryGetValue(causer.Value, out var st))
+                _combatStats[causer.Value] = st = new CombatStats(causer.Value, realName, IsPartyLocked(causer.Value, realName));
+            st.Name = realName;
+            st.IsParty = IsPartyLocked(causer.Value, realName);
+            if (delta < 0) st.Damage += amt; else st.Healing += amt;
+        }
+    }
+
+    private void HandleUpdateFame(Dictionary<int, object?> p)
+    {
+        long rawZ = ToLong(p.GetValueOrDefault(2)) ?? 0;
+        bool prem = p.GetValueOrDefault(5) is bool b && b;
+        long rawS = ToLong(p.GetValueOrDefault(10)) ?? 0;
+        long gain = rawZ / 10000;
+        if (prem) gain = (gain * 15) / 10;
+        gain += rawS / 10000;
+        if (gain <= 0) return;
+        lock (_lock)
+        {
+            _redFame += gain;
+            var today = TodayRecordLocked();
+            today.RedFame += gain;
+            if (NowMs() - _lastGatherMs <= 3500) { _gatherFame += gain; today.GatherFame += gain; }
+            SaveDailyLocked();
+        }
+    }
+
+    private void HandleUpdateReSpec(Dictionary<int, object?> p)
+    {
+        long c = (ToLong(p.GetValueOrDefault(2)) ?? 0) / 10000;
+        if (c <= 0) return;
+        lock (_lock) { _yellowFame += c; TodayRecordLocked().YellowFame += c; SaveDailyLocked(); }
+    }
+
+    private void HandleUpdateMoney(Dictionary<int, object?> p)
+    {
+        var raw = ToLong(p.GetValueOrDefault(1));
+        if (raw == null) return;
+        long cur = raw.Value / 10000;
+        if (cur < 0) return;
+        lock (_lock)
+        {
+            long prev = _lastKnownSilver;
+            _lastKnownSilver = cur;
+            if (prev >= 0 && cur > prev)
+            {
+                long d = cur - prev;
+                if (d is > 0 and <= 500_000_000) { _silverGained += d; TodayRecordLocked().SilverGained += d; SaveDailyLocked(); }
+            }
+        }
+    }
+
+    private void HandleDiscoveredItem(Dictionary<int, object?> p)
+    {
+        var objId = ToLong(p.GetValueOrDefault(0));
+        var idx = ToInt(p.GetValueOrDefault(1));
+        if (objId is not > 0 || idx is not > 0) return;
+        int qty = Math.Max(1, ToInt(p.GetValueOrDefault(2)) ?? 1);
+        lock (_lock)
+        {
+            _discoveredItems[objId.Value] = new DiscoveredItem(idx.Value, qty);
+            if (_discoveredItems.Count > 1500) _discoveredItems.Clear();
+        }
+    }
+
+    private void HandleNewLoot(Dictionary<int, object?> p)
+    {
+        var objId = ToLong(p.GetValueOrDefault(0));
+        if (objId == null) return;
+        var body = (p.GetValueOrDefault(3) as string)?.Trim();
+        lock (_lock) { _lootBodies[objId.Value] = string.IsNullOrEmpty(body) ? "Quái / Xác" : body; }
+    }
+
+    private void HandleAttachContainer(Dictionary<int, object?> p)
+    {
+        var objId = ToLong(p.GetValueOrDefault(0));
+        var guid = ToHex(p.GetValueOrDefault(1));
+        if (objId == null || guid.Length == 0) return;
+        var slots = new List<long>();
+        if (p.GetValueOrDefault(3) is List<object?> list) foreach (var el in list) slots.Add(ToLong(el) ?? 0);
+        else if (p.GetValueOrDefault(3) is byte[] bs) foreach (var b in bs) slots.Add(b);
+        if (slots.Count == 0) return;
+        lock (_lock)
+        {
+            _containers[guid] = new LootContainer(objId.Value, slots);
+            if (guid != _selfInventoryGuid)
+            {
+                string src = _lootBodies.GetValueOrDefault(objId.Value, "Quái / Rương");
+                foreach (var sid in slots) if (sid > 0) _lootContainerItems[sid] = src;
+            }
+        }
+    }
+
+    private void HandleDetachContainer(Dictionary<int, object?> p)
+    {
+        var guid = ToHex(p.GetValueOrDefault(0));
+        if (guid.Length > 0) lock (_lock) { _containers.Remove(guid); }
+    }
+
+    private void HandleInventoryMoveItem(Dictionary<int, object?> p)
+    {
+        var fromSlot = ToInt(p.GetValueOrDefault(0));
+        var fromGuid = ToHex(p.GetValueOrDefault(1));
+        var toGuid = ToHex(p.GetValueOrDefault(4));
+        if (fromSlot == null || fromGuid.Length == 0 || fromGuid == toGuid) return;
+        lock (_lock)
+        {
+            if (fromGuid == _selfInventoryGuid || !_containers.TryGetValue(fromGuid, out var c)) return;
+            if (fromSlot < 0 || fromSlot >= c.Slots.Count) return;
+            long itemObjId = c.Slots[fromSlot.Value];
+            if (itemObjId <= 0 || !_discoveredItems.TryGetValue(itemObjId, out var item)) return;
+            if (toGuid.Length > 0) _selfInventoryGuid = toGuid;
+            c.Slots[fromSlot.Value] = 0;
+            _lootContainerItems.Remove(itemObjId);
+            string uid = _items.TryGetValue(item.ItemIndex, out var e) ? e.UniqueName : "";
+            string src = _lootBodies.GetValueOrDefault(c.ObjectId, "Quái / Rương");
+            AddLootLocked(_selfName.Length > 0 ? _selfName : "Tôi", GetDisplayName(item.ItemIndex), uid, item.Quantity, src, true);
+        }
+    }
+
+    private static (string, string)? MapChestQuality(int? q) => q switch
+    {
+        0 => ("GREEN", "🟢 Green"),
+        1 => ("BLUE", "🔵 Blue"),
+        2 => ("PURPLE", "🟣 Purple"),
+        3 => ("GOLD", "🟡 Gold"),
+        _ => null
+    };
+
+    private void IncChestLocked(string q)
+    {
+        if (q == "GOLD") _chestGold++;
+        else if (q == "PURPLE") _chestPurple++;
+        else if (q == "BLUE") _chestBlue++;
+        else if (q == "GREEN") _chestGreen++;
+    }
+
+    private void HandleNewLootChest(Dictionary<int, object?> p)
+    {
+        var objId = ToLong(p.GetValueOrDefault(0));
+        if (objId == null) return;
+        string uName = (p.GetValueOrDefault(3) as string)?.Trim() ?? "";
+        string uLoc = (p.GetValueOrDefault(4) as string)?.Trim() ?? "";
+        string comb = $"{uName} {uLoc}".ToUpperInvariant();
+        string color = comb.Contains("LEGENDARY") ? "🟡 Rương Gold" : comb.Contains("RARE") ? "🟣 Rương Purple" : comb.Contains("UNCOMMON") ? "🔵 Rương Blue" : "🟢 Rương Green";
+        string cType = comb.Contains("BOOKCHEST") ? "Sách" : comb.Contains("CORRUPTED") ? "Corrupted" : comb.Contains("MISTS") ? "Mists" : comb.Contains("STATIC") ? "Static" : (comb.Contains("AVALON") || comb.Contains("ROADS")) ? "Ava" : comb.Contains("GROUP") ? "Group" : comb.Contains("SOLO") ? "Solo" : "Dungeon";
+        var rawQ = ToInt(p.GetValueOrDefault(21)) ?? (uName.StartsWith("STATIC_", StringComparison.OrdinalIgnoreCase) ? ToInt(p.GetValueOrDefault(23)) : null);
+        var mapped = MapChestQuality(rawQ);
+
+        lock (_lock)
+        {
+            _lootBodies[objId.Value] = "Rương Loot";
+            if (_chestById.TryGetValue(objId.Value, out var ex))
+            {
+                if (ex.Quality == "PENDING" && mapped != null)
+                {
+                    IncChestLocked(mapped.Value.Item1);
+                    ex.Quality = mapped.Value.Item1;
+                    ex.QualityLabel = mapped.Value.Item2;
+                    _lastLog = $"📦 {ex.ChestColor} ({ex.ChestType}) → {ex.QualityLabel}";
+                }
+                return;
+            }
+            if (mapped != null) IncChestLocked(mapped.Value.Item1);
+            var entry = new ChestEntryDto
+            {
+                ObjectId = objId.Value, TimeText = TimeNow(), ChestColor = color, ChestType = cType,
+                Quality = mapped?.Item1 ?? "PENDING", QualityLabel = mapped?.Item2 ?? "⏳ Chờ roll phẩm chất...", ZoneName = _currentZoneName
+            };
+            _chestById[objId.Value] = entry;
+            _chestLog.Insert(0, entry);
+            if (_chestLog.Count > 40) _chestLog.RemoveAt(_chestLog.Count - 1);
+            _lastLog = $"📦 {color} ({cType}) → {entry.QualityLabel}";
+        }
+    }
+
+    private void HandleUpdateLootChest(Dictionary<int, object?> p)
+    {
+        var objId = ToLong(p.GetValueOrDefault(0));
+        var mapped = MapChestQuality(ToInt(p.GetValueOrDefault(13)));
+        if (objId == null || mapped == null) return;
+        lock (_lock)
+        {
+            if (_chestById.TryGetValue(objId.Value, out var ex))
+            {
+                if (ex.Quality != mapped.Value.Item1)
+                {
+                    if (ex.Quality == "PENDING") IncChestLocked(mapped.Value.Item1);
+                    ex.Quality = mapped.Value.Item1;
+                    ex.QualityLabel = mapped.Value.Item2;
+                    _lastLog = $"📦 {ex.ChestColor} ({ex.ChestType}) → {ex.QualityLabel}";
+                }
+                return;
+            }
+            IncChestLocked(mapped.Value.Item1);
+            var entry = new ChestEntryDto
+            {
+                ObjectId = objId.Value, TimeText = TimeNow(), ChestColor = "📦 Rương Dungeon", ChestType = "Dungeon",
+                Quality = mapped.Value.Item1, QualityLabel = mapped.Value.Item2, ZoneName = _currentZoneName
+            };
+            _chestById[objId.Value] = entry;
+            _chestLog.Insert(0, entry);
+            if (_chestLog.Count > 40) _chestLog.RemoveAt(_chestLog.Count - 1);
+            _lastLog = $"📦 Rương → {entry.QualityLabel}";
+        }
+    }
+
+    private void AddLootLocked(string looter, string itemName, string uid, int qty, string src, bool isSelf)
+    {
+        if (isSelf)
+        {
+            long now = NowMs();
+            string dk = $"{uid}|{itemName}|{qty}";
+            if (_selfLootDedup.TryGetValue(dk, out var prev) && now - prev < 2500) return;
+            _selfLootDedup[dk] = now;
+        }
+        _lootLog.Insert(0, new LootEntryDto
+        {
+            Id = Guid.NewGuid().ToString("N"), TimeText = TimeNow(), Looter = looter,
+            ItemName = itemName, UniqueName = uid, Quantity = Math.Max(1, qty), Source = src, IsSelf = isSelf
+        });
+        if (_lootLog.Count > 120) _lootLog.RemoveAt(_lootLog.Count - 1);
+        if (isSelf) { TodayRecordLocked().LootCount += Math.Max(1, qty); SaveDailyLocked(); }
+    }
+
+    private void HandleGrabbedLoot(Dictionary<int, object?> p)
+    {
+        bool isSilver = p.GetValueOrDefault(3) is bool b && b;
+        string looter = (p.GetValueOrDefault(2) as string)?.Trim() ?? "";
+        if (looter.Length == 0) return;
+        long rawQty = ToLong(p.GetValueOrDefault(5)) ?? 1;
+        if (isSilver)
+        {
+            long s = rawQty >= 10000 ? rawQty / 10000 : rawQty;
+            if (s > 0) lock (_lock) { _silverGained += s; TodayRecordLocked().SilverGained += s; SaveDailyLocked(); }
+            return;
+        }
+        string src = (p.GetValueOrDefault(1) as string)?.Trim() is { Length: > 0 } st ? st : "Quái / Rương";
+        var itemNum = ToInt(p.GetValueOrDefault(4));
+        var itemStr = (p.GetValueOrDefault(4) as string)?.Trim();
+        string itemName = itemNum is > 0 ? GetDisplayName(itemNum.Value) : (!string.IsNullOrEmpty(itemStr) ? itemStr : "Unknown Item");
+        string uid = itemNum is > 0 ? (_items.TryGetValue(itemNum.Value, out var e) ? e.UniqueName : "") : (itemStr != null && itemStr.StartsWith('T') && itemStr.Contains('_') ? itemStr : "");
+        lock (_lock)
+        {
+            bool isSelf = _selfName.Length > 0 && looter.Equals(_selfName, StringComparison.OrdinalIgnoreCase);
+            if (itemNum is > 0 && isSelf && NowMs() - _lastFishMs <= 5000 && (uid.Contains("_FISH_") || uid.Contains("_SEAWEED")))
+                RecordGatheredLocked(itemNum.Value, Math.Max(1, rawQty));
+            AddLootLocked(looter, itemName, uid, (int)Math.Max(1, rawQty), src, isSelf);
+        }
+    }
+
+    private async Task FlushMarketPricesAsync()
+    {
+        List<(string ItemId, string City, long Sell, long Buy)> batch;
+        lock (_lock)
+        {
+            if (_pendingPrices.Count == 0) return;
+            batch = _pendingPrices.Values.ToList();
+            _pendingPrices.Clear();
+        }
+        try
+        {
+            var payload = new { prices = batch.Select(x => new { item_id = x.ItemId, city = x.City, sell_price_min = x.Sell, buy_price_max = x.Buy }).ToList() };
+            using var req = new HttpRequestMessage(HttpMethod.Post, ServerUrl)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Add("x-api-key", ApiKey);
+            var resp = await Http.SendAsync(req);
+            if (resp.IsSuccessStatusCode)
+            {
+                lock (_lock) { _pricesUploaded += batch.Count; _lastSyncText = TimeNow(); }
+            }
+        }
+        catch { }
+    }
+
+    private bool IsPartyLocked(long id, string name)
+    {
+        if (id == _selfObjectId && _selfObjectId > 0) return true;
+        if (name.Length > 0 && (name == _selfName || _partyNames.Contains(name))) return true;
+        return _playerGuids.TryGetValue(id, out var g) && _partyGuids.Contains(g);
+    }
+
+    private static string? ResolveCity(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var baseId = raw.Split('@')[0].Split('-')[0].Trim();
+        if (ClusterToCity.TryGetValue(baseId, out var c)) return c;
+        var l = raw.ToLowerInvariant();
+        if (l.Contains("blackmarket") || l.Contains("black market")) return "Black Market";
+        if (l.Contains("bridgewatch")) return "Bridgewatch";
+        if (l.Contains("fortsterling") || l.Contains("fort sterling")) return "Fort Sterling";
+        if (l.Contains("lymhurst")) return "Lymhurst";
+        if (l.Contains("martlock")) return "Martlock";
+        if (l.Contains("thetford")) return "Thetford";
+        if (l.Contains("caerleon")) return "Caerleon";
+        if (l.Contains("brecilien")) return "Brecilien";
+        return null;
+    }
+
+    private string? FindClusterIdLocked(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var t = raw.Trim();
+        if (t.Contains('@'))
+        {
+            var sp = t.Split('@');
+            if (_zones.ContainsKey(sp[1].Trim())) return sp[1].Trim();
+            if (_zones.ContainsKey(sp[0].Trim())) return sp[0].Trim();
+        }
+        if (_zones.ContainsKey(t)) return t;
+        if (_zoneByName.TryGetValue(t, out var id)) return id;
+        var trimmed = t.TrimStart('0');
+        return trimmed.Length > 0 && _zones.ContainsKey(trimmed) ? trimmed : null;
+    }
+
+    private bool IsBrecilienLocked(string id) => id is "5000" or "5003" || (_zones.TryGetValue(id, out var z) && z.Name.Contains("Brecilien", StringComparison.OrdinalIgnoreCase));
+
+    private ZoneNode? OnEnteredClusterLocked(string? raw)
+    {
+        var newId = FindClusterIdLocked(raw);
+        if (newId == null || !_zones.TryGetValue(newId, out var newNode)) return null;
+        if (_currentClusterId.Length > 0 && _currentClusterId != newId)
+        {
+            _zones.TryGetValue(_currentClusterId, out var prevNode);
+            bool isStatic = prevNode?.Neighbors.Contains(newId) == true || newNode.Neighbors.Contains(_currentClusterId);
+            if (prevNode?.Type == "AVA" || newNode.Type == "AVA" || (!isStatic && prevNode != null && prevNode.Type != "CITY" && newNode.Type != "CITY"))
+                RecordAvaLinkLocked(_currentClusterId, newId);
+            if (prevNode?.Type == "AVA" && IsBrecilienLocked(newId)) _brecilienZones.Add(_currentClusterId);
+            else if (newNode.Type == "AVA" && IsBrecilienLocked(_currentClusterId)) _brecilienZones.Add(newId);
+        }
+        _currentClusterId = newId;
+        _currentZoneName = newNode.Name;
+        _currentZoneType = newNode.Type;
+        return newNode;
+    }
+
+    private void RecordAvaLinkLocked(string a, string b)
+    {
+        if (a == b) return;
+        string key = string.CompareOrdinal(a, b) < 0 ? $"{a}|{b}" : $"{b}|{a}";
+        long now = NowMs();
+        _avaLinks[key] = new AvaLink(a, b, now, now + 8L * 3600 * 1000);
+    }
+
+    private static string ZoneBadge(string t) => t switch { "CITY" => "🏙️", "BLUE" => "🔵", "YELLOW" => "🟡", "RED" => "🔴", "BLACK" => "⚫", "AVA" => "🟣", "STATIC" => "⚔️", _ => "🗺️" };
+    private static string ResIcon(string r) => r switch { "Ore" => "⛏️", "Wood" => "🪵", "Fiber" => "🌿", "Hide" => "🦊", "Stone" => "🪨", _ => "📦" };
+
+    private string BuildMapSummaryLocked()
+    {
+        long now = NowMs();
+        foreach (var k in _avaLinks.Where(kv => kv.Value.ExpiresAtMs <= now).Select(kv => kv.Key).ToList()) _avaLinks.Remove(k);
+        _zones.TryGetValue(_currentClusterId, out var node);
+        var sb = new StringBuilder();
+        string tierStr = node != null && node.Tier.Length > 0 ? $" [{node.Tier}]" : "";
+        sb.AppendLine($"📍 Hiện tại: {ZoneBadge(node?.Type ?? _currentZoneType)} {node?.Name ?? _currentZoneName}{tierStr}");
+        sb.AppendLine($"🟣 Cổng Ava đã nối hôm nay: {_avaLinks.Count}");
+        if (node == null) { sb.Append("👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn."); return sb.ToString(); }
+
+        if (node.Type == "AVA")
+        {
+            bool hasBrec = _brecilienZones.Contains(_currentClusterId) || _avaLinks.Values.Any(l => (l.FromId == _currentClusterId && IsBrecilienLocked(l.ToId)) || (l.ToId == _currentClusterId && IsBrecilienLocked(l.FromId)));
+            var large = string.Join(" ", node.Spots.Where(s => s.IsLarge).Select(s => $"{ResIcon(s.Resource)}{s.Resource}"));
+            var small = string.Join(" ", node.Spots.Where(s => !s.IsLarge).Select(s => $"{ResIcon(s.Resource)}{s.Resource}"));
+            string gatherTxt = (large.Length > 0, small.Length > 0) switch { (true, true) => $"Lớn: {large} | Nhỏ: {small}", (true, false) => $"Lớn: {large}", (false, true) => $"Nhỏ: {small}", _ => "Không có bãi tài nguyên" };
+            sb.AppendLine();
+            sb.AppendLine($"🟣 THÔNG TIN AVA ROAD ({(node.Tier.Length > 0 ? node.Tier : "Ava")}):");
+            sb.AppendLine($"  📦 Rương: 🟢Green {node.G} · 🔵Blue {node.B} · 🟡Gold {node.Y}");
+            sb.AppendLine($"  ⛏️ Gather: {gatherTxt}");
+            sb.AppendLine($"  🌀 Cổng Brecilien: {(hasBrec ? "✅ CÓ cổng về Brecilien" : "❌ Chưa thấy trong map")}");
+        }
+
+        var cityRoute = FindSafePathLocked(_currentClusterId, z => z.Type == "CITY");
+        var safeRoute = FindSafePathLocked(_currentClusterId, z => z.Type is "BLUE" or "YELLOW");
+        if (cityRoute != null || safeRoute != null)
+        {
+            sb.AppendLine();
+            sb.AppendLine("🛡️ TUYẾN ĐƯỜNG AN TOÀN:");
+            if (cityRoute != null) sb.AppendLine($"🏙️ Về Thành / Rest ({cityRoute.Value.Hops} map):\n  {cityRoute.Value.Chain}");
+            if (safeRoute != null && safeRoute.Value.Dest != cityRoute?.Dest) sb.AppendLine($"🛡️ Về vùng Xanh / Vàng ({safeRoute.Value.Hops} map):\n  {safeRoute.Value.Chain}");
+        }
+
+        var directAva = _avaLinks.Values
+            .Select(l => (Other: l.FromId == _currentClusterId ? l.ToId : (l.ToId == _currentClusterId ? l.FromId : ""), Link: l))
+            .Where(x => x.Other.Length > 0 && _zones.ContainsKey(x.Other))
+            .OrderByDescending(x => x.Link.DiscoveredAtMs).ToList();
+        if (directAva.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("🟣 Cổng Ava nối với map này:");
+            foreach (var (oid, link) in directAva)
+            {
+                var on = _zones[oid];
+                long rem = Math.Max(1, (link.ExpiresAtMs - now) / 60000);
+                sb.AppendLine($"  ↔ {ZoneBadge(on.Type)} {on.Name} (~{rem / 60}h{rem % 60}p)");
+            }
+        }
+
+        if (node.Neighbors.Count > 0)
+        {
+            var ow = new List<string>(); var statics = new List<string>();
+            foreach (var nid in node.Neighbors)
+            {
+                if (!_zones.TryGetValue(nid, out var n)) continue;
+                if (n.Type == "STATIC") statics.Add($"Static: {n.Name}{(n.Tier.Length > 0 ? $" ({n.Tier})" : "")}");
+                else if (n.Type != "OTHER") ow.Add($"{ZoneBadge(n.Type)}{n.Name}");
+            }
+            if (ow.Count > 0) { sb.AppendLine(); sb.AppendLine($"🚪 Cổng Open World: {string.Join(", ", ow.Take(6))}"); }
+            if (statics.Count > 0) sb.Append($"⚔️ {string.Join(" · ", statics)}");
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    private (string Dest, int Hops, string Chain)? FindSafePathLocked(string startId, Func<ZoneNode, bool> isGoal)
+    {
+        if (!_zones.TryGetValue(startId, out var start)) return null;
+        if (isGoal(start)) return (start.Name, 0, $"{ZoneBadge(start.Type)}{start.Name}");
+
+        var avaAdj = new Dictionary<string, List<string>>();
+        foreach (var l in _avaLinks.Values)
+        {
+            if (!avaAdj.TryGetValue(l.FromId, out var a)) avaAdj[l.FromId] = a = new();
+            a.Add(l.ToId);
+            if (!avaAdj.TryGetValue(l.ToId, out var b)) avaAdj[l.ToId] = b = new();
+            b.Add(l.FromId);
+        }
+
+        var dist = new Dictionary<string, int> { [startId] = 0 };
+        var parent = new Dictionary<string, (string Prev, bool ViaAva)>();
+        var pq = new PriorityQueue<(string Id, int Cost, int Hops), (int, int)>();
+        pq.Enqueue((startId, 0, 0), (0, 0));
+
+        string? found = null;
+        while (pq.Count > 0)
+        {
+            var (id, cost, hops) = pq.Dequeue();
+            if (cost > dist.GetValueOrDefault(id, int.MaxValue) || hops > 12) continue;
+            if (!_zones.TryGetValue(id, out var cur)) continue;
+            if (id != startId && isGoal(cur)) { found = id; break; }
+
+            foreach (var nid in cur.Neighbors)
+            {
+                if (!_zones.TryGetValue(nid, out var nn) || nn.Type is "STATIC" or "OTHER") continue;
+                int nc = cost + (nn.Type is "CITY" or "BLUE" or "YELLOW" ? 1 : nn.Type == "AVA" ? 2 : nn.Type == "RED" ? 3 : 4);
+                if (nc < dist.GetValueOrDefault(nid, int.MaxValue)) { dist[nid] = nc; parent[nid] = (id, false); pq.Enqueue((nid, nc, hops + 1), (nc, hops + 1)); }
+            }
+            if (avaAdj.TryGetValue(id, out var al))
+            {
+                foreach (var nid in al)
+                {
+                    if (!_zones.TryGetValue(nid, out var nn) || nn.Type is "STATIC" or "OTHER") continue;
+                    int nc = cost + 2;
+                    if (nc < dist.GetValueOrDefault(nid, int.MaxValue)) { dist[nid] = nc; parent[nid] = (id, true); pq.Enqueue((nid, nc, hops + 1), (nc, hops + 1)); }
+                }
+            }
+        }
+        if (found == null) return null;
+        var steps = new List<string>();
+        string? c = found;
+        while (c != null && _zones.TryGetValue(c, out var zn))
+        {
+            bool viaAva = parent.TryGetValue(c, out var pi) && pi.ViaAva;
+            steps.Add($"{(viaAva ? "🟣" : ZoneBadge(zn.Type))}{zn.Name}");
+            c = parent.TryGetValue(c, out pi) ? pi.Prev : null;
+        }
+        steps.Reverse();
+        return (_zones[found].Name, Math.Max(0, steps.Count - 1), string.Join(" → ", steps));
+    }
+
+    public LiveSnapshotDto BuildSnapshot()
+    {
+        lock (_lock)
+        {
+            long now = NowMs();
+            long elapsedSec = Math.Max(1, (now - _sessionStartMs) / 1000);
+            long combatSec = _combatStartMs > 0 ? Math.Max(1, (now - _combatStartMs) / 1000) : 1;
+
+            long gProfit = 0;
+            var topG = new List<GatherItemDto>();
+            foreach (var g in _gatherItems.Values)
+            {
+                long est = _priceCache.GetValueOrDefault(g.UniqueName, 0L) * g.Quantity;
+                gProfit += est;
+                topG.Add(new GatherItemDto { UniqueName = g.UniqueName, DisplayName = g.DisplayName, Quantity = g.Quantity, EstimatedValue = est });
+            }
+            topG = topG.OrderByDescending(x => Math.Max(1, x.EstimatedValue)).Take(20).ToList();
+
+            long allDmg = Math.Max(1, _combatStats.Values.Sum(x => x.Damage));
+            var party = _combatStats.Values.Where(x => x.IsParty && (x.Damage > 0 || x.Healing > 0))
+                .OrderByDescending(x => x.Damage + x.Healing).Take(10)
+                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = true, Damage = x.Damage, Healing = x.Healing, Dps = x.Damage / combatSec, Hps = x.Healing / combatSec, Pct = (int)((x.Damage * 100) / allDmg) }).ToList();
+            var other = _combatStats.Values.Where(x => !x.IsParty && (x.Damage > 0 || x.Healing > 0))
+                .OrderByDescending(x => x.Damage + x.Healing).Take(10)
+                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = false, Damage = x.Damage, Healing = x.Healing, Dps = x.Damage / combatSec, Hps = x.Healing / combatSec, Pct = (int)((x.Damage * 100) / allDmg) }).ToList();
+
+            return new LiveSnapshotDto
+            {
+                IsRunning = true,
+                CurrentCity = _currentCity,
+                PacketsScanned = _packetsScanned,
+                PricesCaptured = _pricesCaptured,
+                PricesUploaded = _pricesUploaded,
+                LastSyncText = _lastSyncText,
+                LastLog = _lastLog,
+                GatherCount = _gatherCount,
+                GatherFame = _gatherFame,
+                GatherProfit = gProfit,
+                GatherProfitPerHour = (gProfit * 3600) / elapsedSec,
+                TopGathered = topG,
+                SelfLoot = _lootLog.Where(x => x.IsSelf).Take(25).ToList(),
+                OtherLoot = _lootLog.Where(x => !x.IsSelf).Take(25).ToList(),
+                ChestGreen = _chestGreen,
+                ChestBlue = _chestBlue,
+                ChestPurple = _chestPurple,
+                ChestGold = _chestGold,
+                ChestLog = _chestLog.Take(25).ToList(),
+                RedFame = _redFame,
+                YellowFame = _yellowFame,
+                FamePerHour = ((_redFame + _yellowFame) * 3600) / elapsedSec,
+                SilverGained = _silverGained,
+                SilverPerHour = (_silverGained * 3600) / elapsedSec,
+                ElapsedMinutes = elapsedSec / 60,
+                PartyDps = party,
+                OtherDps = other,
+                MapSummaryText = BuildMapSummaryLocked(),
+                DailyHistory = _daily.Values.OrderByDescending(x => x.Date).Take(30).ToList(),
+                UpdatedAtMs = now
+            };
+        }
+    }
+
+    private static int ReadInt32BE(byte[] b, int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+    private static int? ToInt(object? o) => o is int i ? i : o is long l ? (int)l : o is short s ? s : o is byte b ? b : null;
+    private static long? ToLong(object? o) => o is long l ? l : o is int i ? i : o is short s ? s : o is byte b ? b : null;
+    private static double? ToDouble(object? o) => o is double d ? d : o is float f ? f : o is int i ? i : o is long l ? l : null;
+    private static string ToHex(object? o) => o is byte[] bs && bs.Length > 0 ? Convert.ToHexString(bs).ToLowerInvariant() : "";
+}

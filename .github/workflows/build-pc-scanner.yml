@@ -1,0 +1,46 @@
+name: Build PC Hotspot Scanner
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'pc-scanner/**'
+      - '.github/workflows/build-pc-scanner.yml'
+      - 'app/src/main/assets/items_index.tsv'
+      - 'app/src/main/assets/world_graph.tsv'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-pc:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish single-file Windows EXE
+        working-directory: pc-scanner
+        run: dotnet publish JSAlbionPcScanner.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+
+      - name: Copy EXE to root
+        run: copy pc-scanner\publish\JS-Albion-PC-Scanner.exe JS-Albion-PC-Scanner.exe
+
+      - name: Upload PC Scanner Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JS-Albion-PC-Scanner-EXE
+          path: JS-Albion-PC-Scanner.exe
+
+      - name: Attach PC Scanner EXE to Latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: JS-Albion-PC-Scanner.exe
+          make_latest: true
