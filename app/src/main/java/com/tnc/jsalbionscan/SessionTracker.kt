@@ -84,15 +84,21 @@ object SessionTracker {
     @Volatile private var evNewLoot = 98
     @Volatile private var evAttachItemContainer = 99
     @Volatile private var evDetachItemContainer = 100
+    @Volatile private var evNewOrbObject = 111
     @Volatile private var evNewTreasureChest = 117
+    @Volatile private var evOrbUpdate = 131
+    @Volatile private var evOrbClaimed = 132
     @Volatile private var evNewMatchLootChest = 135
     @Volatile private var evPartyJoined = 230
     @Volatile private var evPartyPlayerJoined = 232
     @Volatile private var evOtherGrabbedLoot = 278
+    @Volatile private var evLocalTreasuresUpdate = 284
     @Volatile private var evFishingFinished = 357
     @Volatile private var evNewLootChest = 392
     @Volatile private var evUpdateLootChest = 393
     @Volatile private var evNewTunnelExit = 448
+    @Volatile private var evNewPowerCrystal = 486
+    @Volatile private var evMinimapCrystalMarker = 487
     @Volatile private var evNewTunnelExitTemp = 524
     @Volatile private var evNewMistsCityRoadsEntrance = 528
 
@@ -355,6 +361,10 @@ object SessionTracker {
                 evOtherGrabbedLoot -> handleGrabbedLoot(p)
                 evNewTunnelExit, evNewTunnelExitTemp -> handleTunnelExit(p)
                 evNewMistsCityRoadsEntrance -> handleBrecilienPortal()
+                evNewOrbObject, evOrbUpdate -> handlePublicVortex(p)
+                evOrbClaimed -> handlePublicVortexClaimed(p)
+                evNewPowerCrystal, evMinimapCrystalMarker -> handlePublicPowerCore(p)
+                evLocalTreasuresUpdate -> handleLocalTreasuresUpdate(p)
             }
         }
     }
@@ -520,6 +530,72 @@ object SessionTracker {
             ScanStats.log("🌀 Phát hiện cổng về Brecilien tại ${MapRepository.currentZoneName}!")
             ScanStats.notifyListeners()
         }
+    }
+
+    private fun parseObjectiveQuality(p: Map<Int, Any?>): String {
+        for ((_, v) in p) {
+            val s = (v as? String)?.uppercase() ?: continue
+            when {
+                s.contains("LEGENDARY") || s.contains("GOLD") -> return "🟡Gold"
+                s.contains("RARE") || s.contains("PURPLE") -> return "🟣Purple"
+                s.contains("UNCOMMON") || s.contains("BLUE") -> return "🔵Blue"
+                s.contains("COMMON") || s.contains("GREEN") -> return "🟢Green"
+            }
+        }
+        val qNum = (p[2] as? Number)?.toInt() ?: (p[3] as? Number)?.toInt() ?: (p[4] as? Number)?.toInt()
+        return when (qNum) {
+            0 -> "🟢Green"
+            1 -> "🔵Blue"
+            2 -> "🟣Purple"
+            3 -> "🟡Gold"
+            else -> ""
+        }
+    }
+
+    private fun handlePublicVortex(p: Map<Int, Any?>) {
+        val objId = (p[0] as? Number)?.toLong() ?: 0L
+        val q = parseObjectiveQuality(p)
+        val unlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
+        val label = if (q.isNotEmpty()) "Energy Vortex ($q)" else "Energy Vortex"
+        MapRepository.recordPublicObjective("vortex_$objId", "🌀", label, unlockMs)
+        ScanStats.log("🌀 Map có $label")
+        ScanStats.notifyListeners()
+    }
+
+    private fun handlePublicVortexClaimed(p: Map<Int, Any?>) {
+        val objId = (p[0] as? Number)?.toLong() ?: return
+        MapRepository.removePublicObjective("vortex_$objId")
+        ScanStats.notifyListeners()
+    }
+
+    private fun handlePublicPowerCore(p: Map<Int, Any?>) {
+        val objId = (p[0] as? Number)?.toLong() ?: 0L
+        val q = parseObjectiveQuality(p)
+        val unlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
+        val label = if (q.isNotEmpty()) "Power Core ($q)" else "Power Core"
+        MapRepository.recordPublicObjective("core_$objId", "⚡", label, unlockMs)
+        ScanStats.log("⚡ Map có $label")
+        ScanStats.notifyListeners()
+    }
+
+    private fun handleLocalTreasuresUpdate(p: Map<Int, Any?>) {
+        val unlockMs = MapRepository.extractDotNetUnlockTimeMs(p)
+        val allText = p.values.mapNotNull { it as? String }.joinToString(" ").uppercase()
+        val (icon, label) = when {
+            allText.contains("ORE") -> "⛏️" to "Node lớn (Ore .4)"
+            allText.contains("WOOD") -> "🪵" to "Node lớn (Wood .4)"
+            allText.contains("FIBER") -> "🌿" to "Node lớn (Fiber .4)"
+            allText.contains("HIDE") -> "🦊" to "Node lớn (Hide .4)"
+            allText.contains("ROCK") || allText.contains("STONE") -> "🪨" to "Node lớn (Stone .4)"
+            allText.contains("CORE") || allText.contains("CRYSTAL") -> "⚡" to "Power Core"
+            allText.contains("ORB") || allText.contains("VORTEX") -> "🌀" to "Energy Vortex"
+            allText.contains("CHEST") || allText.contains("TREASURE") -> "📦" to "Rương Map công khai"
+            else -> return
+        }
+        val key = "local_${label}_${unlockMs / 60_000L}"
+        MapRepository.recordPublicObjective(key, icon, label, unlockMs)
+        ScanStats.log("$icon Map có $label")
+        ScanStats.notifyListeners()
     }
 
     private fun handleAuctionResponse(

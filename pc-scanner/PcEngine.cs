@@ -135,6 +135,7 @@ public sealed class PcEngine
     private readonly HashSet<string> _brecilienZones = new();
     private readonly HashSet<string> _hideoutZones = new();
     private readonly Dictionary<string, string> _denByParent = new();
+    private readonly Dictionary<string, (string Icon, string Title, long UnlockMs, long UpdatedMs)> _zoneObjectives = new();
 
     private readonly Dictionary<string, DailyRecordDto> _daily = new();
     private readonly string _dailyFilePath = Path.Combine(AppContext.BaseDirectory, "js_albion_daily_30d.json");
@@ -446,13 +447,17 @@ public sealed class PcEngine
                 case 98: HandleNewLoot(p); break;
                 case 99: HandleAttachContainer(p); break;
                 case 100: HandleDetachContainer(p); break;
+                case 111 or 131: HandlePublicVortex(p); break;
+                case 132: HandlePublicVortexClaimed(p); break;
                 case 117 or 135 or 392: HandleNewLootChest(p); break;
                 case 230: HandlePartyJoined(p); break;
                 case 232: HandlePartyPlayerJoined(p); break;
                 case 278: HandleGrabbedLoot(p); break;
+                case 284: HandleLocalTreasures(p); break;
                 case 357: HandleFishingFinished(p); break;
                 case 393: HandleUpdateLootChest(p); break;
                 case 448 or 524: HandleTunnelExit(p); break;
+                case 486 or 487: HandlePublicCore(p); break;
                 case 528: HandleBrecilienPortal(); break;
             }
         }
@@ -640,6 +645,83 @@ public sealed class PcEngine
                 if (_zones.ContainsKey("5000")) RecordAvaLinkLocked(_currentClusterId, "5000");
                 _lastLog = $"🌀 Phát hiện cổng về Brecilien tại {_currentZoneName}!";
             }
+        }
+    }
+
+    private static long ExtractUnlockMs(Dictionary<int, object?> p)
+    {
+        long now = NowMs();
+        foreach (var v in p.Values)
+        {
+            var ticks = ToLong(v);
+            if (ticks is >= 638_000_000_000_000_000L and <= 655_000_000_000_000_000L)
+            {
+                long ms = (ticks.Value - 621_355_968_000_000_000L) / 10000L;
+                if (ms >= now - 60_000 && ms <= now + 3L * 3600_000) return ms;
+            }
+        }
+        return 0;
+    }
+
+    private static string ParseObjQuality(Dictionary<int, object?> p)
+    {
+        foreach (var v in p.Values)
+        {
+            if (v is not string s) continue;
+            var u = s.ToUpperInvariant();
+            if (u.Contains("LEGENDARY") || u.Contains("GOLD")) return "🟡Gold";
+            if (u.Contains("RARE") || u.Contains("PURPLE")) return "🟣Purple";
+            if (u.Contains("UNCOMMON") || u.Contains("BLUE")) return "🔵Blue";
+            if (u.Contains("COMMON") || u.Contains("GREEN")) return "🟢Green";
+        }
+        return (ToInt(p.GetValueOrDefault(2)) ?? ToInt(p.GetValueOrDefault(3)) ?? ToInt(p.GetValueOrDefault(4))) switch
+        {
+            0 => "🟢Green", 1 => "🔵Blue", 2 => "🟣Purple", 3 => "🟡Gold", _ => ""
+        };
+    }
+
+    private void HandlePublicVortex(Dictionary<int, object?> p)
+    {
+        long id = ToLong(p.GetValueOrDefault(0)) ?? 0;
+        string q = ParseObjQuality(p);
+        long unlock = ExtractUnlockMs(p);
+        string label = q.Length > 0 ? $"Energy Vortex ({q})" : "Energy Vortex";
+        lock (_lock) { _zoneObjectives[$"vortex_{id}"] = ("🌀", label, unlock, NowMs()); _lastLog = $"🌀 Map có {label}"; }
+    }
+
+    private void HandlePublicVortexClaimed(Dictionary<int, object?> p)
+    {
+        var id = ToLong(p.GetValueOrDefault(0));
+        if (id != null) lock (_lock) { _zoneObjectives.Remove($"vortex_{id}"); }
+    }
+
+    private void HandlePublicCore(Dictionary<int, object?> p)
+    {
+        long id = ToLong(p.GetValueOrDefault(0)) ?? 0;
+        string q = ParseObjQuality(p);
+        long unlock = ExtractUnlockMs(p);
+        string label = q.Length > 0 ? $"Power Core ({q})" : "Power Core";
+        lock (_lock) { _zoneObjectives[$"core_{id}"] = ("⚡", label, unlock, NowMs()); _lastLog = $"⚡ Map có {label}"; }
+    }
+
+    private void HandleLocalTreasures(Dictionary<int, object?> p)
+    {
+        long unlock = ExtractUnlockMs(p);
+        string text = string.Join(" ", p.Values.OfType<string>()).ToUpperInvariant();
+        (string Icon, string Label)? pair = text.Contains("ORE") ? ("⛏️", "Node lớn (Ore .4)")
+            : text.Contains("WOOD") ? ("🪵", "Node lớn (Wood .4)")
+            : text.Contains("FIBER") ? ("🌿", "Node lớn (Fiber .4)")
+            : text.Contains("HIDE") ? ("🦊", "Node lớn (Hide .4)")
+            : (text.Contains("ROCK") || text.Contains("STONE")) ? ("🪨", "Node lớn (Stone .4)")
+            : (text.Contains("CORE") || text.Contains("CRYSTAL")) ? ("⚡", "Power Core")
+            : (text.Contains("ORB") || text.Contains("VORTEX")) ? ("🌀", "Energy Vortex")
+            : (text.Contains("CHEST") || text.Contains("TREASURE")) ? ("📦", "Rương Map công khai")
+            : null;
+        if (pair == null) return;
+        lock (_lock)
+        {
+            _zoneObjectives[$"local_{pair.Value.Label}_{unlock / 60000}"] = (pair.Value.Icon, pair.Value.Label, unlock, NowMs());
+            _lastLog = $"{pair.Value.Icon} Map có {pair.Value.Label}";
         }
     }
 
@@ -1076,6 +1158,7 @@ public sealed class PcEngine
             if (prevNode?.Type == "AVA" && IsBrecilienLocked(newId)) _brecilienZones.Add(_currentClusterId);
             else if (newNode.Type == "AVA" && IsBrecilienLocked(_currentClusterId)) _brecilienZones.Add(newId);
         }
+        if (_currentClusterId != newId) _zoneObjectives.Clear();
         _currentClusterId = newId;
         _currentZoneName = newNode.Name;
         _currentZoneType = newNode.Type;
@@ -1103,6 +1186,17 @@ public sealed class PcEngine
         string tierStr = node != null && node.Tier.Length > 0 ? $" [{node.Tier}]" : "";
         sb.AppendLine($"📍 Hiện tại: {ZoneBadge(node?.Type ?? _currentZoneType)} {node?.Name ?? _currentZoneName}{tierStr}");
         sb.AppendLine($"🟣 Cổng Ava đã nối hôm nay: {_avaLinks.Count}");
+        foreach (var k in _zoneObjectives.Where(kv => now - kv.Value.UpdatedMs > 45L * 60_000).Select(kv => kv.Key).ToList()) _zoneObjectives.Remove(k);
+        if (_zoneObjectives.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("⚡ SỰ KIỆN TRONG MAP NÀY:");
+            foreach (var obj in _zoneObjectives.Values.OrderBy(o => o.UnlockMs > now ? o.UnlockMs : long.MaxValue).Take(6))
+            {
+                string t = obj.UnlockMs > now ? $"mở sau {(obj.UnlockMs - now) / 60000:D2}:{((obj.UnlockMs - now) / 1000) % 60:D2}" : "Đang mở";
+                sb.AppendLine($"  {obj.Icon} {obj.Title} — {t}");
+            }
+        }
         if (node == null) { sb.Append("👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn."); return sb.ToString(); }
 
         if (node.Type == "AVA")

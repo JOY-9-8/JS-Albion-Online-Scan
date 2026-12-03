@@ -43,6 +43,14 @@ public final class MapRepository {
         public let steps: [RouteStep]
     }
 
+    public struct ZoneObjective {
+        public let key: String
+        public let icon: String
+        public let title: String
+        public let unlockAtMs: Int64
+        public let updatedAtMs: Int64
+    }
+
     private let keyAvaLinks = "js_albion_ios_ava_links_v1"
     private let keyHoZones = "js_albion_ios_ho_zones_v1"
     private let defaultTtlMs: Int64 = 8 * 60 * 60 * 1000
@@ -54,6 +62,7 @@ public final class MapRepository {
     private var brecilienZones: Set<String> = []
     private var hideoutZones: Set<String> = []
     private var denByParent: [String: String] = [:]
+    private var zoneObjectives: [String: ZoneObjective] = [:]
     private var loaded = false
 
     public var currentClusterId: String = ""
@@ -190,7 +199,36 @@ public final class MapRepository {
         currentClusterId = newId
         currentZoneName = newNode.name
         currentZoneType = newNode.type
+        if prevId != newId { zoneObjectives.removeAll() }
         return newNode
+    }
+
+    public func recordPublicObjective(key: String, icon: String, title: String, unlockAtMs: Int64) {
+        guard !key.isEmpty, !title.isEmpty else { return }
+        lock.lock()
+        zoneObjectives[key] = ZoneObjective(key: key, icon: icon, title: title, unlockAtMs: unlockAtMs, updatedAtMs: nowMs())
+        lock.unlock()
+    }
+
+    public func removePublicObjective(key: String) {
+        lock.lock()
+        zoneObjectives.removeValue(forKey: key)
+        lock.unlock()
+    }
+
+    public func extractDotNetUnlockTimeMs(_ params: [Int: Any]) -> Int64 {
+        let now = nowMs()
+        for (_, v) in params {
+            let ticks: Int64?
+            if let n = v as? Int64 { ticks = n }
+            else if let n = v as? NSNumber { ticks = n.int64Value }
+            else { ticks = nil }
+            if let t = ticks, t >= 638_000_000_000_000_000 && t <= 655_000_000_000_000_000 {
+                let ms = (t - 621_355_968_000_000_000) / 10000
+                if ms >= now - 60_000 && ms <= now + 3 * 3600_000 { return ms }
+            }
+        }
+        return 0
     }
 
     public func onSawTunnelExit(_ params: [Int: Any]) -> String? {
@@ -417,6 +455,28 @@ public final class MapRepository {
         var lines = [String]()
         lines.append("📍 Hiện tại: \(badge) \(curName)\(tierStr)")
         lines.append("🟣 Cổng Ava đã nối hôm nay: \(avaLinks.count)")
+
+        let nowForObj = nowMs()
+        zoneObjectives = zoneObjectives.filter { nowForObj - $0.value.updatedAtMs <= 45 * 60_000 }
+        let objs = zoneObjectives.values.sorted {
+            let a = $0.unlockAtMs > nowForObj ? $0.unlockAtMs : Int64.max
+            let b = $1.unlockAtMs > nowForObj ? $1.unlockAtMs : Int64.max
+            return a != b ? a < b : $0.updatedAtMs > $1.updatedAtMs
+        }
+        if !objs.isEmpty {
+            lines.append("")
+            lines.append("⚡ SỰ KIỆN TRONG MAP NÀY:")
+            for o in objs.prefix(6) {
+                let timeStr: String
+                if o.unlockAtMs > nowForObj {
+                    let remSec = (o.unlockAtMs - nowForObj) / 1000
+                    timeStr = String(format: "mở sau %02d:%02d", remSec / 60, remSec % 60)
+                } else {
+                    timeStr = "Đang mở"
+                }
+                lines.append("  \(o.icon) \(o.title) — \(timeStr)")
+            }
+        }
 
         guard let node = curNode else {
             lines.append("👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.")

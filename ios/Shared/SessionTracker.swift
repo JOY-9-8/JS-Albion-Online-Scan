@@ -233,13 +233,17 @@ public final class SessionTracker {
             case 98: handleNewLoot(p)
             case 99: handleAttachItemContainer(p)
             case 100: handleDetachItemContainer(p)
+            case 111, 131: handlePublicVortex(p)
+            case 132: handlePublicVortexClaimed(p)
             case 117, 135, 392: handleNewLootChest(p)
             case 230: handlePartyJoined(p)
             case 232: handlePartyPlayerJoined(p)
             case 278: handleGrabbedLoot(p)
+            case 284: handleLocalTreasures(p)
             case 357: handleFishingFinished(p)
             case 393: handleUpdateLootChest(p)
             case 448, 524: handleTunnelExit(p)
+            case 486, 487: handlePublicCore(p)
             case 528: handleBrecilienPortal()
             default: break
             }
@@ -422,6 +426,67 @@ public final class SessionTracker {
             saveSnapshotLocked(force: true)
             lock.unlock()
         }
+    }
+
+    private func parseObjQuality(_ p: [Int: Any]) -> String {
+        for (_, v) in p {
+            if let s = (v as? String)?.uppercased() {
+                if s.contains("LEGENDARY") || s.contains("GOLD") { return "🟡Gold" }
+                if s.contains("RARE") || s.contains("PURPLE") { return "🟣Purple" }
+                if s.contains("UNCOMMON") || s.contains("BLUE") { return "🔵Blue" }
+                if s.contains("COMMON") || s.contains("GREEN") { return "🟢Green" }
+            }
+        }
+        switch intVal(p[2]) ?? intVal(p[3]) ?? intVal(p[4]) {
+        case 0: return "🟢Green"
+        case 1: return "🔵Blue"
+        case 2: return "🟣Purple"
+        case 3: return "🟡Gold"
+        default: return ""
+        }
+    }
+
+    private func handlePublicVortex(_ p: [Int: Any]) {
+        let objId = int64Val(p[0]) ?? 0
+        let q = parseObjQuality(p)
+        let unlockMs = MapRepository.shared.extractDotNetUnlockTimeMs(p)
+        let label = q.isEmpty ? "Energy Vortex" : "Energy Vortex (\(q))"
+        MapRepository.shared.recordPublicObjective(key: "vortex_\(objId)", icon: "🌀", title: label, unlockAtMs: unlockMs)
+        lock.lock(); lastLog = "🌀 Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
+    }
+
+    private func handlePublicVortexClaimed(_ p: [Int: Any]) {
+        guard let objId = int64Val(p[0]) else { return }
+        MapRepository.shared.removePublicObjective(key: "vortex_\(objId)")
+        forcePublishSnapshot()
+    }
+
+    private func handlePublicCore(_ p: [Int: Any]) {
+        let objId = int64Val(p[0]) ?? 0
+        let q = parseObjQuality(p)
+        let unlockMs = MapRepository.shared.extractDotNetUnlockTimeMs(p)
+        let label = q.isEmpty ? "Power Core" : "Power Core (\(q))"
+        MapRepository.shared.recordPublicObjective(key: "core_\(objId)", icon: "⚡", title: label, unlockAtMs: unlockMs)
+        lock.lock(); lastLog = "⚡ Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
+    }
+
+    private func handleLocalTreasures(_ p: [Int: Any]) {
+        let unlockMs = MapRepository.shared.extractDotNetUnlockTimeMs(p)
+        let text = p.values.compactMap { $0 as? String }.joined(separator: " ").uppercased()
+        let pair: (String, String)? = {
+            if text.contains("ORE") { return ("⛏️", "Node lớn (Ore .4)") }
+            if text.contains("WOOD") { return ("🪵", "Node lớn (Wood .4)") }
+            if text.contains("FIBER") { return ("🌿", "Node lớn (Fiber .4)") }
+            if text.contains("HIDE") { return ("🦊", "Node lớn (Hide .4)") }
+            if text.contains("ROCK") || text.contains("STONE") { return ("🪨", "Node lớn (Stone .4)") }
+            if text.contains("CORE") || text.contains("CRYSTAL") { return ("⚡", "Power Core") }
+            if text.contains("ORB") || text.contains("VORTEX") { return ("🌀", "Energy Vortex") }
+            if text.contains("CHEST") || text.contains("TREASURE") { return ("📦", "Rương Map công khai") }
+            return nil
+        }()
+        guard let (icon, label) = pair else { return }
+        MapRepository.shared.recordPublicObjective(key: "local_\(label)_\(unlockMs / 60000)", icon: icon, title: label, unlockAtMs: unlockMs)
+        lock.lock(); lastLog = "\(icon) Map có \(label)"; saveSnapshotLocked(force: true); lock.unlock()
     }
 
     private func handleAuctionResponse(_ p: [Int: Any], isRequest: Bool) {

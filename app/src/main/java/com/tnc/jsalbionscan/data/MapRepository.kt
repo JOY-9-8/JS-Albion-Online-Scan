@@ -57,6 +57,14 @@ object MapRepository {
         val steps: List<RouteStep>
     )
 
+    data class ZoneObjective(
+        val key: String,
+        val icon: String,
+        val title: String,
+        val unlockAtMs: Long, // 0 = đang mở / hoạt động
+        val updatedAtMs: Long
+    )
+
     private const val PREFS_NAME = "js_albion_ava_map_prefs"
     private const val KEY_AVA_LINKS = "ava_links_json"
     private const val KEY_HO_ZONES = "ho_zones_json"
@@ -68,6 +76,7 @@ object MapRepository {
     private val brecilienPortalZones = ConcurrentHashMap.newKeySet<String>()
     private val hideoutZones = ConcurrentHashMap.newKeySet<String>()
     private val denByParentZone = ConcurrentHashMap<String, String>()
+    private val activeZoneObjectives = ConcurrentHashMap<String, ZoneObjective>()
     private val loaded = AtomicBoolean(false)
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
@@ -203,7 +212,45 @@ object MapRepository {
         currentClusterId = newId
         currentZoneName = newNode.name
         currentZoneType = newNode.type
+        if (prevId != newId) {
+            activeZoneObjectives.clear()
+        }
         return newNode
+    }
+
+    fun clearZoneObjectives() {
+        activeZoneObjectives.clear()
+    }
+
+    fun recordPublicObjective(key: String, icon: String, title: String, unlockAtMs: Long = 0L) {
+        if (key.isBlank() || title.isBlank()) return
+        val now = System.currentTimeMillis()
+        activeZoneObjectives[key] = ZoneObjective(key, icon, title, unlockAtMs, now)
+    }
+
+    fun removePublicObjective(key: String) {
+        activeZoneObjectives.remove(key)
+    }
+
+    fun getActiveZoneObjectives(): List<ZoneObjective> {
+        val now = System.currentTimeMillis()
+        activeZoneObjectives.entries.removeIf { now - it.value.updatedAtMs > 45L * 60_000L }
+        return activeZoneObjectives.values
+            .sortedWith(compareBy<ZoneObjective> { if (it.unlockAtMs > now) it.unlockAtMs else Long.MAX_VALUE }.thenByDescending { it.updatedAtMs })
+    }
+
+    fun extractDotNetUnlockTimeMs(params: Map<Int, Any?>): Long {
+        val now = System.currentTimeMillis()
+        for ((_, v) in params) {
+            val ticks = (v as? Number)?.toLong() ?: continue
+            if (ticks in 638_000_000_000_000_000L..655_000_000_000_000_000L) {
+                val ms = (ticks - 621_355_968_000_000_000L) / 10_000L
+                if (ms in (now - 60_000L)..(now + 3L * 3600_000L)) {
+                    return ms
+                }
+            }
+        }
+        return 0L
     }
 
     fun markHideoutZone(clusterId: String) {

@@ -895,6 +895,22 @@ class FloatingOverlayController(
         sb.appendLine("📍 Hiện tại: $curBadge $curName$tierSuffix")
         sb.appendLine("🟣 Cổng Ava đã nối hôm nay: $totalAva")
 
+        val objectives = MapRepository.getActiveZoneObjectives()
+        if (objectives.isNotEmpty()) {
+            val nowMs = System.currentTimeMillis()
+            sb.appendLine()
+            sb.appendLine("⚡ SỰ KIỆN TRONG MAP NÀY:")
+            for (obj in objectives.take(6)) {
+                val timeStr = if (obj.unlockAtMs > nowMs) {
+                    val remSec = (obj.unlockAtMs - nowMs) / 1000L
+                    String.format("mở sau %02d:%02d", remSec / 60L, remSec % 60L)
+                } else {
+                    "Đang mở"
+                }
+                sb.appendLine("  ${obj.icon} ${obj.title} — $timeStr")
+            }
+        }
+
         if (curId.isEmpty() || curNode == null) {
             sb.append("👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.")
             return sb.toString().trimEnd()
