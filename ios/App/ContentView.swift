@@ -572,19 +572,29 @@ struct ContentView: View {
                             }
                         }
                         if let spells = c.activeSpellUniqueNames, !spells.isEmpty {
+                            let grouped = groupSpellsBySlot(spells)
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 5) {
-                                    Text("⚡").font(.system(size: 11)).foregroundColor(Color(red: 0.22, green: 0.74, blue: 0.97))
-                                    ForEach(Array(spells.enumerated()), id: \.offset) { _, sp in
-                                        if let url = ItemRepository.spellIconURL(for: sp) {
-                                            AsyncImage(url: url) { img in
-                                                img.resizable().scaledToFit()
-                                            } placeholder: {
-                                                RoundedRectangle(cornerRadius: 4).fill(Color.blue.opacity(0.2))
+                                HStack(spacing: 8) {
+                                    ForEach(Array(grouped.enumerated()), id: \.offset) { _, grp in
+                                        HStack(spacing: 3) {
+                                            Text(grp.tag)
+                                                .font(.system(size: 11.5))
+                                            ForEach(Array(grp.spells.enumerated()), id: \.offset) { _, sp in
+                                                if let url = ItemRepository.spellIconURL(for: sp) {
+                                                    AsyncImage(url: url) { img in
+                                                        img.resizable().scaledToFit()
+                                                    } placeholder: {
+                                                        RoundedRectangle(cornerRadius: 4).fill(Color.blue.opacity(0.2))
+                                                    }
+                                                    .frame(width: 24, height: 24)
+                                                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.6), lineWidth: 1))
+                                                }
                                             }
-                                            .frame(width: 24, height: 24)
-                                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.6), lineWidth: 1))
                                         }
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 3)
+                                        .background(cardBg.opacity(0.85))
+                                        .cornerRadius(6)
                                     }
                                 }
                             }
@@ -596,6 +606,21 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    private func groupSpellsBySlot(_ rawSpells: [String]) -> [(tag: String, spells: [String])] {
+        var result = [(tag: String, spells: [String])]()
+        for raw in rawSpells {
+            let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            let tag = parts.count == 2 ? parts[0] : "⚡"
+            let uid = parts.count == 2 ? parts[1] : raw
+            if let lastIdx = result.indices.last, result[lastIdx].tag == tag {
+                result[lastIdx].spells.append(uid)
+            } else {
+                result.append((tag: tag, spells: [uid]))
+            }
+        }
+        return result
     }
 
     private func itemRow(uniqueName: String, title: String, trailing: String?) -> some View {

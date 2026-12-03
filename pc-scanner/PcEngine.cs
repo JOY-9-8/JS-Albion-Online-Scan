@@ -1077,12 +1077,21 @@ public sealed class PcEngine
     private List<string> ResolveActiveSpellUniqueNamesLocked(List<int> rawSpells)
     {
         var outList = new List<string>();
-        int limit = Math.Min(6, rawSpells.Count);
-        for (int i = 0; i < limit; i++)
+        var seen = new HashSet<string>();
+        var orderedSlots = new (string Tag, int Slot)[]
         {
-            int idx = rawSpells[i];
-            if (idx > 0 && _spells.TryGetValue(idx, out var u) && u.Length > 0 && !outList.Contains(u))
-                outList.Add(u);
+            ("⚔️", 0), ("⚔️", 1), ("⚔️", 2), ("⚔️", 6),
+            ("🪖", 4), ("🪖", 8),
+            ("🥋", 3), ("🥋", 7),
+            ("🥾", 5), ("🥾", 9),
+            ("🧪", 12), ("🍖", 13)
+        };
+        foreach (var (tag, slot) in orderedSlots)
+        {
+            if (slot >= rawSpells.Count) continue;
+            int idx = rawSpells[slot];
+            if (idx > 0 && _spells.TryGetValue(idx, out var u) && u.Length > 0 && seen.Add($"{tag}|{u}"))
+                outList.Add($"{tag}|{u}");
         }
         return outList;
     }

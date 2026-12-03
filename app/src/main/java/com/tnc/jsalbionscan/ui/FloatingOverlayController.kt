@@ -741,7 +741,8 @@ class FloatingOverlayController(
                     append("$u#$hasIcon,")
                 }
                 for (sp in c.activeSpellUniqueNames) {
-                    val hasSp = ItemIconLoader.getCachedSpell(sp) != null
+                    val spUid = sp.substringAfter('|', sp)
+                    val hasSp = ItemIconLoader.getCachedSpell(spUid) != null
                     append("S:$sp#$hasSp,")
                 }
                 append(";")
@@ -819,28 +820,38 @@ class FloatingOverlayController(
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(3) }
+                    ).apply { topMargin = dp(4) }
                 }
                 val spellRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                val spLbl = TextView(context).apply {
-                    text = "⚡"
-                    setTextColor(Color.parseColor("#38BDF8"))
-                    textSize = sp(10f)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { rightMargin = dp(4) }
-                }
-                spellRow.addView(spLbl)
-                val spSize = sdp(22).coerceIn(dp(18), dp(26))
-                for (spUid in c.activeSpellUniqueNames) {
+                val spSize = sdp(21).coerceIn(dp(18), dp(26))
+                var prevTag = ""
+                for (rawSp in c.activeSpellUniqueNames) {
+                    val parts = rawSp.split('|')
+                    val tag = if (parts.size >= 2) parts[0] else "⚡"
+                    val spUid = if (parts.size >= 2) parts[1] else rawSp
+                    if (tag != prevTag) {
+                        val tagTv = TextView(context).apply {
+                            text = tag
+                            setTextColor(Color.parseColor("#38BDF8"))
+                            textSize = sp(10.2f)
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                if (prevTag.isNotEmpty()) leftMargin = dp(6)
+                                rightMargin = dp(3)
+                            }
+                        }
+                        spellRow.addView(tagTv)
+                        prevTag = tag
+                    }
                     val siv = ImageView(context).apply {
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         layoutParams = LinearLayout.LayoutParams(spSize, spSize).apply {
-                            rightMargin = dp(4)
+                            rightMargin = dp(3)
                         }
                     }
                     val sbmp = ItemIconLoader.getOrLoadSpell(context, spUid) {

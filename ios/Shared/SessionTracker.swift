@@ -715,11 +715,20 @@ public final class SessionTracker {
 
     private func resolveActiveSpellUniqueNames(_ rawSpells: [Int]) -> [String] {
         var out = [String]()
-        let limit = min(6, rawSpells.count)
-        for i in 0..<limit {
-            let idx = rawSpells[i]
-            if idx > 0, let u = ItemRepository.shared.getSpellUniqueName(idx), !u.isEmpty, !out.contains(u) {
-                out.append(u)
+        var seen = Set<String>()
+        let orderedSlots: [(String, Int)] = [
+            ("⚔️", 0), ("⚔️", 1), ("⚔️", 2), ("⚔️", 6),
+            ("🪖", 4), ("🪖", 8),
+            ("🥋", 3), ("🥋", 7),
+            ("🥾", 5), ("🥾", 9),
+            ("🧪", 12), ("🍖", 13)
+        ]
+        for (tag, slot) in orderedSlots {
+            guard slot < rawSpells.count else { continue }
+            let idx = rawSpells[slot]
+            if idx > 0, let u = ItemRepository.shared.getSpellUniqueName(idx), !u.isEmpty {
+                let key = "\(tag)|\(u)"
+                if seen.insert(key).inserted { out.append(key) }
             }
         }
         return out

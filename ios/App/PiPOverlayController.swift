@@ -216,19 +216,28 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
                 if rawLine.hasPrefix("@@ICONS@@") || rawLine.hasPrefix("@@SPELLS@@") {
                     let isSpell = rawLine.hasPrefix("@@SPELLS@@")
                     let prefixLen = isSpell ? "@@SPELLS@@".count : "@@ICONS@@".count
-                    let uids = rawLine.dropFirst(prefixLen).split(separator: ",").map(String.init)
-                    let iconSz: CGFloat = isSpell ? 26 : 32
-                    let gap: CGFloat = 5
+                    let entries = rawLine.dropFirst(prefixLen).split(separator: ",").map(String.init)
+                    let iconSz: CGFloat = isSpell ? 24 : 32
+                    let gap: CGFloat = 4
                     var ix: CGFloat = 18
-                    if isSpell {
-                        let bolt = "⚡" as NSString
-                        bolt.draw(at: CGPoint(x: ix, y: y + 4), withAttributes: headerAttrs)
-                        ix += 22
-                    }
-                    for uid in uids.prefix(10) {
+                    var prevTag = ""
+                    for rawEntry in entries.prefix(14) {
+                        var uid = rawEntry
+                        if isSpell {
+                            let parts = rawEntry.split(separator: "|", maxSplits: 1).map(String.init)
+                            let tag = parts.count == 2 ? parts[0] : "⚡"
+                            uid = parts.count == 2 ? parts[1] : rawEntry
+                            if tag != prevTag {
+                                if !prevTag.isEmpty { ix += 5 }
+                                if ix + 20 > CGFloat(width - 18) { break }
+                                (tag as NSString).draw(at: CGPoint(x: ix, y: y + 3), withAttributes: headerAttrs)
+                                ix += 20
+                                prevTag = tag
+                            }
+                        }
                         if ix + iconSz > CGFloat(width - 18) { break }
                         let rect = CGRect(x: ix, y: y, width: iconSz, height: iconSz)
-                        let bg = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+                        let bg = UIBezierPath(roundedRect: rect, cornerRadius: 5)
                         UIColor(red: 0.086, green: 0.125, blue: 0.20, alpha: 1.0).setFill()
                         bg.fill()
                         if isSpell {

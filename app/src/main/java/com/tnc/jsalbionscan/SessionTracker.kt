@@ -931,12 +931,24 @@ object SessionTracker {
 
     private fun resolveActiveSpellUniqueNames(rawSpells: List<Int>): List<String> {
         val out = ArrayList<String>()
-        // Slots 0..5 = Q, W, E, R (Armor), D (Head), F (Shoes)
-        for (slot in 0 until minOf(6, rawSpells.size)) {
+        // Mapping chuẩn Albion: 0,1,2=Q,W,E (Vũ khí), 6=Passive Vũ khí; 4=D (Nón), 8=Passive Nón;
+        // 3=R (Áo), 7=Passive Áo; 5=F (Giày), 9=Passive Giày; 12=Potion; 13=Food
+        val orderedSlots = listOf(
+            "⚔️" to 0, "⚔️" to 1, "⚔️" to 2, "⚔️" to 6,
+            "🪖" to 4, "🪖" to 8,
+            "🥋" to 3, "🥋" to 7,
+            "🥾" to 5, "🥾" to 9,
+            "🧪" to 12, "🍖" to 13
+        )
+        val seen = HashSet<String>()
+        for ((tag, slot) in orderedSlots) {
+            if (slot >= rawSpells.size) continue
             val idx = rawSpells[slot]
             if (idx <= 0) continue
             val u = ItemRepository.getSpellUniqueName(idx)
-            if (!u.isNullOrEmpty() && !out.contains(u)) out.add(u)
+            if (!u.isNullOrEmpty() && seen.add("$tag|$u")) {
+                out.add("$tag|$u")
+            }
         }
         return out
     }

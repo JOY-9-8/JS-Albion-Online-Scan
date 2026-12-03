@@ -260,7 +260,19 @@ async function tick(){
       const ip=c.itemPower>0?`${fmt(c.itemPower)} IP`:'-- IP';
       const gVal=c.estimatedGearValue>0?` · 💰~${fmt(c.estimatedGearValue)}`:'';
       const icons=(c.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:34px;height:34px;margin-right:4px;border-radius:5px;background:#090D16" title="${u}">`).join('');
-      const spells=(c.activeSpellUniqueNames||[]).length?`<div style="margin-top:4px"><span style="color:#38BDF8;font-size:12px;margin-right:4px">⚡</span>`+(c.activeSpellUniqueNames||[]).map(s=>`<img src="https://render.albiononline.com/v1/spell/${encodeURIComponent(s)}.png?size=64" style="width:26px;height:26px;margin-right:4px;border-radius:5px;background:#090D16;border:1px solid #38BDF8" title="${s}">`).join('')+`</div>`:'';
+      const spArr=c.activeSpellUniqueNames||[];
+      let spells='';
+      if(spArr.length){
+        const grps=[];
+        spArr.forEach(raw=>{
+          const idx=raw.indexOf('|');
+          const tag=idx>0?raw.slice(0,idx):'⚡';
+          const uid=idx>0?raw.slice(idx+1):raw;
+          if(grps.length&&grps[grps.length-1].tag===tag) grps[grps.length-1].list.push(uid);
+          else grps.push({tag,list:[uid]});
+        });
+        spells='<div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:6px">'+grps.map(g=>`<span style="display:inline-flex;align-items:center;gap:3px;background:#131B2E;padding:3px 6px;border-radius:6px"><span style="font-size:12px">${g.tag}</span>`+g.list.map(u=>`<img src="https://render.albiononline.com/v1/spell/${encodeURIComponent(u)}.png?size=64" style="width:24px;height:24px;border-radius:4px;border:1px solid #38BDF8" title="${u}">`).join('')+'</span>').join('')+'</div>';
+      }
       return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700;margin-bottom:4px">👤 ${c.playerName} — 🛡️ ${guild} — ⚡ ${ip}${gVal}</div><div>${icons}</div>${spells}</div>`;
     }).join(''):'Bấm Inspect vào người chơi trong game để lưu Tên - Guild - IP & icon gear tại đây.';
   }catch(e){}
