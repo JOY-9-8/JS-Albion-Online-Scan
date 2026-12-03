@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.19.0"
-          body: "Signed Release APK v2.19.0 - Them nut Bot ON/OFF trong muc Check tu dong gui Inspect dich len Discord va tu bo qua Guild/Ally minh"
+          name: "JS Albion Online Scan v2.19.1"
+          body: "Signed Release APK v2.19.1 - Gui anh ghep icon trang bi thay cho chu va hien vi tri huong map (NW/NE/SW/SE/N/S/E/W) khi Inspect len Discord"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

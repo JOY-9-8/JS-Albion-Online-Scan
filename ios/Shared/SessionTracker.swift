@@ -68,6 +68,9 @@ public final class SessionTracker {
     private var selfGuild: String = ""
     private var selfAlliance: String = ""
     private var checkBotEnabled: Bool = false
+    private var selfPosX: Double = 0
+    private var selfPosY: Double = 0
+    private var hasSelfPos: Bool = false
     private var checkBotSentMs: [String: Int64] = [:]
     private var selfInventoryGuid: String = ""
     private var lastGatherActionMs: Int64 = 0
@@ -263,7 +266,9 @@ public final class SessionTracker {
         let p = msg.params
         if msg.msgType == 2 {
             let opCode = intVal(p[253]) ?? msg.code
-            if opCode == 30 {
+            if opCode == 22 {
+                handleSelfMoveRequest(p)
+            } else if opCode == 30 {
                 handleInventoryMoveItemRequest(p)
             } else if opCode >= 140 && opCode <= 152 {
                 handleInspectRequest(p)
@@ -462,12 +467,53 @@ public final class SessionTracker {
         if let a = (p[79] as? String)?.trimmingCharacters(in: .whitespaces), !a.isEmpty {
             selfAlliance = a
         }
+        if let pos = extractPos(p[9]) {
+            selfPosX = pos.0
+            selfPosY = pos.1
+            hasSelfPos = true
+        }
         saveSnapshotLocked(force: true)
         lock.unlock()
     }
 
+    private func handleSelfMoveRequest(_ p: [Int: Any]) {
+        guard let pos = extractPos(p[1]) else { return }
+        lock.lock()
+        selfPosX = pos.0
+        selfPosY = pos.1
+        hasSelfPos = true
+        lock.unlock()
+    }
+
+    private func extractPos(_ raw: Any?) -> (Double, Double)? {
+        if let arr = raw as? [Any], arr.count >= 2, let x = doubleVal(arr[0]), let y = doubleVal(arr[1]) {
+            return (x, y)
+        }
+        if let fa = raw as? [Float], fa.count >= 2 { return (Double(fa[0]), Double(fa[1])) }
+        if let da = raw as? [Double], da.count >= 2 { return (da[0], da[1]) }
+        return nil
+    }
+
+    private func currentCompassDirectionLocked() -> String {
+        guard hasSelfPos else { return "" }
+        let east = selfPosX - selfPosY
+        let north = selfPosX + selfPosY
+        if hypot(east, north) < 55.0 { return "Giữa map" }
+        var deg = atan2(north, east) * 180.0 / Double.pi
+        if deg < 0 { deg += 360.0 }
+        if deg < 22.5 || deg >= 337.5 { return "E" }
+        if deg < 67.5 { return "NE" }
+        if deg < 112.5 { return "N" }
+        if deg < 157.5 { return "NW" }
+        if deg < 202.5 { return "W" }
+        if deg < 247.5 { return "SW" }
+        if deg < 292.5 { return "S" }
+        return "SE"
+    }
+
     private func handleChangeClusterResponse(_ p: [Int: Any]) {
         lock.lock()
+        hasSelfPos = false
         let now = nowMs()
         for c in checkLog where checkLeftRangeMs[c.guid] == nil {
             checkLeftRangeMs[c.guid] = now
@@ -818,7 +864,7 @@ public final class SessionTracker {
         return false
     }
 
-    private func sendCheckToDiscordAsync(_ entry: CheckEntrySnapshot, zoneName: String, reporter: String) {
+    private func sendCheckToDiscordAsync(_ entry: CheckEntrySnapshot, zoneName: String, direction: String, reporter: String) {
         guard let url = URL(string: checkBotUrl) else { return }
         let payload: [String: Any] = [
             "playerName": entry.playerName,
@@ -827,9 +873,9 @@ public final class SessionTracker {
             "itemPower": entry.itemPower,
             "estValue": entry.estimatedGearValue ?? 0,
             "zoneName": zoneName,
+            "direction": direction,
             "reporter": reporter,
-            "equipmentUniqueNames": entry.equipmentUniqueNames,
-            "gearDisplayNames": entry.equipmentUniqueNames
+            "equipmentUniqueNames": entry.equipmentUniqueNames
         ]
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
         var req = URLRequest(url: url, timeoutInterval: 6)
@@ -894,7 +940,7 @@ public final class SessionTracker {
             let lastSent = checkBotSentMs[keyGuid] ?? 0
             if now - lastSent >= 30_000 {
                 checkBotSentMs[keyGuid] = now
-                sendCheckToDiscordAsync(entry, zoneName: MapRepository.shared.currentZoneName, reporter: selfName)
+                sendCheckToDiscordAsync(entry, zoneName: MapRepository.shared.currentZoneName, direction: currentCompassDirectionLocked(), reporter: selfName)
             }
         }
     }

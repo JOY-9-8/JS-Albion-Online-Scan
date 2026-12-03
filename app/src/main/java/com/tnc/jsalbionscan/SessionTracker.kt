@@ -190,6 +190,9 @@ object SessionTracker {
     @Volatile var selfGuild: String = ""
     @Volatile var selfAlliance: String = ""
     @Volatile var checkBotEnabled: Boolean = false
+    @Volatile private var selfPosX: Double = 0.0
+    @Volatile private var selfPosY: Double = 0.0
+    @Volatile private var hasSelfPos: Boolean = false
     private val checkBotSentMs = ConcurrentHashMap<String, Long>()
     @Volatile var lastGatherActionMs: Long = 0L
     @Volatile var lastFishingFinishedMs: Long = 0L
@@ -437,7 +440,9 @@ object SessionTracker {
         val p = msg.params
         if (msg.msgType == 2) {
             val opCode = (p[253] as? Number)?.toInt() ?: msg.code
-            if (opCode == opInventoryMoveItem) {
+            if (opCode == 22) {
+                handleSelfMoveRequest(p)
+            } else if (opCode == opInventoryMoveItem) {
                 handleInventoryMoveItemRequest(p)
             } else if (opCode in 140..152) {
                 handleInspectRequest(p)
@@ -623,11 +628,57 @@ object SessionTracker {
         if (myGuild.isNotEmpty()) selfGuild = myGuild
         val myAlly = (p[79] as? String)?.trim().orEmpty()
         if (myAlly.isNotEmpty()) selfAlliance = myAlly
+        extractPos(p[9])?.let { (x, y) ->
+            selfPosX = x
+            selfPosY = y
+            hasSelfPos = true
+        }
         ScanStats.notifyListeners()
+    }
+
+    private fun handleSelfMoveRequest(p: Map<Int, Any?>) {
+        extractPos(p[1])?.let { (x, y) ->
+            selfPosX = x
+            selfPosY = y
+            hasSelfPos = true
+        }
+    }
+
+    private fun extractPos(raw: Any?): Pair<Double, Double>? {
+        return when (raw) {
+            is FloatArray -> if (raw.size >= 2) raw[0].toDouble() to raw[1].toDouble() else null
+            is DoubleArray -> if (raw.size >= 2) raw[0] to raw[1] else null
+            is List<*> -> if (raw.size >= 2) {
+                val x = (raw[0] as? Number)?.toDouble() ?: return null
+                val y = (raw[1] as? Number)?.toDouble() ?: return null
+                x to y
+            } else null
+            else -> null
+        }
+    }
+
+    private fun currentCompassDirection(): String {
+        if (!hasSelfPos) return ""
+        val east = selfPosX - selfPosY
+        val north = selfPosX + selfPosY
+        if (kotlin.math.hypot(east, north) < 55.0) return "Giữa map"
+        var deg = Math.toDegrees(kotlin.math.atan2(north, east))
+        if (deg < 0.0) deg += 360.0
+        return when {
+            deg < 22.5 || deg >= 337.5 -> "E"
+            deg < 67.5 -> "NE"
+            deg < 112.5 -> "N"
+            deg < 157.5 -> "NW"
+            deg < 202.5 -> "W"
+            deg < 247.5 -> "SW"
+            deg < 292.5 -> "S"
+            else -> "SE"
+        }
     }
 
     private fun handleChangeClusterResponse(p: Map<Int, Any?>) {
         val now = System.currentTimeMillis()
+        hasSelfPos = false
         for (c in checkLog) {
             if (c.leftRangeAtMs == 0L) c.leftRangeAtMs = now
         }
@@ -1034,15 +1085,12 @@ object SessionTracker {
 
     private fun sendCheckToDiscordAsync(entry: CheckEntry) {
         val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
+        val direction = currentCompassDirection()
         val reporter = selfName
         otaExecutor.execute {
             try {
-                val gearArr = org.json.JSONArray()
                 val uidArr = org.json.JSONArray()
-                for (u in entry.equipmentUniqueNames) {
-                    uidArr.put(u)
-                    gearArr.put(u)
-                }
+                for (u in entry.equipmentUniqueNames) uidArr.put(u)
                 val payload = JSONObject().apply {
                     put("playerName", entry.playerName)
                     put("guildName", entry.guildName)
@@ -1050,9 +1098,9 @@ object SessionTracker {
                     put("itemPower", entry.itemPower)
                     put("estValue", entry.getEstimatedGearValue())
                     put("zoneName", zoneName)
+                    put("direction", direction)
                     put("reporter", reporter)
                     put("equipmentUniqueNames", uidArr)
-                    put("gearDisplayNames", gearArr)
                 }
                 val conn = (URL(CHECK_BOT_URL).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"

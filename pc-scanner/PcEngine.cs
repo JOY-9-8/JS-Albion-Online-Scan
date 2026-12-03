@@ -202,6 +202,8 @@ public sealed class PcEngine
     private string _selfGuild = "";
     private string _selfAlliance = "";
     private string _selfInventoryGuid = "";
+    private double _selfPosX, _selfPosY;
+    private bool _hasSelfPos;
     private bool _checkBotEnabled;
     private readonly Dictionary<string, long> _checkBotSentMs = new();
     private long _lastGatherMs;
@@ -547,7 +549,8 @@ public sealed class PcEngine
         if (decoded.MsgType == 2)
         {
             int op = ToInt(p.GetValueOrDefault(253)) ?? decoded.Code;
-            if (op == 30) HandleInventoryMoveItem(p);
+            if (op == 22) HandleSelfMove(p);
+            else if (op == 30) HandleInventoryMoveItem(p);
             else if (op is >= 140 and <= 152) HandleInspectRequest(p);
             return;
         }
@@ -769,7 +772,47 @@ public sealed class PcEngine
             if (!string.IsNullOrEmpty(myGuild)) _selfGuild = myGuild;
             var myAlly = (p.GetValueOrDefault(79) as string)?.Trim();
             if (!string.IsNullOrEmpty(myAlly)) _selfAlliance = myAlly;
+            if (TryExtractPos(p.GetValueOrDefault(9), out var px, out var py)) { _selfPosX = px; _selfPosY = py; _hasSelfPos = true; }
         }
+    }
+
+    private void HandleSelfMove(Dictionary<int, object?> p)
+    {
+        if (TryExtractPos(p.GetValueOrDefault(1), out var px, out var py))
+        {
+            lock (_lock) { _selfPosX = px; _selfPosY = py; _hasSelfPos = true; }
+        }
+    }
+
+    private static bool TryExtractPos(object? raw, out double x, out double y)
+    {
+        x = 0; y = 0;
+        if (raw is float[] fa && fa.Length >= 2) { x = fa[0]; y = fa[1]; return true; }
+        if (raw is double[] da && da.Length >= 2) { x = da[0]; y = da[1]; return true; }
+        if (raw is List<object?> list && list.Count >= 2)
+        {
+            var dx = ToDouble(list[0]); var dy = ToDouble(list[1]);
+            if (dx.HasValue && dy.HasValue) { x = dx.Value; y = dy.Value; return true; }
+        }
+        return false;
+    }
+
+    private string CurrentCompassDirectionLocked()
+    {
+        if (!_hasSelfPos) return "";
+        double east = _selfPosX - _selfPosY;
+        double north = _selfPosX + _selfPosY;
+        if (Math.Sqrt(east * east + north * north) < 55.0) return "Giữa map";
+        double deg = Math.Atan2(north, east) * 180.0 / Math.PI;
+        if (deg < 0) deg += 360.0;
+        if (deg < 22.5 || deg >= 337.5) return "E";
+        if (deg < 67.5) return "NE";
+        if (deg < 112.5) return "N";
+        if (deg < 157.5) return "NW";
+        if (deg < 202.5) return "W";
+        if (deg < 247.5) return "SW";
+        if (deg < 292.5) return "S";
+        return "SE";
     }
 
     private void HandleChangeCluster(Dictionary<int, object?> p)
@@ -777,6 +820,7 @@ public sealed class PcEngine
         lock (_lock)
         {
             long now = NowMs();
+            _hasSelfPos = false;
             foreach (var ch in _checkLog) if (ch.LeftRangeAtMs == 0) ch.LeftRangeAtMs = now;
             _playerNames.Clear(); _playerGuids.Clear(); _lootBodies.Clear(); _containers.Clear(); _lootContainerItems.Clear(); _chestById.Clear();
             if (_discoveredItems.Count > 500) _discoveredItems.Clear();
@@ -1190,23 +1234,8 @@ public sealed class PcEngine
         return false;
     }
 
-    private void SendCheckToDiscordAsync(CheckEntryDto entry, string zoneName, string reporter)
+    private void SendCheckToDiscordAsync(CheckEntryDto entry, string zoneName, string direction, string reporter)
     {
-        var displayNames = entry.EquipmentUniqueNames.Select(uid =>
-        {
-            var match = _items.Values.FirstOrDefault(x => x.UniqueName == uid);
-            if (match == null) return uid;
-            var tM = Regex.Match(uid, @"^T(\d)_");
-            var eM = Regex.Match(uid, @"@(\d)$");
-            string pre = (tM.Success, eM.Success) switch
-            {
-                (true, true) => $"T{tM.Groups[1].Value}.{eM.Groups[1].Value} ",
-                (true, false) => $"T{tM.Groups[1].Value} ",
-                _ => ""
-            };
-            return (pre + match.EnglishName).Trim();
-        }).ToList();
-
         var payload = new
         {
             playerName = entry.PlayerName,
@@ -1215,9 +1244,9 @@ public sealed class PcEngine
             itemPower = entry.ItemPower,
             estValue = entry.EstimatedGearValue,
             zoneName,
+            direction,
             reporter,
-            equipmentUniqueNames = entry.EquipmentUniqueNames,
-            gearDisplayNames = displayNames
+            equipmentUniqueNames = entry.EquipmentUniqueNames
         };
         _ = Task.Run(async () =>
         {
@@ -1279,7 +1308,7 @@ public sealed class PcEngine
                 if (finalIp > 0 || finalEst > 0)
                 {
                     _checkBotSentMs[keyGuid] = now;
-                    SendCheckToDiscordAsync(entry, _currentZoneName, _selfName);
+                    SendCheckToDiscordAsync(entry, _currentZoneName, CurrentCompassDirectionLocked(), _selfName);
                 }
             }
         }
