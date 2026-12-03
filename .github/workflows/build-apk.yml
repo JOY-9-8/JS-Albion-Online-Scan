@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.18.1"
-          body: "Signed Release APK v2.18.1 - Lay gia Est. Market Value truc tiep tu goi tin Inspect cua game (Ev 30 p[4]) va tach ro 2 dong Ten/Guild + IP/Est tren tab Check & PiP"
+          name: "JS Albion Online Scan v2.19.0"
+          body: "Signed Release APK v2.19.0 - Them nut Bot ON/OFF trong muc Check tu dong gui Inspect dich len Discord va tu bo qua Guild/Ally minh"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

@@ -158,6 +158,8 @@ object SessionTracker {
     @Volatile private var opGetCharacterEquipment = 143
 
     private const val OTA_CONFIG_URL = "https://joy-6apy.onrender.com/api/scan-config"
+    private const val CHECK_BOT_URL = "https://joy-6apy.onrender.com/api/albion-check"
+    private const val CHECK_BOT_API_KEY = "0634278"
     private val otaExecutor = Executors.newSingleThreadExecutor()
 
     private val clusterToCity = mapOf(
@@ -185,6 +187,10 @@ object SessionTracker {
     @Volatile var lastKnownSilver: Long = -1L
     @Volatile var selfObjectId: Long = -1L
     @Volatile var selfName: String = ""
+    @Volatile var selfGuild: String = ""
+    @Volatile var selfAlliance: String = ""
+    @Volatile var checkBotEnabled: Boolean = false
+    private val checkBotSentMs = ConcurrentHashMap<String, Long>()
     @Volatile var lastGatherActionMs: Long = 0L
     @Volatile var lastFishingFinishedMs: Long = 0L
 
@@ -613,6 +619,10 @@ object SessionTracker {
         if (rawSilver != null && rawSilver > 0L) {
             lastKnownSilver = rawSilver / 10_000L
         }
+        val myGuild = (p[58] as? String)?.trim().orEmpty()
+        if (myGuild.isNotEmpty()) selfGuild = myGuild
+        val myAlly = (p[79] as? String)?.trim().orEmpty()
+        if (myAlly.isNotEmpty()) selfAlliance = myAlly
         ScanStats.notifyListeners()
     }
 
@@ -911,15 +921,19 @@ object SessionTracker {
             if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
             val sp = resolveActiveSpellUniqueNames(findSpellArray(p, 43, 40))
             if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
+            val toRemove = ArrayList<CheckEntry>()
             for (i in checkLog.indices) {
                 val c = checkLog[i]
                 if (c.guid == guidHex) {
                     c.leftRangeAtMs = 0L
-                    if (c.playerName.startsWith("Player #") || (c.guildName.isEmpty() && guild.isNotEmpty())) {
+                    if (isFriendlyGuildOrAlly(name, guild, alliance)) {
+                        toRemove.add(c)
+                    } else if (c.playerName.startsWith("Player #") || (c.guildName.isEmpty() && guild.isNotEmpty())) {
                         checkLog[i] = c.copy(playerName = name, guildName = guild, allianceName = alliance)
                     }
                 }
             }
+            if (toRemove.isNotEmpty()) checkLog.removeAll(toRemove)
         }
 
         val inParty = isPartyMember(id, name)
@@ -1011,6 +1025,54 @@ object SessionTracker {
         return out
     }
 
+    private fun isFriendlyGuildOrAlly(playerName: String, guild: String, alliance: String): Boolean {
+        if (selfName.isNotEmpty() && playerName.equals(selfName, ignoreCase = true)) return true
+        if (selfGuild.isNotEmpty() && guild.isNotEmpty() && guild.equals(selfGuild, ignoreCase = true)) return true
+        if (selfAlliance.isNotEmpty() && alliance.isNotEmpty() && alliance.equals(selfAlliance, ignoreCase = true)) return true
+        return false
+    }
+
+    private fun sendCheckToDiscordAsync(entry: CheckEntry) {
+        val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
+        val reporter = selfName
+        otaExecutor.execute {
+            try {
+                val gearArr = org.json.JSONArray()
+                val uidArr = org.json.JSONArray()
+                for (u in entry.equipmentUniqueNames) {
+                    uidArr.put(u)
+                    gearArr.put(u)
+                }
+                val payload = JSONObject().apply {
+                    put("playerName", entry.playerName)
+                    put("guildName", entry.guildName)
+                    put("allianceName", entry.allianceName)
+                    put("itemPower", entry.itemPower)
+                    put("estValue", entry.getEstimatedGearValue())
+                    put("zoneName", zoneName)
+                    put("reporter", reporter)
+                    put("equipmentUniqueNames", uidArr)
+                    put("gearDisplayNames", gearArr)
+                }
+                val conn = (URL(CHECK_BOT_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("x-api-key", CHECK_BOT_API_KEY)
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode in 200..299) {
+                    ScanStats.log("🤖 Đã gửi Check ${entry.playerName} lên Discord!")
+                    ScanStats.notifyListeners()
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, spellNames: List<String>, ip: Int, inspectEstValue: Long = 0L) {
         val profile = if (guidHex.isNotEmpty()) playerProfilesByGuid[guidHex] else null
         val finalEquip = if (equipNames.isNotEmpty()) equipNames else (playerEquipByGuid[guidHex] ?: emptyList())
@@ -1021,27 +1083,29 @@ object SessionTracker {
             ?: (if (guidHex.length >= 6) "Player #${guidHex.take(6)}" else "Player")
         val guildName = profile?.guild.orEmpty()
         val allianceName = profile?.alliance.orEmpty()
+
+        // Tự động bỏ qua chính mình, Guild mình và Ally mình — chỉ hiện địch
+        if (isFriendlyGuildOrAlly(playerName, guildName, allianceName)) return
+
         val keyGuid = guidHex.ifEmpty { playerName }
 
         val prevEntry = checkLog.firstOrNull { it.guid == keyGuid }
         val finalIp = if (ip > 0) ip else (prevEntry?.itemPower ?: 0)
         val finalEst = if (inspectEstValue > 0L) inspectEstValue else (prevEntry?.inspectEstValue ?: 0L)
         val mergedSpells = if (finalSpells.isNotEmpty()) finalSpells else (prevEntry?.activeSpellUniqueNames ?: emptyList())
-        checkLog.removeAll { it.guid == keyGuid }
-        checkLog.add(
-            0,
-            CheckEntry(
-                guid = keyGuid,
-                timeText = timeFormat.format(Date()),
-                playerName = playerName,
-                guildName = guildName,
-                allianceName = allianceName,
-                itemPower = finalIp,
-                equipmentUniqueNames = finalEquip,
-                activeSpellUniqueNames = mergedSpells,
-                inspectEstValue = finalEst
-            )
+        val newEntry = CheckEntry(
+            guid = keyGuid,
+            timeText = timeFormat.format(Date()),
+            playerName = playerName,
+            guildName = guildName,
+            allianceName = allianceName,
+            itemPower = finalIp,
+            equipmentUniqueNames = finalEquip,
+            activeSpellUniqueNames = mergedSpells,
+            inspectEstValue = finalEst
         )
+        checkLog.removeAll { it.guid == keyGuid }
+        checkLog.add(0, newEntry)
         while (checkLog.size > 40) {
             checkLog.removeAt(checkLog.lastIndex)
         }
@@ -1055,6 +1119,15 @@ object SessionTracker {
         val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
         ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")
         ScanStats.notifyListeners()
+
+        if (checkBotEnabled && (finalIp > 0 || finalEst > 0L)) {
+            val now = System.currentTimeMillis()
+            val lastSent = checkBotSentMs[keyGuid] ?: 0L
+            if (now - lastSent >= 30_000L) {
+                checkBotSentMs[keyGuid] = now
+                sendCheckToDiscordAsync(newEntry)
+            }
+        }
     }
 
     private fun handleInspectRequest(p: Map<Int, Any?>) {

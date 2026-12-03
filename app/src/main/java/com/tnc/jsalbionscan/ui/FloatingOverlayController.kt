@@ -73,6 +73,7 @@ class FloatingOverlayController(
     private var txtAlphaLabel: TextView? = null
     private var btnResetSession: TextView? = null
     private var btnCopyDps: TextView? = null
+    private var btnCheckBot: TextView? = null
     private var actionRowView: LinearLayout? = null
     private var txtBody: TextView? = null
     private var itemListContainer: LinearLayout? = null
@@ -371,6 +372,28 @@ class FloatingOverlayController(
         }
         btnCopyDps = copyDpsBtn
 
+        val checkBotBtn = TextView(context).apply {
+            text = "🤖 Bot: OFF"
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            textSize = 11.2f
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBg("#334155", 9, "#64748B")
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1.3f
+            ).apply { rightMargin = dp(6) }
+            visibility = View.GONE
+            setOnClickListener {
+                SessionTracker.checkBotEnabled = !SessionTracker.checkBotEnabled
+                ScanStats.log(if (SessionTracker.checkBotEnabled) "🤖 Bot Check Discord: BẬT" else "🤖 Bot Check Discord: TẮT")
+                updateUi()
+            }
+        }
+        btnCheckBot = checkBotBtn
+
         val resetBtn = TextView(context).apply {
             text = "Rest"
             gravity = Gravity.CENTER
@@ -397,6 +420,7 @@ class FloatingOverlayController(
         }
         btnResetSession = resetBtn
         actionRow.addView(copyDpsBtn)
+        actionRow.addView(checkBotBtn)
         actionRow.addView(resetBtn)
 
         panel.addView(header)
@@ -684,6 +708,12 @@ class FloatingOverlayController(
         actionRowView?.visibility = if (showActions) View.VISIBLE else View.GONE
         btnResetSession?.visibility = if (showActions) View.VISIBLE else View.GONE
         btnCopyDps?.visibility = if (!settingsOpen && activeTab == 5) View.VISIBLE else View.GONE
+        btnCheckBot?.visibility = if (!settingsOpen && activeTab == 7) View.VISIBLE else View.GONE
+        btnCheckBot?.apply {
+            val on = SessionTracker.checkBotEnabled
+            text = if (on) "🤖 Bot: ON" else "🤖 Bot: OFF"
+            background = if (on) roundedBg("#15803D", 9, "#4ADE80") else roundedBg("#334155", 9, "#64748B")
+        }
         txtLog?.text = ScanStats.lastLog
 
         if (settingsOpen) return

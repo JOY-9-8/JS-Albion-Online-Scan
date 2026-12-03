@@ -112,7 +112,10 @@ final class VpnManager: ObservableObject {
 
     func sendCommand(_ command: String) {
         if usePcHotspot {
-            let path = command == "CLEAR_MAP" ? "/api/clear-map" : "/api/reset"
+            let path: String
+            if command == "CLEAR_MAP" { path = "/api/clear-map" }
+            else if command == "TOGGLE_CHECK_BOT" { path = "/api/check-bot" }
+            else { path = "/api/reset" }
             guard let url = pcUrl(path: path) else { return }
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
@@ -128,6 +131,8 @@ final class VpnManager: ObservableObject {
                 SessionTracker.shared.resetSession()
             } else if command == "CLEAR_MAP" {
                 MapRepository.shared.clearAvaLinks()
+            } else if command == "TOGGLE_CHECK_BOT" {
+                _ = SessionTracker.shared.toggleCheckBot()
             }
             refreshLocal()
             return

@@ -124,6 +124,7 @@ public sealed class LiveSnapshotDto
 
     [JsonPropertyName("mapSummaryText")] public string MapSummaryText { get; set; } = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.";
     [JsonPropertyName("checkLog")] public List<CheckEntryDto> CheckLog { get; set; } = new();
+    [JsonPropertyName("checkBotEnabled")] public bool CheckBotEnabled { get; set; }
     [JsonPropertyName("dailyHistory")] public List<DailyRecordDto> DailyHistory { get; set; } = new();
     [JsonPropertyName("updatedAtMs")] public long UpdatedAtMs { get; set; }
 }
@@ -155,6 +156,7 @@ public sealed class PcEngine
     }
 
     private const string ServerUrl = "https://joy-6apy.onrender.com/api/albion-prices";
+    private const string CheckBotUrl = "https://joy-6apy.onrender.com/api/albion-check";
     private const string ApiKey = "0634278";
     private const long ApiPriceTtlMs = 30L * 60L * 1000L;
     private const long MarketPriceTtlMs = 24L * 60L * 60L * 1000L;
@@ -197,7 +199,11 @@ public sealed class PcEngine
     private long _lastKnownSilver = -1;
     private long _selfObjectId = -1;
     private string _selfName = "";
+    private string _selfGuild = "";
+    private string _selfAlliance = "";
     private string _selfInventoryGuid = "";
+    private bool _checkBotEnabled;
+    private readonly Dictionary<string, long> _checkBotSentMs = new();
     private long _lastGatherMs;
     private long _lastFishMs;
 
@@ -443,6 +449,16 @@ public sealed class PcEngine
             _lastOpenedChestMs = 0;
             _combatStats.Clear();
             _lastLog = "💾 Đã lưu log phiên trước khi làm mới!";
+        }
+    }
+
+    public bool ToggleCheckBot(bool? explicitState = null)
+    {
+        lock (_lock)
+        {
+            _checkBotEnabled = explicitState ?? !_checkBotEnabled;
+            _lastLog = _checkBotEnabled ? "🤖 Bot Check Discord: BẬT (tự gửi khi Inspect địch)" : "🤖 Bot Check Discord: TẮT";
+            return _checkBotEnabled;
         }
     }
 
@@ -749,6 +765,10 @@ public sealed class PcEngine
             else if (zone != null) { _lastLog = $"📍 Map: {zone.Name}"; }
             var silver = ToLong(p.GetValueOrDefault(33));
             if (silver is > 0) _lastKnownSilver = silver.Value / 10000;
+            var myGuild = (p.GetValueOrDefault(58) as string)?.Trim();
+            if (!string.IsNullOrEmpty(myGuild)) _selfGuild = myGuild;
+            var myAlly = (p.GetValueOrDefault(79) as string)?.Trim();
+            if (!string.IsNullOrEmpty(myAlly)) _selfAlliance = myAlly;
         }
     }
 
@@ -1055,12 +1075,16 @@ public sealed class PcEngine
                 if (eq.Count > 0) _playerEquipByGuid[guid] = eq;
                 var sp = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 43, 40));
                 if (sp.Count > 0) _playerSpellsByGuid[guid] = sp;
-                foreach (var ch in _checkLog)
+                foreach (var ch in _checkLog.ToList())
                 {
                     if (ch.Guid == guid)
                     {
                         ch.LeftRangeAtMs = 0;
-                        if (ch.PlayerName.StartsWith("Player #", StringComparison.Ordinal) || (ch.GuildName.Length == 0 && guild.Length > 0))
+                        if (IsFriendlyGuildOrAllyLocked(name, guild, alliance))
+                        {
+                            _checkLog.Remove(ch);
+                        }
+                        else if (ch.PlayerName.StartsWith("Player #", StringComparison.Ordinal) || (ch.GuildName.Length == 0 && guild.Length > 0))
                         {
                             ch.PlayerName = name;
                             ch.GuildName = guild;
@@ -1158,6 +1182,60 @@ public sealed class PcEngine
         return outList;
     }
 
+    private bool IsFriendlyGuildOrAllyLocked(string playerName, string guild, string alliance)
+    {
+        if (_selfName.Length > 0 && playerName.Equals(_selfName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (_selfGuild.Length > 0 && guild.Length > 0 && guild.Equals(_selfGuild, StringComparison.OrdinalIgnoreCase)) return true;
+        if (_selfAlliance.Length > 0 && alliance.Length > 0 && alliance.Equals(_selfAlliance, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private void SendCheckToDiscordAsync(CheckEntryDto entry, string zoneName, string reporter)
+    {
+        var displayNames = entry.EquipmentUniqueNames.Select(uid =>
+        {
+            var match = _items.Values.FirstOrDefault(x => x.UniqueName == uid);
+            if (match == null) return uid;
+            var tM = Regex.Match(uid, @"^T(\d)_");
+            var eM = Regex.Match(uid, @"@(\d)$");
+            string pre = (tM.Success, eM.Success) switch
+            {
+                (true, true) => $"T{tM.Groups[1].Value}.{eM.Groups[1].Value} ",
+                (true, false) => $"T{tM.Groups[1].Value} ",
+                _ => ""
+            };
+            return (pre + match.EnglishName).Trim();
+        }).ToList();
+
+        var payload = new
+        {
+            playerName = entry.PlayerName,
+            guildName = entry.GuildName,
+            allianceName = entry.AllianceName,
+            itemPower = entry.ItemPower,
+            estValue = entry.EstimatedGearValue,
+            zoneName,
+            reporter,
+            equipmentUniqueNames = entry.EquipmentUniqueNames,
+            gearDisplayNames = displayNames
+        };
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, CheckBotUrl)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+                };
+                req.Headers.Add("x-api-key", ApiKey);
+                var resp = await Http.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                    lock (_lock) { _lastLog = $"🤖 Đã gửi Check {entry.PlayerName} lên Discord!"; }
+            }
+            catch { }
+        });
+    }
+
     private void RecordManualInspectLocked(string guid, string? fallbackName, List<string> equipNames, List<string> spellNames, int ip, long inspectEstValue = 0)
     {
         (string Name, string Guild, string Alliance) prof = default;
@@ -1168,23 +1246,43 @@ public sealed class PcEngine
 
         string pName = hasProf && !string.IsNullOrEmpty(prof.Name) ? prof.Name
             : (!string.IsNullOrWhiteSpace(fallbackName) ? fallbackName.Trim() : (guid.Length >= 6 ? $"Player #{guid[..6]}" : "Player"));
+        string pGuild = hasProf ? (prof.Guild ?? "") : "";
+        string pAlly = hasProf ? (prof.Alliance ?? "") : "";
+
+        // Tự động bỏ qua chính mình, Guild mình và Liên minh (Ally) mình — chỉ hiện địch
+        if (IsFriendlyGuildOrAllyLocked(pName, pGuild, pAlly)) return;
+
         string keyGuid = guid.Length > 0 ? guid : pName;
         var prev = _checkLog.FirstOrDefault(x => x.Guid == keyGuid);
         int finalIp = ip > 0 ? ip : (prev?.ItemPower ?? 0);
         long finalEst = inspectEstValue > 0 ? inspectEstValue : (prev?.InspectEstValue ?? 0);
         var mergedSpells = finalSpells.Count > 0 ? finalSpells : (prev?.ActiveSpellUniqueNames ?? new List<string>());
 
-        _checkLog.RemoveAll(x => x.Guid == keyGuid);
-        _checkLog.Insert(0, new CheckEntryDto
+        var entry = new CheckEntryDto
         {
             Guid = keyGuid, TimeText = TimeNow(), PlayerName = pName,
-            GuildName = hasProf ? (prof.Guild ?? "") : "", AllianceName = hasProf ? (prof.Alliance ?? "") : "",
+            GuildName = pGuild, AllianceName = pAlly,
             ItemPower = finalIp, EquipmentUniqueNames = finalEquip, ActiveSpellUniqueNames = mergedSpells,
             InspectEstValue = finalEst, EstimatedGearValue = finalEst
-        });
+        };
+        _checkLog.RemoveAll(x => x.Guid == keyGuid);
+        _checkLog.Insert(0, entry);
         if (_checkLog.Count > 40) _checkLog.RemoveAt(_checkLog.Count - 1);
         if (finalEst == 0) foreach (var uid in finalEquip) FetchPriceAsync(uid, 0);
         _lastLog = $"🔍 Đã lưu Inspect: {pName}{(finalIp > 0 ? $" ({finalIp} IP)" : "")}";
+
+        if (_checkBotEnabled && (finalIp > 0 || finalEst > 0 || finalEquip.Count > 0))
+        {
+            long now = NowMs();
+            if (!_checkBotSentMs.TryGetValue(keyGuid, out var lastSent) || now - lastSent >= 30_000)
+            {
+                if (finalIp > 0 || finalEst > 0)
+                {
+                    _checkBotSentMs[keyGuid] = now;
+                    SendCheckToDiscordAsync(entry, _currentZoneName, _selfName);
+                }
+            }
+        }
     }
 
     private void HandleInspectRequest(Dictionary<int, object?> p)
@@ -1914,6 +2012,7 @@ public sealed class PcEngine
                 OtherDps = other,
                 MapSummaryText = BuildMapSummaryLocked(),
                 CheckLog = _checkLog.Take(30).ToList(),
+                CheckBotEnabled = _checkBotEnabled,
                 DailyHistory = _daily.Values.OrderByDescending(x => x.Date).Take(30).ToList(),
                 UpdatedAtMs = now
             };

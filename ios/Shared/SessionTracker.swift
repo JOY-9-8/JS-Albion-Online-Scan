@@ -39,6 +39,7 @@ public final class SessionTracker {
 
     private let lock = NSLock()
     private let serverUrl = "https://joy-6apy.onrender.com/api/albion-prices"
+    private let checkBotUrl = "https://joy-6apy.onrender.com/api/albion-check"
     private let apiKey = "0634278"
 
     private let clusterToCity: [String: String] = [
@@ -64,6 +65,10 @@ public final class SessionTracker {
     private var lastKnownSilver: Int64 = -1
     private var selfObjectId: Int64 = -1
     private var selfName: String = ""
+    private var selfGuild: String = ""
+    private var selfAlliance: String = ""
+    private var checkBotEnabled: Bool = false
+    private var checkBotSentMs: [String: Int64] = [:]
     private var selfInventoryGuid: String = ""
     private var lastGatherActionMs: Int64 = 0
     private var lastFishingFinishedMs: Int64 = 0
@@ -151,6 +156,16 @@ public final class SessionTracker {
         lastLog = "🔴 Đã dừng quét dữ liệu."
         saveSnapshotLocked(force: true)
         lock.unlock()
+    }
+
+    public func toggleCheckBot() -> Bool {
+        lock.lock()
+        checkBotEnabled.toggle()
+        let state = checkBotEnabled
+        lastLog = state ? "🤖 Bot Check Discord: BẬT" : "🤖 Bot Check Discord: TẮT"
+        saveSnapshotLocked(force: true)
+        lock.unlock()
+        return state
     }
 
     public func resetSession() {
@@ -441,6 +456,12 @@ public final class SessionTracker {
         if let rawSilver = int64Val(p[33]), rawSilver > 0 {
             lastKnownSilver = rawSilver / 10000
         }
+        if let g = (p[58] as? String)?.trimmingCharacters(in: .whitespaces), !g.isEmpty {
+            selfGuild = g
+        }
+        if let a = (p[79] as? String)?.trimmingCharacters(in: .whitespaces), !a.isEmpty {
+            selfAlliance = a
+        }
         saveSnapshotLocked(force: true)
         lock.unlock()
     }
@@ -694,12 +715,18 @@ public final class SessionTracker {
             let sp = resolveActiveSpellUniqueNames(findSpellArray(p, preferredKey: 43, equipKey: 40))
             if !sp.isEmpty { playerSpellsByGuid[guidHex] = sp }
             checkLeftRangeMs.removeValue(forKey: guidHex)
+            var removeIds = Set<String>()
             for idx in checkLog.indices {
                 let c = checkLog[idx]
-                if c.guid == guidHex && (c.playerName.hasPrefix("Player #") || (c.guildName.isEmpty && !guild.isEmpty)) {
-                    checkLog[idx] = CheckEntrySnapshot(guid: c.guid, timeText: c.timeText, playerName: name, guildName: guild, allianceName: alliance, itemPower: c.itemPower, equipmentUniqueNames: c.equipmentUniqueNames, activeSpellUniqueNames: c.activeSpellUniqueNames, estimatedGearValue: c.estimatedGearValue)
+                if c.guid == guidHex {
+                    if isFriendlyGuildOrAllyLocked(playerName: name, guild: guild, alliance: alliance) {
+                        removeIds.insert(c.guid)
+                    } else if c.playerName.hasPrefix("Player #") || (c.guildName.isEmpty && !guild.isEmpty) {
+                        checkLog[idx] = CheckEntrySnapshot(guid: c.guid, timeText: c.timeText, playerName: name, guildName: guild, allianceName: alliance, itemPower: c.itemPower, equipmentUniqueNames: c.equipmentUniqueNames, activeSpellUniqueNames: c.activeSpellUniqueNames, estimatedGearValue: c.estimatedGearValue)
+                    }
                 }
             }
+            if !removeIds.isEmpty { checkLog.removeAll { removeIds.contains($0.guid) } }
         }
         let inParty = isPartyMemberLocked(id: id, name: name)
         if var st = combatStats[id] {
@@ -784,6 +811,41 @@ public final class SessionTracker {
         return (out, estTotal)
     }
 
+    private func isFriendlyGuildOrAllyLocked(playerName: String, guild: String, alliance: String) -> Bool {
+        if !selfName.isEmpty && playerName.caseInsensitiveCompare(selfName) == .orderedSame { return true }
+        if !selfGuild.isEmpty && !guild.isEmpty && guild.caseInsensitiveCompare(selfGuild) == .orderedSame { return true }
+        if !selfAlliance.isEmpty && !alliance.isEmpty && alliance.caseInsensitiveCompare(selfAlliance) == .orderedSame { return true }
+        return false
+    }
+
+    private func sendCheckToDiscordAsync(_ entry: CheckEntrySnapshot, zoneName: String, reporter: String) {
+        guard let url = URL(string: checkBotUrl) else { return }
+        let payload: [String: Any] = [
+            "playerName": entry.playerName,
+            "guildName": entry.guildName,
+            "allianceName": entry.allianceName,
+            "itemPower": entry.itemPower,
+            "estValue": entry.estimatedGearValue ?? 0,
+            "zoneName": zoneName,
+            "reporter": reporter,
+            "equipmentUniqueNames": entry.equipmentUniqueNames,
+            "gearDisplayNames": entry.equipmentUniqueNames
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.httpMethod = "POST"
+        req.httpBody = body
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, _ in
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), let self = self else { return }
+            self.lock.lock()
+            self.lastLog = "🤖 Đã gửi Check \(entry.playerName) lên Discord!"
+            self.saveSnapshotLocked(force: true)
+            self.lock.unlock()
+        }.resume()
+    }
+
     private func recordManualInspectLocked(guidHex: String, fallbackName: String?, equipNames: [String], spellNames: [String], ip: Int, inspectEstValue: Int64 = 0) {
         let prof = !guidHex.isEmpty ? playerProfilesByGuid[guidHex] : nil
         let finalEquip = !equipNames.isEmpty ? equipNames : (playerEquipByGuid[guidHex] ?? [])
@@ -791,6 +853,10 @@ public final class SessionTracker {
         if finalEquip.isEmpty && prof == nil && (fallbackName?.isEmpty ?? true) { return }
 
         let pName = prof?.name ?? (fallbackName?.isEmpty == false ? fallbackName! : (guidHex.count >= 6 ? "Player #\(guidHex.prefix(6))" : "Player"))
+        let pGuild = prof?.guild ?? ""
+        let pAlly = prof?.alliance ?? ""
+        if isFriendlyGuildOrAllyLocked(playerName: pName, guild: pGuild, alliance: pAlly) { return }
+
         let keyGuid = guidHex.isEmpty ? pName : guidHex
         let prev = checkLog.first(where: { $0.guid == keyGuid })
         let finalIp = ip > 0 ? ip : (prev?.itemPower ?? 0)
@@ -804,8 +870,8 @@ public final class SessionTracker {
             guid: keyGuid,
             timeText: timeNowText(),
             playerName: pName,
-            guildName: prof?.guild ?? "",
-            allianceName: prof?.alliance ?? "",
+            guildName: pGuild,
+            allianceName: pAlly,
             itemPower: finalIp,
             equipmentUniqueNames: finalEquip,
             activeSpellUniqueNames: mergedSpells,
@@ -822,6 +888,15 @@ public final class SessionTracker {
         }
         lastLog = "🔍 Đã lưu Inspect: \(pName)\(finalIp > 0 ? " (\(finalIp) IP)" : "")"
         saveSnapshotLocked(force: true)
+
+        if checkBotEnabled && (finalIp > 0 || finalEst > 0) {
+            let now = nowMs()
+            let lastSent = checkBotSentMs[keyGuid] ?? 0
+            if now - lastSent >= 30_000 {
+                checkBotSentMs[keyGuid] = now
+                sendCheckToDiscordAsync(entry, zoneName: MapRepository.shared.currentZoneName, reporter: selfName)
+            }
+        }
     }
 
     private func handleInspectRequest(_ p: [Int: Any]) {
@@ -1415,6 +1490,7 @@ public final class SessionTracker {
 
         snap.mapSummaryText = MapRepository.shared.buildMapSummaryText()
         snap.checkLog = refreshedChecks
+        snap.checkBotEnabled = checkBotEnabled
         snap.updatedAtMs = now
         SharedStore.saveSnapshot(snap)
     }

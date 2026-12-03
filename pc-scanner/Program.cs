@@ -175,6 +175,13 @@ internal static class Program
                     engine.ClearAvaLinks();
                     await WriteResponseAsync(stream, 200, "application/json; charset=utf-8", "{\"ok\":true}");
                 }
+                else if (path == "/api/check-bot")
+                {
+                    bool? explicitVal = firstLine[1].Contains("enabled=true", StringComparison.OrdinalIgnoreCase) ? true
+                        : firstLine[1].Contains("enabled=false", StringComparison.OrdinalIgnoreCase) ? false : null;
+                    bool state = engine.ToggleCheckBot(explicitVal);
+                    await WriteResponseAsync(stream, 200, "application/json; charset=utf-8", $"{{\"ok\":true,\"enabled\":{(state ? "true" : "false")}}}");
+                }
                 else
                 {
                     await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", WebDashboardHtml);
@@ -212,7 +219,7 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 <div class="card"><h2>⛏️ GATHER · 🎒 LOOT · 📦 CHEST · ⭐ FAME</h2><pre id="stats"></pre></div>
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">⚔️ DPS METER (PARTY)</h2><button id="btnCopyDps" onclick="copyPartyDps()" style="background:#0F766E;color:#fff;padding:5px 10px;font-size:12px">📋 Sao chép DPS</button></div><pre id="dps">Chưa có dữ liệu Dame / Heal của Party.</pre></div>
 <div class="card"><h2>🗺️ MAP & AVA ROAD</h2><pre id="map"></pre></div>
-<div class="card"><h2>🔍 CHECK (INSPECT)</h2><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect (Y) vào người chơi trong game để lưu Tên, Guild & icon trang bị tại đây.</div></div>
+<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">🔍 CHECK (INSPECT)</h2><button id="btnCheckBot" onclick="fetch('/api/check-bot',{method:'POST'}).then(()=>tick())" style="background:#334155;color:#fff;padding:5px 10px;font-size:12px">🤖 Bot: OFF</button></div><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect vào người chơi địch trong game để lưu Tên, Guild, IP & Est tại đây.</div></div>
 <button onclick="fetch('/api/reset',{method:'POST'})">Rest phiên</button>
 <script>
 const fmt=n=>(n||0).toLocaleString('en-US');
@@ -256,6 +263,8 @@ async function tick(){
     document.getElementById('dps').textContent=p.length?p.map((m,i)=>`${i+1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(m.dps)}/s · ${m.pct}%)${m.healing>0?` | 💚${fmt(m.healing)}`:''}`).join('\n'):'Chưa có dữ liệu Dame / Heal của Party.';
     document.getElementById('map').textContent=s.mapSummaryText||'';
     const cl=s.checkLog||[];
+    const cb=document.getElementById('btnCheckBot');
+    if(cb){cb.textContent=s.checkBotEnabled?'🤖 Bot: ON':'🤖 Bot: OFF';cb.style.background=s.checkBotEnabled?'#15803D':'#334155';}
     document.getElementById('checkList').innerHTML=cl.length?cl.map(c=>{
       const ally=c.allianceName?`[${c.allianceName}] `:'';
       const guild=c.guildName?`${ally}${c.guildName}`:'Không Guild';

@@ -160,6 +160,16 @@ struct ContentView: View {
                                 .background(copiedDpsFeedback ? Color.green.opacity(0.85) : Color(red: 0.059, green: 0.463, blue: 0.431))
                                 .cornerRadius(9)
                         }
+                    } else if activeTab == 7 {
+                        let botOn = vpn.snapshot.checkBotEnabled ?? false
+                        Button(action: { vpn.sendCommand("TOGGLE_CHECK_BOT") }) {
+                            Text(botOn ? "🤖 Bot: ON" : "🤖 Bot: OFF")
+                                .font(.system(size: 12.2, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .background(botOn ? Color(red: 0.082, green: 0.502, blue: 0.239) : Color(red: 0.2, green: 0.255, blue: 0.333))
+                                .cornerRadius(9)
+                        }
                     }
                     Button(action: {
                         vpn.sendCommand(activeTab == 6 ? "CLEAR_MAP" : "RESET_SESSION")
@@ -356,6 +366,16 @@ struct ContentView: View {
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity, minHeight: 36)
                                 .background(copiedDpsFeedback ? Color.green.opacity(0.85) : Color(red: 0.059, green: 0.463, blue: 0.431))
+                                .cornerRadius(9)
+                        }
+                    } else if activeTab == 7 {
+                        let botOn = vpn.snapshot.checkBotEnabled ?? false
+                        Button(action: { vpn.sendCommand("TOGGLE_CHECK_BOT") }) {
+                            Text(botOn ? "🤖 Bot: ON" : "🤖 Bot: OFF")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .background(botOn ? Color(red: 0.082, green: 0.502, blue: 0.239) : Color(red: 0.2, green: 0.255, blue: 0.333))
                                 .cornerRadius(9)
                         }
                     }
