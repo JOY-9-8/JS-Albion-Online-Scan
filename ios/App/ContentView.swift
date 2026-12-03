@@ -550,12 +550,13 @@ struct ContentView: View {
                 ForEach(checks) { c in
                     VStack(alignment: .leading, spacing: 5) {
                         let ally = c.allianceName.isEmpty ? "" : "[\(c.allianceName)] "
-                        let guild = c.guildName.isEmpty ? "" : " · \(ally)\(c.guildName)"
-                        let ip = c.itemPower > 0 ? " · \(c.itemPower) IP" : ""
-                        Text("[\(c.timeText)] \(c.playerName)\(guild)\(ip)")
+                        let guild = c.guildName.isEmpty ? "Không Guild" : "\(ally)\(c.guildName)"
+                        let ip = c.itemPower > 0 ? "\(fmt(Int64(c.itemPower))) IP" : "-- IP"
+                        let gVal = (c.estimatedGearValue ?? 0) > 0 ? " · 💰~\(fmt(c.estimatedGearValue ?? 0))" : ""
+                        Text("👤 \(c.playerName) — 🛡️ \(guild) — ⚡ \(ip)\(gVal)")
                             .font(.system(size: 12.2, weight: .bold))
                             .foregroundColor(goldLight)
-                            .lineLimit(1)
+                            .lineLimit(2)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 5) {
                                 ForEach(Array(c.equipmentUniqueNames.enumerated()), id: \.offset) { _, uid in
@@ -565,7 +566,7 @@ struct ContentView: View {
                                         } placeholder: {
                                             RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
                                         }
-                                        .frame(width: 28, height: 28)
+                                        .frame(width: 30, height: 30)
                                     }
                                 }
                             }
@@ -767,14 +768,18 @@ struct ContentView: View {
             var lines = [String]()
             if checks.isEmpty {
                 lines.append("🔍 Chưa có lịch sử Check.")
-                lines.append("👉 Bấm Inspect (Y) vào 1 người chơi để lưu tại đây.")
+                lines.append("👉 Bấm Inspect vào 1 người chơi để lưu Tên - Guild - IP & icon gear.")
             } else {
                 lines.append("🔍 Lịch sử Inspect (\(checks.count)):")
-                for c in checks.prefix(6) {
+                for c in checks.prefix(5) {
                     let ally = c.allianceName.isEmpty ? "" : "[\(c.allianceName)] "
-                    let guild = c.guildName.isEmpty ? "" : " · \(ally)\(c.guildName)"
-                    let ip = c.itemPower > 0 ? " · \(c.itemPower) IP" : ""
-                    lines.append("• [\(c.timeText)] \(c.playerName)\(guild)\(ip) (\(c.equipmentUniqueNames.count) món)")
+                    let guild = c.guildName.isEmpty ? "Không Guild" : "\(ally)\(c.guildName)"
+                    let ip = c.itemPower > 0 ? "\(fmt(Int64(c.itemPower))) IP" : "-- IP"
+                    let gVal = (c.estimatedGearValue ?? 0) > 0 ? " · 💰~\(fmt(c.estimatedGearValue ?? 0))" : ""
+                    lines.append("👤 \(c.playerName) — 🛡️ \(guild) — ⚡ \(ip)\(gVal)")
+                    if !c.equipmentUniqueNames.isEmpty {
+                        lines.append("@@ICONS@@" + c.equipmentUniqueNames.joined(separator: ","))
+                    }
                 }
             }
             return ("\(statusDot) · CHECK", lines, 7)

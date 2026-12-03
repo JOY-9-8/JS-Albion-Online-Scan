@@ -735,7 +735,7 @@ class FloatingOverlayController(
         val sig = buildString {
             append("CHK:${uiScale}:")
             for (c in logs) {
-                append("${c.guid}|${c.timeText}|${c.itemPower}|")
+                append("${c.guid}|${c.timeText}|${c.itemPower}|${c.getEstimatedGearValue()}|")
                 for (u in c.equipmentUniqueNames) {
                     val hasIcon = ItemIconLoader.getCached(u) != null
                     append("$u#$hasIcon,")
@@ -749,7 +749,7 @@ class FloatingOverlayController(
 
         container.removeAllViews()
         container.addView(createSectionHeader("🔍 Lịch sử Inspect (${logs.size}):"))
-        val iconSize = sdp(24).coerceIn(dp(20), dp(30))
+        val iconSize = sdp(26).coerceIn(dp(22), dp(32))
         for (c in logs) {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -761,14 +761,16 @@ class FloatingOverlayController(
                 ).apply { topMargin = dp(4) }
             }
             val allyTag = if (c.allianceName.isNotBlank()) "[${c.allianceName}] " else ""
-            val guildTag = if (c.guildName.isNotBlank()) " · $allyTag${c.guildName}" else ""
-            val ipTag = if (c.itemPower > 0) " · ${c.itemPower} IP" else ""
+            val guildText = if (c.guildName.isNotBlank()) "$allyTag${c.guildName}" else "Không Guild"
+            val ipText = if (c.itemPower > 0) "${fmt(c.itemPower.toLong())} IP" else "-- IP"
+            val gearVal = c.getEstimatedGearValue()
+            val valSuffix = if (gearVal > 0L) " · 💰~${fmt(gearVal)}" else ""
             val headerTv = TextView(context).apply {
-                text = "[${c.timeText}] ${c.playerName}$guildTag$ipTag"
+                text = "👤 ${c.playerName} — 🛡️ $guildText — ⚡ $ipText$valSuffix"
                 setTextColor(Color.parseColor("#F3D77D"))
                 typeface = Typeface.DEFAULT_BOLD
-                textSize = sp(10.6f)
-                maxLines = 1
+                textSize = sp(10.5f)
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             card.addView(headerTv)

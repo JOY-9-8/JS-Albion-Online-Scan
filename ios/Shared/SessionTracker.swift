@@ -753,6 +753,11 @@ public final class SessionTracker {
         )
         checkLog.insert(entry, at: 0)
         if checkLog.count > 40 { checkLog.removeLast() }
+        for uid in finalEquip {
+            ItemRepository.shared.fetchEstimatedPriceAsync(uid) { [weak self] in
+                self?.forcePublishSnapshot()
+            }
+        }
         lastLog = "🔍 Đã lưu Inspect: \(pName)\(finalIp > 0 ? " (\(finalIp) IP)" : "")"
         saveSnapshotLocked(force: true)
     }
@@ -1337,8 +1342,13 @@ public final class SessionTracker {
             for g in expiredCheckGuids { checkLeftRangeMs.removeValue(forKey: g) }
         }
 
+        let refreshedChecks: [CheckEntrySnapshot] = checkLog.prefix(30).map { c in
+            let gv = c.equipmentUniqueNames.reduce(Int64(0)) { $0 + ItemRepository.shared.getCachedPrice($1) }
+            return CheckEntrySnapshot(guid: c.guid, timeText: c.timeText, playerName: c.playerName, guildName: c.guildName, allianceName: c.allianceName, itemPower: c.itemPower, equipmentUniqueNames: c.equipmentUniqueNames, estimatedGearValue: gv)
+        }
+
         snap.mapSummaryText = MapRepository.shared.buildMapSummaryText()
-        snap.checkLog = Array(checkLog.prefix(30))
+        snap.checkLog = refreshedChecks
         snap.updatedAtMs = now
         SharedStore.saveSnapshot(snap)
     }

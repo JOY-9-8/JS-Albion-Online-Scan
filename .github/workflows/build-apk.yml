@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.15.3"
-          body: "Signed Release APK v2.15.3 - Sua bat nut Inspect tren mobile (ho tro ca Request & Response Op 140-152 va map dung icon trang bi)"
+          name: "JS Albion Online Scan v2.16.0"
+          body: "Signed Release APK v2.16.0 - Nang cap tab Check hien ro Ten - Guild - IP, gia tri set do so sanh tu Albion Asia Data va ve truc tiep icon trang bi ngay tren PiP iPad"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

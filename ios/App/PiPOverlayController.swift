@@ -19,6 +19,36 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     private var renderTimer: Timer?
     private var textProvider: (() -> (String, [String], Int))?
     private let shortTabNames = ["Chợ", "Gath", "Loot", "Chest", "Fame", "DPS", "Map", "Check"]
+    private let iconLock = NSLock()
+    private var iconCache: [String: UIImage] = [:]
+    private var iconInFlight: Set<String> = []
+
+    private func getCachedIcon(_ uniqueName: String) -> UIImage? {
+        guard !uniqueName.isEmpty else { return nil }
+        iconLock.lock()
+        if let img = iconCache[uniqueName] {
+            iconLock.unlock()
+            return img
+        }
+        let shouldFetch = !iconInFlight.contains(uniqueName)
+        if shouldFetch { iconInFlight.insert(uniqueName) }
+        iconLock.unlock()
+
+        if shouldFetch, let url = URL(string: "https://render.albiononline.com/v1/item/\(uniqueName).png?size=64") {
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                guard let self = self else { return }
+                let loaded = data.flatMap { UIImage(data: $0) }
+                self.iconLock.lock()
+                self.iconInFlight.remove(uniqueName)
+                if let img = loaded {
+                    if self.iconCache.count > 160 { self.iconCache.removeAll() }
+                    self.iconCache[uniqueName] = img
+                }
+                self.iconLock.unlock()
+            }.resume()
+        }
+        return nil
+    }
 
     override init() {
         super.init()
@@ -176,7 +206,26 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
                     y += 6
                     continue
                 }
-                let isSectionHeader = rawLine.hasPrefix("🛡️") || rawLine.hasPrefix("✨") || rawLine.hasPrefix("📋") || rawLine.hasPrefix("👥") || rawLine.hasPrefix("👤") || rawLine.hasPrefix("🎒 Tôi") || rawLine.hasPrefix("🟣 THÔNG TIN") || rawLine.hasPrefix("📅")
+                if rawLine.hasPrefix("@@ICONS@@") {
+                    let uids = rawLine.dropFirst("@@ICONS@@".count).split(separator: ",").map(String.init)
+                    let iconSz: CGFloat = 32
+                    let gap: CGFloat = 6
+                    var ix: CGFloat = 18
+                    for uid in uids.prefix(10) {
+                        if ix + iconSz > CGFloat(width - 18) { break }
+                        let rect = CGRect(x: ix, y: y, width: iconSz, height: iconSz)
+                        let bg = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+                        UIColor(red: 0.086, green: 0.125, blue: 0.20, alpha: 1.0).setFill()
+                        bg.fill()
+                        if let img = getCachedIcon(uid) {
+                            img.draw(in: rect.insetBy(dx: 1, dy: 1))
+                        }
+                        ix += iconSz + gap
+                    }
+                    y += iconSz + 6
+                    continue
+                }
+                let isSectionHeader = rawLine.hasPrefix("🛡️") || rawLine.hasPrefix("✨") || rawLine.hasPrefix("📋") || rawLine.hasPrefix("👥") || rawLine.hasPrefix("👤") || rawLine.hasPrefix("🎒 Tôi") || rawLine.hasPrefix("🟣 THÔNG TIN") || rawLine.hasPrefix("📅") || rawLine.hasPrefix("🔍")
                 let attrsToUse = isSectionHeader ? headerAttrs : bodyAttrs
                 let ns = rawLine as NSString
                 let measured = ns.boundingRect(

@@ -93,7 +93,16 @@ object SessionTracker {
         val itemPower: Int,
         val equipmentUniqueNames: List<String>,
         @Volatile var leftRangeAtMs: Long = 0L
-    )
+    ) {
+        fun getEstimatedGearValue(): Long {
+            var sum = 0L
+            for (uid in equipmentUniqueNames) {
+                val p = ItemRepository.getCachedPrice(uid)
+                if (p > 0L) sum += p
+            }
+            return sum
+        }
+    }
 
     private data class PlayerProfile(
         val name: String,
@@ -970,6 +979,11 @@ object SessionTracker {
         )
         while (checkLog.size > 40) {
             checkLog.removeAt(checkLog.lastIndex)
+        }
+        for (uid in finalEquip) {
+            ItemRepository.fetchEstimatedPriceAsync(uid) {
+                ScanStats.notifyListeners()
+            }
         }
         val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
         ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")

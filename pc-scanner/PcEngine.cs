@@ -69,6 +69,7 @@ public sealed class CheckEntryDto
     [JsonPropertyName("allianceName")] public string AllianceName { get; set; } = "";
     [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
     [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
+    [JsonPropertyName("estimatedGearValue")] public long EstimatedGearValue { get; set; }
     [JsonIgnore] public long LeftRangeAtMs { get; set; }
 }
 
@@ -1097,6 +1098,7 @@ public sealed class PcEngine
             ItemPower = finalIp, EquipmentUniqueNames = finalEquip
         });
         if (_checkLog.Count > 40) _checkLog.RemoveAt(_checkLog.Count - 1);
+        foreach (var uid in finalEquip) FetchPriceAsync(uid, 0);
         _lastLog = $"🔍 Đã lưu Inspect: {pName}{(finalIp > 0 ? $" ({finalIp} IP)" : "")}";
     }
 
@@ -1779,6 +1781,12 @@ public sealed class PcEngine
             foreach (var ch in _chestLog) ComputeChestProfitLocked(ch);
             // Tự xóa lịch sử Check sau 30 giây kể từ lúc không còn thấy nhau
             _checkLog.RemoveAll(c => c.LeftRangeAtMs > 0 && now - c.LeftRangeAtMs >= 30_000);
+            foreach (var c in _checkLog)
+            {
+                long gearVal = 0;
+                foreach (var u in c.EquipmentUniqueNames) gearVal += GetCachedPrice(u);
+                c.EstimatedGearValue = gearVal;
+            }
 
             return new LiveSnapshotDto
             {

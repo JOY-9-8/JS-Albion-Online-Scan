@@ -65,6 +65,18 @@ public struct CheckEntrySnapshot: Codable, Identifiable {
     public let allianceName: String
     public let itemPower: Int
     public let equipmentUniqueNames: [String]
+    public let estimatedGearValue: Int64?
+
+    public init(guid: String, timeText: String, playerName: String, guildName: String, allianceName: String, itemPower: Int, equipmentUniqueNames: [String], estimatedGearValue: Int64? = 0) {
+        self.guid = guid
+        self.timeText = timeText
+        self.playerName = playerName
+        self.guildName = guildName
+        self.allianceName = allianceName
+        self.itemPower = itemPower
+        self.equipmentUniqueNames = equipmentUniqueNames
+        self.estimatedGearValue = estimatedGearValue
+    }
 }
 
 public struct DailyRecordSnapshot: Codable, Identifiable {
