@@ -81,6 +81,27 @@ public struct CheckEntrySnapshot: Codable, Identifiable {
     }
 }
 
+public struct FarmRunSnapshot: Codable, Identifiable {
+    public var id: Int64 { enteredAtMs }
+    public let clusterName: String
+    public let zoneType: String
+    public let timeText: String
+    public let enteredAtMs: Int64
+    public var exitedAtMs: Int64
+    public var fame: Int64
+    public var silver: Int64
+    public var chestCount: Int
+    public var lootCount: Int
+}
+
+public struct PartyRosterSnapshot: Codable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public let roleLabel: String
+    public let itemPower: Int
+    public let weaponUniqueName: String
+}
+
 public struct DailyRecordSnapshot: Codable, Identifiable {
     public var id: String { date }
     public let date: String
@@ -126,6 +147,11 @@ public struct LiveScanSnapshot: Codable {
 
     public var partyDps: [CombatMemberSnapshot] = []
     public var otherDps: [CombatMemberSnapshot] = []
+    public var combatSeconds: Int64? = 1
+
+    public var currentFarmRun: FarmRunSnapshot? = nil
+    public var farmRunHistory: [FarmRunSnapshot]? = []
+    public var partyRoster: [PartyRosterSnapshot]? = []
 
     public var mapSummaryText: String = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn."
     public var checkLog: [CheckEntrySnapshot]? = []

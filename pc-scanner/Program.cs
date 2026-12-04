@@ -216,10 +216,11 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 </head>
 <body>
 <div class="card"><h2>🟢 JS ALBION SCAN · PC HOTSPOT LIVE</h2><div id="status">Đang kết nối...</div></div>
-<div class="card"><h2>⛏️ GATHER · 🎒 LOOT · 📦 CHEST · ⭐ FAME</h2><pre id="stats"></pre></div>
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">⚔️ DPS METER (PARTY)</h2><button id="btnCopyDps" onclick="copyPartyDps()" style="background:#0F766E;color:#fff;padding:5px 10px;font-size:12px">📋 Sao chép DPS</button></div><pre id="dps">Chưa có dữ liệu Dame / Heal của Party.</pre></div>
+<div class="card"><h2>🏰 FARM RUN · RƯƠNG · FAME · LOOT</h2><pre id="farm"></pre></div>
+<div class="card"><h2>⛏️ GATHER</h2><pre id="gather"></pre></div>
 <div class="card"><h2>🗺️ MAP & AVA ROAD</h2><pre id="map"></pre></div>
-<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">🔍 CHECK (INSPECT)</h2><button id="btnCheckBot" onclick="fetch('/api/check-bot',{method:'POST'}).then(()=>tick())" style="background:#334155;color:#fff;padding:5px 10px;font-size:12px">🤖 Bot: OFF</button></div><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect vào người chơi địch trong game để lưu Tên, Guild, IP & Est tại đây.</div></div>
+<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">🔍 PARTY & CHECK (INSPECT)</h2><button id="btnCheckBot" onclick="fetch('/api/check-bot',{method:'POST'}).then(()=>tick())" style="background:#334155;color:#fff;padding:5px 10px;font-size:12px">🤖 Bot: OFF</button></div><div id="partyRoster" style="font-size:13px;margin-bottom:8px"></div><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect vào người chơi địch trong game để lưu Tên, Guild, IP & Est tại đây.</div></div>
 <button onclick="fetch('/api/reset',{method:'POST'})">Rest phiên</button>
 <script>
 const fmt=n=>(n||0).toLocaleString('en-US');
@@ -253,15 +254,33 @@ async function tick(){
   try{
     const s=await (await fetch('/api/snapshot')).json();
     lastSnap=s;
-    document.getElementById('status').textContent=`🏙️ ${s.currentCity} · 📡 UDP: ${fmt(s.packetsScanned)} · ☁️ Bot: ${fmt(s.pricesUploaded)}`;
-    document.getElementById('stats').textContent=
-      `⛏️ Đã thu hoạch: ${fmt(s.gatherCount)} · Fame Gather: ${fmt(s.gatherFame)} · Profit: ${fmt(s.gatherProfit)} (${fmt(s.gatherProfitPerHour)}/h)\n`+
-      `📦 Chest: 🟢${s.chestGreen} 🔵${s.chestBlue} 🟣${s.chestPurple} 🟡${s.chestGold}\n`+
-      `🔴 Fame Đỏ: ${fmt(s.redFame)} · 🟡 Fame Vàng: ${fmt(s.yellowFame)} · ⚡ ${fmt(s.famePerHour)}/h\n`+
-      `💰 Silver: ${fmt(s.silverGained)} (${fmt(s.silverPerHour)}/h) · 🎒 Self Loot: ${(s.selfLoot||[]).length}`;
+    document.getElementById('status').textContent=`🏙️ ${s.currentCity} · 📡 UDP: ${fmt(s.packetsScanned)} · ☁️ Bot: ${fmt(s.pricesUploaded)} giá`;
     const p=s.partyDps||[];
     document.getElementById('dps').textContent=p.length?p.map((m,i)=>`${i+1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(m.dps)}/s · ${m.pct}%)${m.healing>0?` | 💚${fmt(m.healing)}`:''}`).join('\n'):'Chưa có dữ liệu Dame / Heal của Party.';
+    const farmLines=[];
+    if(s.currentFarmRun){
+      const r=s.currentFarmRun;
+      const sec=Math.max(1,Math.floor(((r.exitedAtMs||Date.now())-r.enteredAtMs)/1000));
+      farmLines.push(`🏰 Đang farm: ${r.clusterName} (${r.zoneType}) · ⏱️ ${Math.floor(sec/60)}m${sec%60}s`);
+      farmLines.push(`   ⭐ +${fmt(r.fame)} Fame · 💰 +${fmt(r.silver)} Silver · 📦 ${r.chestCount} Rương · 🎒 ${r.lootCount} Loot`);
+    }
+    if((s.farmRunHistory||[]).length){
+      farmLines.push(`📜 Chuyến gần đây (${s.farmRunHistory.length}):`);
+      s.farmRunHistory.slice(0,3).forEach(r=>{
+        const sec=Math.max(1,Math.floor((r.exitedAtMs-r.enteredAtMs)/1000));
+        farmLines.push(`• [${r.timeText}] ${r.clusterName} (${Math.floor(sec/60)}m${sec%60}s): ⭐${fmt(r.fame)} · 💰${fmt(r.silver)} · 📦${r.chestCount}`);
+      });
+    }
+    farmLines.push(`📦 Chest: 🟢${s.chestGreen} 🔵${s.chestBlue} 🟣${s.chestPurple} 🟡${s.chestGold}`);
+    farmLines.push(`🔴 Fame Đỏ: ${fmt(s.redFame)} · 🟡 Fame Vàng: ${fmt(s.yellowFame)} · ⚡ ${fmt(s.famePerHour)}/h`);
+    farmLines.push(`💰 Silver: ${fmt(s.silverGained)} (${fmt(s.silverPerHour)}/h) · 🎒 Self Loot: ${(s.selfLoot||[]).length}`);
+    document.getElementById('farm').textContent=farmLines.join('\n');
+    document.getElementById('gather').textContent=
+      `⛏️ Đã thu hoạch: ${fmt(s.gatherCount)} · ⭐ Fame: ${fmt(s.gatherFame)}\n`+
+      `💵 Profit: ${fmt(s.gatherProfit)} Silver · 📈 ${fmt(s.gatherProfitPerHour)} Silver/h`;
     document.getElementById('map').textContent=s.mapSummaryText||'';
+    const pr=s.partyRoster||[];
+    document.getElementById('partyRoster').innerHTML=pr.length?`<div style="color:#93C5FD;font-weight:700;margin-bottom:4px">👥 Party (${pr.length}):</div>`+pr.map(m=>`<div style="padding:4px 8px;background:#090D16;border-radius:6px;margin-bottom:4px;display:flex;justify-content:space-between"><span>👤 ${m.name} · ${m.roleLabel}</span><span style="color:#FDE047">⚡ ${m.itemPower>0?fmt(m.itemPower)+' IP':'-- IP'}</span></div>`).join(''):'';
     const cl=s.checkLog||[];
     const cb=document.getElementById('btnCheckBot');
     if(cb){cb.textContent=s.checkBotEnabled?'🤖 Bot: ON':'🤖 Bot: OFF';cb.style.background=s.checkBotEnabled?'#15803D':'#334155';}

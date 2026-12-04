@@ -18,7 +18,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     private var pipController: AVPictureInPictureController?
     private var renderTimer: Timer?
     private var textProvider: (() -> (String, [String], Int))?
-    private let shortTabNames = ["Chợ", "Gath", "Loot", "Chest", "Fame", "DPS", "Map", "Check"]
+    private let shortTabNames = ["DPS", "Farm", "Gath", "Map", "Check"]
     private let iconLock = NSLock()
     private var iconCache: [String: UIImage] = [:]
     private var iconInFlight: Set<String> = []
@@ -274,7 +274,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
                     y += iconSz + 5
                     continue
                 }
-                let isSectionHeader = rawLine.hasPrefix("🛡️") || rawLine.hasPrefix("✨") || rawLine.hasPrefix("📋") || rawLine.hasPrefix("👥") || rawLine.hasPrefix("👤") || rawLine.hasPrefix("🎒 Tôi") || rawLine.hasPrefix("🟣 THÔNG TIN") || rawLine.hasPrefix("📅") || rawLine.hasPrefix("🔍")
+                let isSectionHeader = rawLine.hasPrefix("🛡️") || rawLine.hasPrefix("✨") || rawLine.hasPrefix("📋") || rawLine.hasPrefix("👥") || rawLine.hasPrefix("👤") || rawLine.hasPrefix("🎒 Tôi") || rawLine.hasPrefix("🟣 THÔNG TIN") || rawLine.hasPrefix("📅") || rawLine.hasPrefix("🔍") || rawLine.hasPrefix("🏰") || rawLine.hasPrefix("📜")
                 let attrsToUse = isSectionHeader ? headerAttrs : bodyAttrs
                 let ns = rawLine as NSString
                 let measured = ns.boundingRect(

@@ -63,6 +63,25 @@ object SessionTracker {
         var lastActionMs: Long = System.currentTimeMillis()
     )
 
+    data class FarmRunEntry(
+        val id: String,
+        val runName: String,
+        val runType: String,
+        val startMs: Long,
+        @Volatile var endMs: Long = 0L,
+        @Volatile var fame: Long = 0L,
+        @Volatile var silver: Long = 0L,
+        @Volatile var chests: Int = 0,
+        @Volatile var lootCount: Int = 0,
+        @Volatile var estProfit: Long = 0L
+    )
+
+    data class PartyRosterEntry(
+        val name: String,
+        val role: String,
+        val itemPower: Int
+    )
+
     data class ChestEntry(
         val objectId: Long,
         val timeText: String,
@@ -184,6 +203,8 @@ object SessionTracker {
 
     @Volatile var sessionStartMs: Long = System.currentTimeMillis()
     @Volatile var combatStartMs: Long = 0L
+    @Volatile var activeCombatMs: Long = 0L
+    @Volatile var lastCombatEventMs: Long = 0L
     @Volatile var lastKnownSilver: Long = -1L
     @Volatile var selfObjectId: Long = -1L
     @Volatile var selfName: String = ""
@@ -205,6 +226,8 @@ object SessionTracker {
     val lootLog = CopyOnWriteArrayList<LootEntry>()
     val chestLog = CopyOnWriteArrayList<ChestEntry>()
     val checkLog = CopyOnWriteArrayList<CheckEntry>()
+    val farmRunHistory = CopyOnWriteArrayList<FarmRunEntry>()
+    @Volatile var currentFarmRun: FarmRunEntry? = null
     val chestGreenCount = AtomicLong(0L)
     val chestBlueCount = AtomicLong(0L)
     val chestPurpleCount = AtomicLong(0L)
@@ -226,6 +249,7 @@ object SessionTracker {
     private val playerProfilesByGuid = ConcurrentHashMap<String, PlayerProfile>()
     private val playerEquipByGuid = ConcurrentHashMap<String, List<String>>()
     private val playerSpellsByGuid = ConcurrentHashMap<String, List<String>>()
+    private val playerIpByGuid = ConcurrentHashMap<String, Int>()
     private val partyGuids = ConcurrentHashMap.newKeySet<String>()
     private val partyNames = ConcurrentHashMap.newKeySet<String>()
     private val combatStats = ConcurrentHashMap<Long, CombatMemberStats>()
@@ -334,6 +358,8 @@ object SessionTracker {
 
         sessionStartMs = System.currentTimeMillis()
         combatStartMs = 0L
+        activeCombatMs = 0L
+        lastCombatEventMs = 0L
         redFame.set(0L)
         yellowFame.set(0L)
         gatherFame.set(0L)
@@ -348,6 +374,8 @@ object SessionTracker {
         chestGoldCount.set(0L)
         chestByObjectId.clear()
         checkLog.clear()
+        farmRunHistory.clear()
+        currentFarmRun = null
         lastOpenedChestId = 0L
         lastOpenedChestMs = 0L
         combatStats.clear()
@@ -379,8 +407,33 @@ object SessionTracker {
     fun getElapsedSeconds(): Long = ((System.currentTimeMillis() - sessionStartMs) / 1000L).coerceAtLeast(1L)
 
     fun getCombatSeconds(): Long {
-        if (combatStartMs <= 0L) return 1L
-        return ((System.currentTimeMillis() - combatStartMs) / 1000L).coerceAtLeast(1L)
+        if (activeCombatMs <= 0L) return 1L
+        return (activeCombatMs / 1000L).coerceAtLeast(1L)
+    }
+
+    private fun inferRoleFromWeapon(weaponUid: String?): String {
+        val u = weaponUid?.uppercase().orEmpty()
+        if (u.isEmpty()) return "⚔️DPS"
+        return when {
+            u.contains("HOLY") || u.contains("NATURESTAFF") -> "💚Heal"
+            u.contains("MACE") || u.contains("HAMMER") || u.contains("QUARTERSTAFF") || u.contains("INCUBUS") -> "🛡️Tank"
+            u.contains("ARCANE") || u.contains("ENIGMATIC") || u.contains("LOCUS") || u.contains("CURSE") || u.contains("DAMNATION") -> "✨Supp"
+            else -> "⚔️DPS"
+        }
+    }
+
+    fun getPartyRoster(limit: Int = 12): List<PartyRosterEntry> {
+        val names = LinkedHashSet<String>()
+        if (selfName.isNotEmpty()) names.add(selfName)
+        names.addAll(partyNames)
+        val out = ArrayList<PartyRosterEntry>()
+        for (n in names.take(limit)) {
+            val guid = playerProfilesByGuid.entries.firstOrNull { it.value.name.equals(n, ignoreCase = true) }?.key
+            val weapon = guid?.let { playerEquipByGuid[it]?.firstOrNull() }
+            val ip = guid?.let { playerIpByGuid[it] } ?: 0
+            out.add(PartyRosterEntry(n, inferRoleFromWeapon(weapon), ip))
+        }
+        return out
     }
 
     fun getTotalFame(): Long = redFame.get() + yellowFame.get()
@@ -695,6 +748,7 @@ object SessionTracker {
 
         val clusterRaw = p[0]?.toString()
         val zoneNode = MapRepository.onEnteredCluster(clusterRaw)
+        updateFarmRunOnCluster(clusterRaw, zoneNode)
         val city = resolveCityFromCluster(clusterRaw)
         if (city != null) {
             ScanStats.currentCity = city
@@ -703,6 +757,46 @@ object SessionTracker {
         } else if (zoneNode != null) {
             ScanStats.log("📍 Đang ở: ${zoneNode.name}")
             ScanStats.notifyListeners()
+        }
+    }
+
+    private fun updateFarmRunOnCluster(rawCluster: String?, zoneNode: MapRepository.ZoneNode?) {
+        val raw = rawCluster?.uppercase().orEmpty()
+        val runType = when {
+            raw.contains("CORRUPTED") -> "Corrupted"
+            raw.contains("MISTS") -> "Mists"
+            raw.contains("HELLGATE") -> "Hellgate"
+            raw.contains("EXPEDITION") -> "Expedition"
+            zoneNode?.type == "STATIC" || raw.contains("DNG-") -> "Dungeon"
+            zoneNode?.type == "AVA" -> "Avalon Road"
+            else -> ""
+        }
+        val now = System.currentTimeMillis()
+        if (runType.isNotEmpty()) {
+            val runName = zoneNode?.name ?: rawCluster?.substringAfter('@')?.takeIf { it.isNotBlank() } ?: runType
+            val cur = currentFarmRun
+            if (cur == null || (cur.runName != runName && cur.runType != runType)) {
+                finalizeCurrentFarmRun(now)
+                currentFarmRun = FarmRunEntry(
+                    id = "${now}_$runName",
+                    runName = runName,
+                    runType = runType,
+                    startMs = now
+                )
+            }
+        } else {
+            finalizeCurrentFarmRun(now)
+        }
+    }
+
+    private fun finalizeCurrentFarmRun(now: Long) {
+        val cur = currentFarmRun ?: return
+        currentFarmRun = null
+        if (cur.fame <= 0L && cur.silver <= 0L && cur.chests <= 0 && cur.lootCount <= 0) return
+        cur.endMs = now
+        farmRunHistory.add(0, cur)
+        while (farmRunHistory.size > 20) {
+            farmRunHistory.removeAt(farmRunHistory.lastIndex)
         }
     }
 
@@ -1122,6 +1216,7 @@ object SessionTracker {
     }
 
     private fun recordManualInspect(guidHex: String, fallbackName: String?, equipNames: List<String>, spellNames: List<String>, ip: Int, inspectEstValue: Long = 0L) {
+        if (ip > 0 && guidHex.isNotEmpty()) playerIpByGuid[guidHex] = ip
         val profile = if (guidHex.isNotEmpty()) playerProfilesByGuid[guidHex] else null
         val finalEquip = if (equipNames.isNotEmpty()) equipNames else (playerEquipByGuid[guidHex] ?: emptyList())
         val finalSpells = if (spellNames.isNotEmpty()) spellNames else (playerSpellsByGuid[guidHex] ?: emptyList())
@@ -1235,22 +1330,34 @@ object SessionTracker {
     }
 
     private fun handleHealthUpdate(p: Map<Int, Any?>) {
+        val affectedId = (p[0] as? Number)?.toLong() ?: 0L
         val delta = (p[2] as? Number)?.toDouble() ?: return
         val causerId = (p[6] as? Number)?.toLong() ?: return
         if (causerId <= 0L || delta == 0.0) return
+        // Loại trừ tự gây sát thương cho chính mình (chuẩn Triky313 CombatController)
+        if (affectedId == causerId && delta < 0.0) return
 
         val realPlayerName = playerNames[causerId] ?: return
         val amount = abs(delta).toLong()
         if (amount <= 0L || amount > 500_000L) return
 
-        if (combatStartMs == 0L) combatStartMs = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        if (combatStartMs == 0L) combatStartMs = now
+        if (lastCombatEventMs > 0L) {
+            val gap = now - lastCombatEventMs
+            activeCombatMs += if (gap <= 8_000L) gap else 1_000L
+        } else {
+            activeCombatMs = 1_000L
+        }
+        lastCombatEventMs = now
+
         val inParty = isPartyMember(causerId, realPlayerName)
         val entry = combatStats.computeIfAbsent(causerId) {
             CombatMemberStats(causerId, realPlayerName, isParty = inParty)
         }
         entry.name = realPlayerName
         entry.isParty = inParty
-        entry.lastActionMs = System.currentTimeMillis()
+        entry.lastActionMs = now
 
         if (delta < 0.0) entry.damage += amount else entry.healing += amount
         ScanStats.notifyListeners()
@@ -1267,6 +1374,7 @@ object SessionTracker {
 
         if (gain > 0L) {
             redFame.addAndGet(gain)
+            currentFarmRun?.let { it.fame += gain }
             DailyStatsRepository.addRedFame(gain)
             if (System.currentTimeMillis() - lastGatherActionMs <= 3_500L) {
                 gatherFame.addAndGet(gain)
@@ -1296,6 +1404,7 @@ object SessionTracker {
             val delta = currentSilver - prev
             if (delta in 1L..500_000_000L) {
                 silverGained.addAndGet(delta)
+                currentFarmRun?.let { it.silver += delta }
                 DailyStatsRepository.addSilver(delta)
                 ScanStats.notifyListeners()
             }
@@ -1362,6 +1471,7 @@ object SessionTracker {
     }
 
     private fun incrementChestQualityCount(quality: String) {
+        currentFarmRun?.let { it.chests += 1 }
         when (quality) {
             "GOLD" -> chestGoldCount.incrementAndGet()
             "PURPLE" -> chestPurpleCount.incrementAndGet()
@@ -1606,6 +1716,7 @@ object SessionTracker {
             lootLog.removeAt(lootLog.lastIndex)
         }
         if (isSelf) {
+            currentFarmRun?.let { it.lootCount += quantity.coerceAtLeast(1) }
             DailyStatsRepository.addLoot(quantity.coerceAtLeast(1).toLong())
         }
         ScanStats.notifyListeners()

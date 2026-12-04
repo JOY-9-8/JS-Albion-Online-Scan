@@ -87,6 +87,27 @@ public sealed class DailyRecordDto
     [JsonPropertyName("lootCount")] public long LootCount { get; set; }
 }
 
+public sealed class FarmRunDto
+{
+    [JsonPropertyName("clusterName")] public string ClusterName { get; set; } = "";
+    [JsonPropertyName("zoneType")] public string ZoneType { get; set; } = "";
+    [JsonPropertyName("timeText")] public string TimeText { get; set; } = "";
+    [JsonPropertyName("enteredAtMs")] public long EnteredAtMs { get; set; }
+    [JsonPropertyName("exitedAtMs")] public long ExitedAtMs { get; set; }
+    [JsonPropertyName("fame")] public long Fame { get; set; }
+    [JsonPropertyName("silver")] public long Silver { get; set; }
+    [JsonPropertyName("chestCount")] public int ChestCount { get; set; }
+    [JsonPropertyName("lootCount")] public int LootCount { get; set; }
+}
+
+public sealed class PartyRosterDto
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("roleLabel")] public string RoleLabel { get; set; } = "⚔️ DPS";
+    [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
+    [JsonPropertyName("weaponUniqueName")] public string WeaponUniqueName { get; set; } = "";
+}
+
 public sealed class LiveSnapshotDto
 {
     [JsonPropertyName("isRunning")] public bool IsRunning { get; set; } = true;
@@ -121,6 +142,11 @@ public sealed class LiveSnapshotDto
 
     [JsonPropertyName("partyDps")] public List<CombatMemberDto> PartyDps { get; set; } = new();
     [JsonPropertyName("otherDps")] public List<CombatMemberDto> OtherDps { get; set; } = new();
+    [JsonPropertyName("combatSeconds")] public long CombatSeconds { get; set; } = 1;
+
+    [JsonPropertyName("currentFarmRun")] public FarmRunDto? CurrentFarmRun { get; set; }
+    [JsonPropertyName("farmRunHistory")] public List<FarmRunDto> FarmRunHistory { get; set; } = new();
+    [JsonPropertyName("partyRoster")] public List<PartyRosterDto> PartyRoster { get; set; } = new();
 
     [JsonPropertyName("mapSummaryText")] public string MapSummaryText { get; set; } = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.";
     [JsonPropertyName("checkLog")] public List<CheckEntryDto> CheckLog { get; set; } = new();
@@ -196,6 +222,10 @@ public sealed class PcEngine
 
     private long _sessionStartMs = NowMs();
     private long _combatStartMs;
+    private long _activeCombatMs;
+    private long _lastCombatEventMs;
+    private FarmRunDto? _currentFarmRun;
+    private readonly List<FarmRunDto> _farmRunHistory = new();
     private long _lastKnownSilver = -1;
     private long _selfObjectId = -1;
     private string _selfName = "";
@@ -237,6 +267,7 @@ public sealed class PcEngine
     private readonly Dictionary<string, (string Name, string Guild, string Alliance)> _playerProfilesByGuid = new();
     private readonly Dictionary<string, List<string>> _playerEquipByGuid = new();
     private readonly Dictionary<string, List<string>> _playerSpellsByGuid = new();
+    private readonly Dictionary<string, int> _playerIpByGuid = new();
     private readonly List<CheckEntryDto> _checkLog = new();
     private readonly HashSet<string> _partyGuids = new();
     private readonly HashSet<string> _partyNames = new();
@@ -440,6 +471,10 @@ public sealed class PcEngine
 
             _sessionStartMs = NowMs();
             _combatStartMs = 0;
+            _activeCombatMs = 0;
+            _lastCombatEventMs = 0;
+            _currentFarmRun = null;
+            _farmRunHistory.Clear();
             _redFame = _yellowFame = _gatherFame = _gatherCount = _silverGained = 0;
             _chestGreen = _chestBlue = _chestPurple = _chestGold = 0;
             _gatherItems.Clear();
@@ -827,9 +862,55 @@ public sealed class PcEngine
             if (_selfObjectId > 0 && _selfName.Length > 0) _playerNames[_selfObjectId] = _selfName;
             var raw = p.GetValueOrDefault(0)?.ToString();
             var zone = OnEnteredClusterLocked(raw);
+            UpdateFarmRunOnClusterLocked(raw, zone);
             var city = ResolveCity(raw);
             if (city != null) { _currentCity = city; _lastLog = $"Đã di chuyển tới: {city}"; }
             else if (zone != null) { _lastLog = $"📍 Đang ở: {zone.Name}"; }
+        }
+    }
+
+    private void FinalizeCurrentFarmRunLocked(long now)
+    {
+        if (_currentFarmRun == null) return;
+        _currentFarmRun.ExitedAtMs = now;
+        if (_currentFarmRun.Fame > 0 || _currentFarmRun.Silver > 0 || _currentFarmRun.ChestCount > 0 || _currentFarmRun.LootCount > 0)
+        {
+            _farmRunHistory.Insert(0, _currentFarmRun);
+            if (_farmRunHistory.Count > 20) _farmRunHistory.RemoveAt(_farmRunHistory.Count - 1);
+        }
+        _currentFarmRun = null;
+    }
+
+    private void UpdateFarmRunOnClusterLocked(string? raw, ZoneNode? zone)
+    {
+        long now = NowMs();
+        string rUpper = (raw ?? "").ToUpperInvariant();
+        string zType = zone?.Type ?? _currentZoneType;
+        string runType = "";
+        if (rUpper.Contains("MIST")) runType = "Mists";
+        else if (rUpper.Contains("CORRUPTED")) runType = "Corrupted";
+        else if (rUpper.Contains("HELLGATE")) runType = "Hellgate";
+        else if (rUpper.Contains("EXPEDITION")) runType = "Expedition";
+        else if (rUpper.Contains("DUNGEON")) runType = "Dungeon";
+        else if (zType == "AVA") runType = "Ava Road";
+        else if (zType == "STATIC") runType = "Static";
+
+        if (runType.Length > 0)
+        {
+            string cName = zone?.Name ?? (string.IsNullOrWhiteSpace(_currentZoneName) ? runType : _currentZoneName);
+            if (_currentFarmRun != null && _currentFarmRun.ClusterName == cName && _currentFarmRun.ZoneType == runType) return;
+            FinalizeCurrentFarmRunLocked(now);
+            _currentFarmRun = new FarmRunDto
+            {
+                ClusterName = cName,
+                ZoneType = runType,
+                TimeText = TimeNow(),
+                EnteredAtMs = now
+            };
+        }
+        else
+        {
+            FinalizeCurrentFarmRunLocked(now);
         }
     }
 
@@ -1343,6 +1424,7 @@ public sealed class PcEngine
         int ip = (int)(ToDouble(p.GetValueOrDefault(3)) ?? ToDouble(p.GetValueOrDefault(2)) ?? 0);
         lock (_lock)
         {
+            if (guid.Length > 0 && ip > 0) _playerIpByGuid[guid] = ip;
             var (equipNames, estTotal) = ResolveEquipmentUniqueNamesLocked(rawEquip);
             var spellNames = ResolveActiveSpellUniqueNamesLocked(FindSpellArrayLocked(p, 2, 1));
             if (equipNames.Count == 0 && (guid.Length == 0 || !_playerProfilesByGuid.ContainsKey(guid))) return;
@@ -1375,21 +1457,72 @@ public sealed class PcEngine
 
     private void HandleHealthUpdate(Dictionary<int, object?> p)
     {
+        var affected = ToLong(p.GetValueOrDefault(0));
         var delta = ToDouble(p.GetValueOrDefault(2));
         var causer = ToLong(p.GetValueOrDefault(6));
         if (delta == null || delta == 0 || causer == null || causer <= 0) return;
+        if (affected.HasValue && affected.Value == causer.Value && delta < 0) return;
         long amt = (long)Math.Abs(delta.Value);
         if (amt <= 0 || amt > 500_000) return;
         lock (_lock)
         {
             if (!_playerNames.TryGetValue(causer.Value, out var realName)) return;
-            if (_combatStartMs == 0) _combatStartMs = NowMs();
+            long now = NowMs();
+            if (_combatStartMs == 0) _combatStartMs = now;
+            if (_lastCombatEventMs > 0)
+            {
+                long gap = now - _lastCombatEventMs;
+                _activeCombatMs += gap <= 8000 ? gap : 1000;
+            }
+            else
+            {
+                _activeCombatMs += 1000;
+            }
+            _lastCombatEventMs = now;
             if (!_combatStats.TryGetValue(causer.Value, out var st))
                 _combatStats[causer.Value] = st = new CombatStats(causer.Value, realName, IsPartyLocked(causer.Value, realName));
             st.Name = realName;
             st.IsParty = IsPartyLocked(causer.Value, realName);
             if (delta < 0) st.Damage += amt; else st.Healing += amt;
         }
+    }
+
+    private long GetCombatSecondsLocked()
+    {
+        if (_activeCombatMs > 0) return Math.Max(1, _activeCombatMs / 1000);
+        return _combatStartMs > 0 ? Math.Max(1, (NowMs() - _combatStartMs) / 1000) : 1;
+    }
+
+    private static string InferRoleFromWeapon(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid)) return "⚔️ DPS";
+        string u = uid.ToUpperInvariant();
+        if (u.Contains("HOLY") || u.Contains("NATUR")) return "💚 Heal";
+        if (u.Contains("_MACE") || u.Contains("_HAMMER") || u.Contains("QUARTERSTAFF") || u.Contains("SHAPESHIFTER_EARTH")) return "🛡️ Tank";
+        if (u.Contains("ARCANE") || u.Contains("ENIGMATIC") || u.Contains("LOCUS") || u.Contains("OATHKEEPER") || u.Contains("DAMNATION") || u.Contains("SHADOWCALLER")) return "✨ Supp";
+        return "⚔️ DPS";
+    }
+
+    private List<PartyRosterDto> GetPartyRosterLocked(int limit = 12)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<PartyRosterDto>();
+        foreach (var g in _partyGuids)
+        {
+            if (!_playerProfilesByGuid.TryGetValue(g, out var prof) || prof.Name.Length == 0) continue;
+            if (!seen.Add(prof.Name)) continue;
+            string weapon = _playerEquipByGuid.TryGetValue(g, out var eq) && eq.Count > 0 ? eq[0] : "";
+            int ip = _playerIpByGuid.GetValueOrDefault(g, 0);
+            result.Add(new PartyRosterDto { Name = prof.Name, RoleLabel = InferRoleFromWeapon(weapon), ItemPower = ip, WeaponUniqueName = weapon });
+            if (result.Count >= limit) return result;
+        }
+        foreach (var name in _partyNames)
+        {
+            if (name.Length == 0 || !seen.Add(name)) continue;
+            result.Add(new PartyRosterDto { Name = name, RoleLabel = "⚔️ DPS", ItemPower = 0, WeaponUniqueName = "" });
+            if (result.Count >= limit) break;
+        }
+        return result;
     }
 
     private void HandleUpdateFame(Dictionary<int, object?> p)
@@ -1404,6 +1537,7 @@ public sealed class PcEngine
         lock (_lock)
         {
             _redFame += gain;
+            if (_currentFarmRun != null) _currentFarmRun.Fame += gain;
             var today = TodayRecordLocked();
             today.RedFame += gain;
             if (NowMs() - _lastGatherMs <= 3500) { _gatherFame += gain; today.GatherFame += gain; }
@@ -1415,7 +1549,13 @@ public sealed class PcEngine
     {
         long c = (ToLong(p.GetValueOrDefault(2)) ?? 0) / 10000;
         if (c <= 0) return;
-        lock (_lock) { _yellowFame += c; TodayRecordLocked().YellowFame += c; SaveDailyLocked(); }
+        lock (_lock)
+        {
+            _yellowFame += c;
+            if (_currentFarmRun != null) _currentFarmRun.Fame += c;
+            TodayRecordLocked().YellowFame += c;
+            SaveDailyLocked();
+        }
     }
 
     private void HandleUpdateMoney(Dictionary<int, object?> p)
@@ -1431,7 +1571,13 @@ public sealed class PcEngine
             if (prev >= 0 && cur > prev)
             {
                 long d = cur - prev;
-                if (d is > 0 and <= 500_000_000) { _silverGained += d; TodayRecordLocked().SilverGained += d; SaveDailyLocked(); }
+                if (d is > 0 and <= 500_000_000)
+                {
+                    _silverGained += d;
+                    if (_currentFarmRun != null) _currentFarmRun.Silver += d;
+                    TodayRecordLocked().SilverGained += d;
+                    SaveDailyLocked();
+                }
             }
         }
     }
@@ -1571,6 +1717,7 @@ public sealed class PcEngine
         else if (q == "PURPLE") _chestPurple++;
         else if (q == "BLUE") _chestBlue++;
         else if (q == "GREEN") _chestGreen++;
+        if (_currentFarmRun != null) _currentFarmRun.ChestCount++;
     }
 
     private void HandleNewLootChest(Dictionary<int, object?> p)
@@ -1673,6 +1820,7 @@ public sealed class PcEngine
             ItemName = itemName, UniqueName = uid, Quantity = Math.Max(1, qty), Source = src, IsSelf = isSelf
         });
         if (_lootLog.Count > 250) _lootLog.RemoveAt(_lootLog.Count - 1);
+        if (_currentFarmRun != null) _currentFarmRun.LootCount += Math.Max(1, qty);
         if (isSelf) { TodayRecordLocked().LootCount += Math.Max(1, qty); SaveDailyLocked(); }
     }
 
@@ -1685,7 +1833,13 @@ public sealed class PcEngine
         if (isSilver)
         {
             long s = rawQty >= 10000 ? rawQty / 10000 : rawQty;
-            if (s > 0) lock (_lock) { _silverGained += s; TodayRecordLocked().SilverGained += s; SaveDailyLocked(); }
+            if (s > 0) lock (_lock)
+            {
+                _silverGained += s;
+                if (_currentFarmRun != null) _currentFarmRun.Silver += s;
+                TodayRecordLocked().SilverGained += s;
+                SaveDailyLocked();
+            }
             return;
         }
         string src = (p.GetValueOrDefault(1) as string)?.Trim() is { Length: > 0 } st ? st : "Quái / Rương";
@@ -1966,7 +2120,7 @@ public sealed class PcEngine
         {
             long now = NowMs();
             long elapsedSec = Math.Max(1, (now - _sessionStartMs) / 1000);
-            long combatSec = _combatStartMs > 0 ? Math.Max(1, (now - _combatStartMs) / 1000) : 1;
+            long combatSec = GetCombatSecondsLocked();
 
             long gProfit = 0;
             var topG = new List<GatherItemDto>();
@@ -2039,6 +2193,16 @@ public sealed class PcEngine
                 ElapsedMinutes = elapsedSec / 60,
                 PartyDps = party,
                 OtherDps = other,
+                CombatSeconds = combatSec,
+                CurrentFarmRun = _currentFarmRun == null ? null : new FarmRunDto
+                {
+                    ClusterName = _currentFarmRun.ClusterName, ZoneType = _currentFarmRun.ZoneType,
+                    TimeText = _currentFarmRun.TimeText, EnteredAtMs = _currentFarmRun.EnteredAtMs,
+                    ExitedAtMs = now, Fame = _currentFarmRun.Fame, Silver = _currentFarmRun.Silver,
+                    ChestCount = _currentFarmRun.ChestCount, LootCount = _currentFarmRun.LootCount
+                },
+                FarmRunHistory = _farmRunHistory.Take(10).ToList(),
+                PartyRoster = GetPartyRosterLocked(12),
                 MapSummaryText = BuildMapSummaryLocked(),
                 CheckLog = _checkLog.Take(30).ToList(),
                 CheckBotEnabled = _checkBotEnabled,

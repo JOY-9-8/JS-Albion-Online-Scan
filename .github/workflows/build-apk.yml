@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.20.1"
-          body: "Signed Release APK v2.20.1 - Sua chuan goc xoay la ban minimap -45 do (khop 100% N/S/E/W/NE/NW/SE/SW theo toa do thuc te trong game)"
+          name: "JS Albion Online Scan v2.21.0"
+          body: "Signed Release APK v2.21.0 - Nang cap Active Combat DPS, Farm Run Tracker, Party Roster Role/IP va tinh chinh UI 5 tab gon dep tren ca 3 nen tang"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

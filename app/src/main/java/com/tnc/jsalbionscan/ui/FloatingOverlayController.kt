@@ -54,13 +54,14 @@ class FloatingOverlayController(
     private var params: WindowManager.LayoutParams? = null
     private var expanded = true
     private var settingsOpen = false
-    private var activeTab = 0 // 0=Chợ, 1=Gather, 2=Loot, 3=Chest, 4=Fame, 5=DPS, 6=Map
+    private var activeTab = 0 // 0=DPS, 1=Farm, 2=Gath, 3=Map, 4=Check
 
     private var uiScale = OverlayPrefs.getScale(context)
     private var uiAlpha = OverlayPrefs.getAlpha(context)
     private var crosshairEnabled = OverlayPrefs.isCrosshairEnabled(context)
 
     private var bubbleView: TextView? = null
+    private var txtHeaderTitle: TextView? = null
     private var panelContainer: LinearLayout? = null
     private var tabBarView: LinearLayout? = null
     private var tabButtons: List<TextView> = emptyList()
@@ -190,12 +191,15 @@ class FloatingOverlayController(
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "🟢 ONLINE · JS SCAN"
+            text = "🟢 ${ScanStats.currentCity} · ☁️ 0 giá"
             setTextColor(Color.parseColor("#D4AF37"))
             typeface = Typeface.DEFAULT_BOLD
-            textSize = 12f
+            textSize = 11.2f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        txtHeaderTitle = title
         val btnSettings = TextView(context).apply {
             text = " ⚙️ "
             setTextColor(Color.WHITE)
@@ -247,7 +251,7 @@ class FloatingOverlayController(
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val tabLabels = listOf("🏪Chợ", "⛏️Gath", "🎒Loot", "📦Chest", "⭐Fame", "⚔️DPS", "🗺️Map", "🔍Check")
+        val tabLabels = listOf("⚔️DPS", "🏰Farm", "⛏️Gath", "🗺️Map", "🔍Check")
         val builtTabs = ArrayList<TextView>()
         tabLabels.forEachIndexed { idx, label ->
             val tv = TextView(context).apply {
@@ -408,7 +412,7 @@ class FloatingOverlayController(
                 1f
             )
             setOnClickListener {
-                if (activeTab == 6) {
+                if (activeTab == 3) {
                     MapRepository.clearAvaLinks()
                     ScanStats.log("Đã xóa liên kết cổng Ava Road đã quét.")
                 } else {
@@ -688,9 +692,11 @@ class FloatingOverlayController(
 
     private fun updateUi() {
         val uploaded = ScanStats.pricesUploaded.get()
+        txtHeaderTitle?.text = "🟢 ${ScanStats.currentCity} · ☁️ ${fmt(uploaded)} giá"
         bubbleView?.text = when (activeTab) {
             0 -> "🟢 JS: $uploaded"
-            1 -> "⛏️ ${fmt(SessionTracker.getGatherProfitPerHour())}/h"
+            1 -> "🏰 ${fmt(SessionTracker.getTotalFame())}"
+            2 -> "⛏️ ${fmt(SessionTracker.getGatherProfitPerHour())}/h"
             else -> "⭐ ${fmt(SessionTracker.getTotalFame())}"
         }
 
@@ -704,11 +710,11 @@ class FloatingOverlayController(
             }
         }
 
-        val showActions = !settingsOpen && activeTab != 0
+        val showActions = !settingsOpen
         actionRowView?.visibility = if (showActions) View.VISIBLE else View.GONE
         btnResetSession?.visibility = if (showActions) View.VISIBLE else View.GONE
-        btnCopyDps?.visibility = if (!settingsOpen && activeTab == 5) View.VISIBLE else View.GONE
-        btnCheckBot?.visibility = if (!settingsOpen && activeTab == 7) View.VISIBLE else View.GONE
+        btnCopyDps?.visibility = if (!settingsOpen && activeTab == 0) View.VISIBLE else View.GONE
+        btnCheckBot?.visibility = if (!settingsOpen && activeTab == 4) View.VISIBLE else View.GONE
         btnCheckBot?.apply {
             val on = SessionTracker.checkBotEnabled
             text = if (on) "🤖 Bot: ON" else "🤖 Bot: OFF"
@@ -721,27 +727,12 @@ class FloatingOverlayController(
         when (activeTab) {
             0 -> {
                 txtBody?.visibility = View.VISIBLE
-                txtBody?.text = buildMarketText()
-                itemListContainer?.visibility = View.GONE
-            }
-            1 -> renderGatherTab()
-            2 -> renderLootTab()
-            3 -> {
-                txtBody?.visibility = View.VISIBLE
-                txtBody?.text = buildChestText()
-                itemListContainer?.visibility = View.GONE
-            }
-            4 -> {
-                txtBody?.visibility = View.VISIBLE
-                txtBody?.text = buildFameSilverText()
-                itemListContainer?.visibility = View.GONE
-            }
-            5 -> {
-                txtBody?.visibility = View.VISIBLE
                 txtBody?.text = buildDpsText()
                 itemListContainer?.visibility = View.GONE
             }
-            6 -> {
+            1 -> renderFarmTab()
+            2 -> renderGatherTab()
+            3 -> {
                 txtBody?.visibility = View.VISIBLE
                 txtBody?.text = buildMapText()
                 itemListContainer?.visibility = View.GONE
@@ -751,19 +742,24 @@ class FloatingOverlayController(
     }
 
     private fun renderCheckTab() {
+        val partyRoster = SessionTracker.getPartyRoster(12)
         val logs = SessionTracker.getActiveCheckLog(30)
         val container = itemListContainer ?: return
 
-        if (logs.isEmpty()) {
+        if (partyRoster.isEmpty() && logs.isEmpty()) {
             txtBody?.visibility = View.VISIBLE
-            txtBody?.text = "🔍 Chưa có lịch sử Check.\n👉 Bấm Inspect (Y) vào 1 người chơi trong game để lưu Tên, Guild và icon trang bị tại đây."
+            txtBody?.text = "🔍 Chưa có Party hoặc lịch sử Inspect.\n👉 Vào Party để xem Role/IP hoặc bấm Inspect (Y) vào người chơi để kiểm tra trang bị."
             container.visibility = View.GONE
             return
         }
 
         txtBody?.visibility = View.GONE
         val sig = buildString {
-            append("CHK:${uiScale}:")
+            append("CHK:${uiScale}:P:")
+            for (p in partyRoster) {
+                append("${p.name}|${p.roleLabel}|${p.itemPower}|${p.weaponUniqueName};")
+            }
+            append("L:")
             for (c in logs) {
                 append("${c.guid}|${c.timeText}|${c.itemPower}|${c.getEstimatedGearValue()}|")
                 for (u in c.equipmentUniqueNames) {
@@ -778,7 +774,42 @@ class FloatingOverlayController(
         lastItemsSignature = sig
 
         container.removeAllViews()
-        container.addView(createSectionHeader("🔍 Lịch sử Inspect (${logs.size}):"))
+        if (partyRoster.isNotEmpty()) {
+            container.addView(createSectionHeader("👥 Party (${partyRoster.size}):"))
+            for (p in partyRoster) {
+                val ipStr = if (p.itemPower > 0) "⚡ ${fmt(p.itemPower.toLong())} IP" else "⚡ -- IP"
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(7), dp(5), dp(7), dp(5))
+                    background = roundedBg("#990F172A", 7, "#1E293B")
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                }
+                val nameTv = TextView(context).apply {
+                    text = "👤 ${p.name} · ${p.roleLabel}"
+                    setTextColor(Color.parseColor("#E2E8F0"))
+                    typeface = Typeface.DEFAULT_BOLD
+                    textSize = sp(10.5f)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val ipTv = TextView(context).apply {
+                    text = ipStr
+                    setTextColor(Color.parseColor("#FDE047"))
+                    textSize = sp(10.2f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                row.addView(nameTv)
+                row.addView(ipTv)
+                container.addView(row)
+            }
+        }
+        if (logs.isEmpty()) return
+        container.addView(createSectionHeader("🔍 Lịch sử Inspect (${logs.size}):", addTopSpace = partyRoster.isNotEmpty()))
         val iconSize = sdp(26).coerceIn(dp(22), dp(32))
         for (c in logs) {
             val card = LinearLayout(context).apply {
@@ -894,19 +925,51 @@ class FloatingOverlayController(
         }
     }
 
-    private fun renderLootTab() {
+    private fun renderFarmTab() {
+        val sb = StringBuilder()
+        val curRun = SessionTracker.currentFarmRun
+        if (curRun != null) {
+            val runSec = ((System.currentTimeMillis() - curRun.enteredAtMs).coerceAtLeast(1000L)) / 1000L
+            val mm = runSec / 60L
+            val ss = runSec % 60L
+            sb.appendLine("🏰 CHUYẾN ĐANG FARM:")
+            sb.appendLine("  📍 ${curRun.clusterName} (${curRun.zoneType}) · ⏱️ ${mm}m${ss}s")
+            sb.appendLine("  ⭐ +${fmt(curRun.fame)} Fame · 💰 +${fmt(curRun.silver)} Silver · 📦 ${curRun.chestCount} Rương · 🎒 ${curRun.lootCount} Loot")
+            sb.appendLine()
+        }
+
+        val runs = SessionTracker.farmRunHistory.take(4)
+        if (runs.isNotEmpty()) {
+            sb.appendLine("📜 CHUYẾN GẦN ĐÂY (${SessionTracker.farmRunHistory.size}):")
+            for (r in runs) {
+                val dur = ((r.exitedAtMs - r.enteredAtMs).coerceAtLeast(1000L)) / 1000L
+                val mm = dur / 60L
+                val ss = dur % 60L
+                sb.appendLine("• [${r.timeText}] ${r.clusterName} (${mm}m${ss}s): ⭐${fmt(r.fame)} · 💰${fmt(r.silver)} · 📦${r.chestCount}")
+            }
+            sb.appendLine()
+        }
+
+        sb.appendLine(buildChestText())
+        sb.appendLine()
+        sb.append(buildFameSilverText())
+
+        txtBody?.visibility = View.VISIBLE
+        txtBody?.text = sb.toString().trimEnd()
+
+        renderLootTabItemsOnly()
+    }
+
+    private fun renderLootTabItemsOnly() {
         val selfLogs = SessionTracker.getSelfLootLog(40)
         val otherLogs = SessionTracker.getOtherLootLog(40)
         val container = itemListContainer ?: return
 
         if (selfLogs.isEmpty() && otherLogs.isEmpty()) {
-            txtBody?.visibility = View.VISIBLE
-            txtBody?.text = "🎒 Chưa ghi nhận lượt loot nào trong phiên."
             container.visibility = View.GONE
             return
         }
 
-        txtBody?.visibility = View.GONE
         val sig = buildString {
             append("LS:${uiScale}:")
             for (it in selfLogs) {
@@ -925,7 +988,7 @@ class FloatingOverlayController(
 
         container.removeAllViews()
         if (selfLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("🎒 Tôi đã loot (${selfLogs.size}):"))
+            container.addView(createSectionHeader("🎒 Tôi đã loot (${selfLogs.size}):", addTopSpace = true))
             for (it in selfLogs) {
                 val srcSuffix = if (it.source.isNotBlank()) " · ${it.source}" else ""
                 container.addView(
@@ -938,7 +1001,7 @@ class FloatingOverlayController(
             }
         }
         if (otherLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("👥 Mọi người loot (${otherLogs.size}):", addTopSpace = selfLogs.isNotEmpty()))
+            container.addView(createSectionHeader("👥 Mọi người loot (${otherLogs.size}):", addTopSpace = true))
             for (it in otherLogs) {
                 val srcSuffix = if (it.source.isNotBlank()) " (${it.source})" else ""
                 container.addView(
@@ -950,13 +1013,6 @@ class FloatingOverlayController(
                 )
             }
         }
-    }
-
-    private fun buildMarketText(): String {
-        return "🏙️ Thành phố: ${ScanStats.currentCity}\n" +
-            "📡 Gói UDP: ${fmt(ScanStats.packetsScanned.get())}\n" +
-            "💎 Giá bắt được: ${fmt(ScanStats.pricesCaptured.get())}\n" +
-            "☁️ Đã gửi Bot: ${fmt(ScanStats.pricesUploaded.get())} · ${ScanStats.lastSyncText}"
     }
 
     private fun buildChestText(): String {

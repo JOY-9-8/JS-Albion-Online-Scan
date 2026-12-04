@@ -62,6 +62,10 @@ public final class SessionTracker {
 
     private var sessionStartMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     private var combatStartMs: Int64 = 0
+    private var activeCombatMs: Int64 = 0
+    private var lastCombatEventMs: Int64 = 0
+    private var currentFarmRun: FarmRunSnapshot? = nil
+    private var farmRunHistory: [FarmRunSnapshot] = []
     private var lastKnownSilver: Int64 = -1
     private var selfObjectId: Int64 = -1
     private var selfName: String = ""
@@ -107,6 +111,7 @@ public final class SessionTracker {
     private var playerProfilesByGuid: [String: (name: String, guild: String, alliance: String)] = [:]
     private var playerEquipByGuid: [String: [String]] = [:]
     private var playerSpellsByGuid: [String: [String]] = [:]
+    private var playerIpByGuid: [String: Int] = [:]
     private var checkLog: [CheckEntrySnapshot] = []
     private var checkLeftRangeMs: [String: Int64] = [:]
     private var checkInspectEstByGuid: [String: Int64] = [:]
@@ -201,6 +206,10 @@ public final class SessionTracker {
 
         sessionStartMs = now
         combatStartMs = 0
+        activeCombatMs = 0
+        lastCombatEventMs = 0
+        currentFarmRun = nil
+        farmRunHistory.removeAll()
         redFame = 0
         yellowFame = 0
         gatherFame = 0
@@ -529,6 +538,7 @@ public final class SessionTracker {
 
         let clusterRaw = p[0].map { "\($0)" }
         let zone = MapRepository.shared.onEnteredCluster(clusterRaw)
+        updateFarmRunOnClusterLocked(clusterRaw: clusterRaw, zone: zone)
         if let city = resolveCityFromCluster(clusterRaw) {
             currentCity = city
             lastLog = "Đã di chuyển tới: \(city)"
@@ -537,6 +547,49 @@ public final class SessionTracker {
         }
         saveSnapshotLocked(force: true)
         lock.unlock()
+    }
+
+    private func finalizeCurrentFarmRunLocked(_ now: Int64) {
+        guard var run = currentFarmRun else { return }
+        run.exitedAtMs = now
+        if run.fame > 0 || run.silver > 0 || run.chestCount > 0 || run.lootCount > 0 {
+            farmRunHistory.insert(run, at: 0)
+            if farmRunHistory.count > 20 { farmRunHistory.removeLast() }
+        }
+        currentFarmRun = nil
+    }
+
+    private func updateFarmRunOnClusterLocked(clusterRaw: String?, zone: MapZoneNode?) {
+        let now = nowMs()
+        let rUpper = (clusterRaw ?? "").uppercased()
+        let zType = zone?.type ?? MapRepository.shared.currentZoneType
+        var runType = ""
+        if rUpper.contains("MIST") { runType = "Mists" }
+        else if rUpper.contains("CORRUPTED") { runType = "Corrupted" }
+        else if rUpper.contains("HELLGATE") { runType = "Hellgate" }
+        else if rUpper.contains("EXPEDITION") { runType = "Expedition" }
+        else if rUpper.contains("DUNGEON") { runType = "Dungeon" }
+        else if zType == "AVA" { runType = "Ava Road" }
+        else if zType == "STATIC" { runType = "Static" }
+
+        if !runType.isEmpty {
+            let cName = zone?.name ?? (MapRepository.shared.currentZoneName.isEmpty ? runType : MapRepository.shared.currentZoneName)
+            if let cur = currentFarmRun, cur.clusterName == cName && cur.zoneType == runType { return }
+            finalizeCurrentFarmRunLocked(now)
+            currentFarmRun = FarmRunSnapshot(
+                clusterName: cName,
+                zoneType: runType,
+                timeText: timeNowText(),
+                enteredAtMs: now,
+                exitedAtMs: now,
+                fame: 0,
+                silver: 0,
+                chestCount: 0,
+                lootCount: 0
+            )
+        } else {
+            finalizeCurrentFarmRunLocked(now)
+        }
     }
 
     private func handleTunnelExit(_ p: [Int: Any]) {
@@ -968,6 +1021,7 @@ public final class SessionTracker {
         let rawEquip = extractIntArray(p[1])
         let ip = Int(doubleVal(p[3]) ?? doubleVal(p[2]) ?? 0)
         lock.lock()
+        if !guidHex.isEmpty && ip > 0 { playerIpByGuid[guidHex] = ip }
         let resolved = resolveEquipmentUniqueNamesLocked(rawEquip)
         let spellNames = resolveActiveSpellUniqueNames(findSpellArray(p, preferredKey: 2, equipKey: 1))
         if resolved.items.isEmpty && (guidHex.isEmpty || playerProfilesByGuid[guidHex] == nil) {
@@ -1019,8 +1073,10 @@ public final class SessionTracker {
     }
 
     private func handleHealthUpdate(_ p: [Int: Any]) {
+        let affectedId = int64Val(p[0])
         guard let delta = doubleVal(p[2]), delta != 0,
               let causerId = int64Val(p[6]), causerId > 0 else { return }
+        if let aff = affectedId, aff == causerId && delta < 0 { return }
         let amount = Int64(abs(delta))
         guard amount > 0 && amount <= 500_000 else { return }
 
@@ -1029,7 +1085,15 @@ public final class SessionTracker {
             lock.unlock()
             return
         }
-        if combatStartMs == 0 { combatStartMs = nowMs() }
+        let now = nowMs()
+        if combatStartMs == 0 { combatStartMs = now }
+        if lastCombatEventMs > 0 {
+            let gap = now - lastCombatEventMs
+            activeCombatMs += gap <= 8000 ? gap : 1000
+        } else {
+            activeCombatMs += 1000
+        }
+        lastCombatEventMs = now
         let inParty = isPartyMemberLocked(id: causerId, name: realName)
         var st = combatStats[causerId] ?? CombatStats(id: causerId, name: realName, isParty: inParty, damage: 0, healing: 0)
         st.name = realName
@@ -1038,6 +1102,44 @@ public final class SessionTracker {
         combatStats[causerId] = st
         saveSnapshotLocked(force: false)
         lock.unlock()
+    }
+
+    private func getCombatSecondsLocked(_ now: Int64) -> Int64 {
+        if activeCombatMs > 0 { return max(1, activeCombatMs / 1000) }
+        return combatStartMs > 0 ? max(1, (now - combatStartMs) / 1000) : 1
+    }
+
+    private func inferRoleFromWeapon(_ uid: String?) -> String {
+        guard let uid = uid, !uid.isEmpty else { return "⚔️ DPS" }
+        let u = uid.uppercased()
+        if u.contains("HOLY") || u.contains("NATUR") { return "💚 Heal" }
+        if u.contains("_MACE") || u.contains("_HAMMER") || u.contains("QUARTERSTAFF") || u.contains("SHAPESHIFTER_EARTH") { return "🛡️ Tank" }
+        if u.contains("ARCANE") || u.contains("ENIGMATIC") || u.contains("LOCUS") || u.contains("OATHKEEPER") || u.contains("DAMNATION") || u.contains("SHADOWCALLER") { return "✨ Supp" }
+        return "⚔️ DPS"
+    }
+
+    private func getPartyRosterLocked(limit: Int = 12) -> [PartyRosterSnapshot] {
+        var seen = Set<String>()
+        var result: [PartyRosterSnapshot] = []
+        for g in partyGuids {
+            guard let prof = playerProfilesByGuid[g], !prof.name.isEmpty else { continue }
+            let key = prof.name.lowercased()
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            let weapon = playerEquipByGuid[g]?.first ?? ""
+            let ip = playerIpByGuid[g] ?? 0
+            result.append(PartyRosterSnapshot(name: prof.name, roleLabel: inferRoleFromWeapon(weapon), itemPower: ip, weaponUniqueName: weapon))
+            if result.count >= limit { return result }
+        }
+        for name in partyNames {
+            if name.isEmpty { continue }
+            let key = name.lowercased()
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            result.append(PartyRosterSnapshot(name: name, roleLabel: "⚔️ DPS", itemPower: 0, weaponUniqueName: ""))
+            if result.count >= limit { break }
+        }
+        return result
     }
 
     private func handleUpdateFame(_ p: [Int: Any]) {
@@ -1051,6 +1153,7 @@ public final class SessionTracker {
 
         lock.lock()
         redFame += gain
+        currentFarmRun?.fame += gain
         DailyStatsRepository.shared.addRedFame(gain)
         if nowMs() - lastGatherActionMs <= 3500 {
             gatherFame += gain
@@ -1065,6 +1168,7 @@ public final class SessionTracker {
         guard credits > 0 else { return }
         lock.lock()
         yellowFame += credits
+        currentFarmRun?.fame += credits
         DailyStatsRepository.shared.addYellowFame(credits)
         saveSnapshotLocked(force: false)
         lock.unlock()
@@ -1081,6 +1185,7 @@ public final class SessionTracker {
             let delta = current - prev
             if delta > 0 && delta <= 500_000_000 {
                 silverGained += delta
+                currentFarmRun?.silver += delta
                 DailyStatsRepository.shared.addSilver(delta)
                 saveSnapshotLocked(force: false)
             }
@@ -1234,6 +1339,7 @@ public final class SessionTracker {
         case "GREEN": chestGreen += 1
         default: break
         }
+        currentFarmRun?.chestCount += 1
     }
 
     private func handleNewLootChest(_ p: [Int: Any]) {
@@ -1354,6 +1460,7 @@ public final class SessionTracker {
         )
         lootLog.insert(entry, at: 0)
         if lootLog.count > 250 { lootLog.removeLast() }
+        currentFarmRun?.lootCount += max(1, quantity)
         if isSelf { DailyStatsRepository.shared.addLoot(Int64(max(1, quantity))) }
         saveSnapshotLocked(force: true)
     }
@@ -1368,6 +1475,7 @@ public final class SessionTracker {
             if silver > 0 {
                 lock.lock()
                 silverGained += silver
+                currentFarmRun?.silver += silver
                 DailyStatsRepository.shared.addSilver(silver)
                 saveSnapshotLocked(force: false)
                 lock.unlock()
@@ -1444,7 +1552,7 @@ public final class SessionTracker {
         lastSnapshotSaveMs = now
 
         let elapsedSec = max(1, (now - sessionStartMs) / 1000)
-        let combatSec = combatStartMs > 0 ? max(1, (now - combatStartMs) / 1000) : 1
+        let combatSec = getCombatSecondsLocked(now)
 
         var gProfit: Int64 = 0
         var topG = [GatherItemSnapshot]()
@@ -1517,6 +1625,16 @@ public final class SessionTracker {
 
         snap.partyDps = Array(partyList)
         snap.otherDps = Array(otherList)
+        snap.combatSeconds = combatSec
+
+        if var run = currentFarmRun {
+            run.exitedAtMs = now
+            snap.currentFarmRun = run
+        } else {
+            snap.currentFarmRun = nil
+        }
+        snap.farmRunHistory = Array(farmRunHistory.prefix(10))
+        snap.partyRoster = getPartyRosterLocked(limit: 12)
 
         // Tự xóa lịch sử Check sau 30 giây kể từ lúc không còn thấy nhau
         let expiredCheckGuids = checkLog.filter { c in
