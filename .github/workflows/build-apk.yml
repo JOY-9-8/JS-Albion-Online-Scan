@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.21.1"
-          body: "Signed Release APK v2.21.1 - Tinh Silver thuc nhan sau thue Guild (khong cong trung) va sua mau sao chep DPS Party"
+          name: "JS Albion Online Scan v2.21.2"
+          body: "Signed Release APK v2.21.2 - Them hien nhanh Inspect luot qua tu bot khac o duoi va tinh chinh tong Profit ruong"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

@@ -79,6 +79,7 @@ class FloatingOverlayController(
     private var txtBody: TextView? = null
     private var itemListContainer: LinearLayout? = null
     private var txtLog: TextView? = null
+    private var txtQuickAlert: TextView? = null
     private var lastItemsSignature: String = ""
 
     private val statsListener: () -> Unit = {
@@ -88,6 +89,7 @@ class FloatingOverlayController(
     private val ticker = object : Runnable {
         override fun run() {
             if (rootView != null) {
+                SessionTracker.pollRemoteQuickChecksIfNeeded()
                 updateUi()
                 mainHandler.postDelayed(this, 1000L)
             }
@@ -347,6 +349,20 @@ class FloatingOverlayController(
         }
         txtLog = logView
 
+        val quickAlertView = TextView(context).apply {
+            setTextColor(Color.parseColor("#FEF08A"))
+            textSize = 10.2f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = roundedBg("#7C2D12", 8, "#F59E0B")
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(5) }
+        }
+        txtQuickAlert = quickAlertView
+
         // Hàng nút chức năng ở dưới cùng (📋 Sao chép DPS + Rest)
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -432,6 +448,7 @@ class FloatingOverlayController(
         panel.addView(bodyCard)
         panel.addView(settingsCard)
         panel.addView(logView)
+        panel.addView(quickAlertView)
         panel.addView(actionRow)
         panelContainer = panel
 
@@ -721,6 +738,19 @@ class FloatingOverlayController(
             background = if (on) roundedBg("#15803D", 9, "#4ADE80") else roundedBg("#334155", 9, "#64748B")
         }
         txtLog?.text = ScanStats.lastLog
+        val qAlert = SessionTracker.getActiveQuickCheckAlert()
+        if (qAlert != null) {
+            val ally = if (qAlert.allianceName.isNotBlank()) "[${qAlert.allianceName}] " else ""
+            val guild = if (qAlert.guildName.isNotBlank()) "$ally${qAlert.guildName}" else "No Guild"
+            val ip = if (qAlert.itemPower > 0) "${fmt(qAlert.itemPower.toLong())} IP" else "-- IP"
+            val est = if (qAlert.estValue > 0L) " · 💰${fmt(qAlert.estValue)}" else ""
+            val dir = if (qAlert.direction.isNotBlank()) " (${qAlert.direction})" else ""
+            val rep = if (qAlert.reporter.isNotBlank()) " · từ ${qAlert.reporter}" else ""
+            txtQuickAlert?.text = "⚡ LƯỚT QUA: 👤 ${qAlert.playerName} · 🛡️ $guild · $ip$est\n📍 ${qAlert.zoneName}$dir$rep"
+            txtQuickAlert?.visibility = View.VISIBLE
+        } else {
+            txtQuickAlert?.visibility = View.GONE
+        }
 
         if (settingsOpen) return
 
@@ -1023,8 +1053,12 @@ class FloatingOverlayController(
         val logs = SessionTracker.getActiveChestLog(25)
 
         val sb = StringBuilder()
+        val totalChestProfit = logs.filter { it.quality != "PENDING" }.sumOf { it.getEstimatedProfit() }
         sb.appendLine("📦 TỔNG PHẨM CHẤT RƯƠNG:")
         sb.appendLine("🟢 Green: $g · 🔵 Blue: $b · 🟣 Purple: $p · 🟡 Gold: $y")
+        if (totalChestProfit > 0L) {
+            sb.appendLine("💰 Tổng Profit Rương: ~${fmt(totalChestProfit)} Silver")
+        }
 
         if (logs.isEmpty()) {
             sb.appendLine()

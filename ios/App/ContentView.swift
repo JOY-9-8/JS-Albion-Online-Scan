@@ -147,6 +147,8 @@ struct ContentView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+            quickCheckBanner
+
             HStack(spacing: 8) {
                 if activeTab == 0 {
                     Button(action: copyPartyDpsReport) {
@@ -351,6 +353,8 @@ struct ContentView: View {
             default: checkTabView
             }
 
+            quickCheckBanner
+
             HStack(spacing: 8) {
                 if activeTab == 0 {
                     Button(action: copyPartyDpsReport) {
@@ -431,6 +435,26 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var quickCheckBanner: some View {
+        if let qa = vpn.snapshot.quickCheckAlert {
+            let ally = qa.allianceName.isEmpty ? "" : "[\(qa.allianceName)] "
+            let guild = qa.guildName.isEmpty ? "No Guild" : "\(ally)\(qa.guildName)"
+            let ip = qa.itemPower > 0 ? "\(fmt(Int64(qa.itemPower))) IP" : "-- IP"
+            let est = qa.estValue > 0 ? " · 💰\(fmt(qa.estValue))" : ""
+            let dir = qa.direction.isEmpty ? "" : " (\(qa.direction))"
+            let rep = qa.reporter.isEmpty ? "" : " · từ \(qa.reporter)"
+            Text("⚡ LƯỚT QUA: 👤 \(qa.playerName) · 🛡️ \(guild) · \(ip)\(est)\n📍 \(qa.zoneName)\(dir)\(rep)")
+                .font(.system(size: 11.2, weight: .bold))
+                .foregroundColor(Color(red: 0.996, green: 0.941, blue: 0.541))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Color(red: 0.486, green: 0.176, blue: 0.071))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.961, green: 0.620, blue: 0.043), lineWidth: 1))
+                .cornerRadius(8)
+        }
+    }
+
     private var marketTabView: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("🏙️ Thành phố: \(vpn.snapshot.currentCity)")
@@ -498,6 +522,12 @@ struct ContentView: View {
             Text("🟢 Green: \(vpn.snapshot.chestGreen) · 🔵 Blue: \(vpn.snapshot.chestBlue) · 🟣 Purple: \(vpn.snapshot.chestPurple) · 🟡 Gold: \(vpn.snapshot.chestGold)")
                 .font(.system(size: 13))
                 .foregroundColor(.white)
+            let totalChestProf = vpn.snapshot.chestLog.filter { $0.quality != "PENDING" }.reduce(Int64(0)) { $0 + ($1.estimatedProfit ?? 0) }
+            if totalChestProf > 0 {
+                Text("💰 Tổng Profit Rương: ~\(fmt(totalChestProf)) Silver")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(goldLight)
+            }
 
             if let latest = vpn.snapshot.chestLog.first {
                 Divider().background(borderSlate)
@@ -816,7 +846,9 @@ struct ContentView: View {
                     lines.append("• \(r.clusterName) (\(sec / 60)m\(sec % 60)s): ⭐\(fmt(r.fame)) · 💰\(fmt(r.silver)) · 📦\(r.chestCount)")
                 }
             }
-            lines.append("📦 Chest: 🟢\(s.chestGreen) 🔵\(s.chestBlue) 🟣\(s.chestPurple) 🟡\(s.chestGold)")
+            let totalChestProf = s.chestLog.filter { $0.quality != "PENDING" }.reduce(Int64(0)) { $0 + ($1.estimatedProfit ?? 0) }
+            let totalChestStr = totalChestProf > 0 ? " · 💰~\(fmt(totalChestProf))" : ""
+            lines.append("📦 Chest: 🟢\(s.chestGreen) 🔵\(s.chestBlue) 🟣\(s.chestPurple) 🟡\(s.chestGold)\(totalChestStr)")
             if let latest = s.chestLog.first {
                 let prof = (latest.quality != "PENDING" && (latest.estimatedProfit ?? 0) > 0) ? " · 💰~\(fmt(latest.estimatedProfit ?? 0))" : ""
                 lines.append("✨ Mới nhất: \(latest.chestColor) → \(latest.qualityLabel)\(prof)")

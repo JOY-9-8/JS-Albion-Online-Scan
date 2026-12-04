@@ -82,6 +82,19 @@ object SessionTracker {
         val itemPower: Int
     )
 
+    data class QuickCheckAlert(
+        val id: String,
+        val playerName: String,
+        val guildName: String,
+        val allianceName: String,
+        val itemPower: Int,
+        val estValue: Long,
+        val zoneName: String,
+        val direction: String,
+        val reporter: String,
+        val receivedAtMs: Long
+    )
+
     data class ChestEntry(
         val objectId: Long,
         val timeText: String,
@@ -228,6 +241,9 @@ object SessionTracker {
     val checkLog = CopyOnWriteArrayList<CheckEntry>()
     val farmRunHistory = CopyOnWriteArrayList<FarmRunEntry>()
     @Volatile var currentFarmRun: FarmRunEntry? = null
+    @Volatile var quickCheckAlert: QuickCheckAlert? = null
+    @Volatile private var lastQuickCheckCreatedAtMs: Long = 0L
+    @Volatile private var lastQuickCheckPollMs: Long = 0L
     val chestGreenCount = AtomicLong(0L)
     val chestBlueCount = AtomicLong(0L)
     val chestPurpleCount = AtomicLong(0L)
@@ -324,6 +340,67 @@ object SessionTracker {
             lower.contains("brecilien") -> "Brecilien"
             else -> null
         }
+    }
+
+    fun pollRemoteQuickChecksIfNeeded() {
+        val now = System.currentTimeMillis()
+        if (now - lastQuickCheckPollMs < 3_000L) return
+        lastQuickCheckPollMs = now
+        otaExecutor.execute {
+            try {
+                val url = URL("https://joy-6apy.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    setRequestProperty("x-api-key", CHECK_BOT_API_KEY)
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
+                    val items = json.optJSONArray("items") ?: return@execute
+                    var newestCreated = lastQuickCheckCreatedAtMs
+                    var picked: QuickCheckAlert? = null
+                    for (i in 0 until items.length()) {
+                        val obj = items.optJSONObject(i) ?: continue
+                        val created = obj.optLong("createdAtMs", 0L)
+                        if (created > newestCreated) newestCreated = created
+                        val rep = obj.optString("reporter", "").trim()
+                        if (selfName.isNotBlank() && rep.equals(selfName, ignoreCase = true)) continue
+                        if (picked == null) {
+                            picked = QuickCheckAlert(
+                                id = obj.optString("id", ""),
+                                playerName = obj.optString("playerName", ""),
+                                guildName = obj.optString("guildName", ""),
+                                allianceName = obj.optString("allianceName", ""),
+                                itemPower = obj.optInt("itemPower", 0),
+                                estValue = obj.optLong("estValue", 0L),
+                                zoneName = obj.optString("zoneName", ""),
+                                direction = obj.optString("direction", ""),
+                                reporter = rep,
+                                receivedAtMs = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                    lastQuickCheckCreatedAtMs = newestCreated
+                    if (picked != null && picked.playerName.isNotBlank()) {
+                        quickCheckAlert = picked
+                        ScanStats.notifyListeners()
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun getActiveQuickCheckAlert(): QuickCheckAlert? {
+        val alert = quickCheckAlert ?: return null
+        if (System.currentTimeMillis() - alert.receivedAtMs > 15_000L) {
+            quickCheckAlert = null
+            return null
+        }
+        return alert
     }
 
     fun resetSession() {
@@ -1446,7 +1523,7 @@ object SessionTracker {
         val now = System.currentTimeMillis()
         val targetChest = (containerObjId?.let { chestByObjectId[it] })
             ?: if (lastOpenedChestId > 0L && now - lastOpenedChestMs <= 25_000L) chestByObjectId[lastOpenedChestId] else null
-        if (targetChest == null || targetChest.quality == "PENDING") return
+        if (targetChest == null) return
         targetChest.lootedItems[dedupKey] = uniqueName to quantity
         ItemRepository.fetchEstimatedPriceAsync(uniqueName) {
             ScanStats.notifyListeners()
@@ -1757,7 +1834,8 @@ object SessionTracker {
             itemStr?.takeIf { it.startsWith("T") && it.contains("_") }.orEmpty()
         }
 
-        if (itemUniqueName.isNotEmpty() && (source.contains("Chest", ignoreCase = true) || source.contains("Rương", ignoreCase = true) || source.contains("Treasure", ignoreCase = true))) {
+        val nearOpenedChest = lastOpenedChestId > 0L && System.currentTimeMillis() - lastOpenedChestMs <= 25_000L
+        if (itemUniqueName.isNotEmpty() && (nearOpenedChest || source.contains("Chest", ignoreCase = true) || source.contains("Rương", ignoreCase = true) || source.contains("Treasure", ignoreCase = true))) {
             recordChestItem(null, "grab_${System.currentTimeMillis()}_${itemUniqueName}", itemUniqueName, rawQty.toInt().coerceAtLeast(1))
         }
 

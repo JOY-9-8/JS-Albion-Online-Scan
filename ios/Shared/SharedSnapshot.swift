@@ -102,6 +102,18 @@ public struct PartyRosterSnapshot: Codable, Identifiable {
     public let weaponUniqueName: String
 }
 
+public struct QuickCheckAlertSnapshot: Codable {
+    public let playerName: String
+    public let guildName: String
+    public let allianceName: String
+    public let itemPower: Int
+    public let estValue: Int64
+    public let zoneName: String
+    public let direction: String
+    public let reporter: String
+    public let receivedAtMs: Int64
+}
+
 public struct DailyRecordSnapshot: Codable, Identifiable {
     public var id: String { date }
     public let date: String
@@ -152,6 +164,7 @@ public struct LiveScanSnapshot: Codable {
     public var currentFarmRun: FarmRunSnapshot? = nil
     public var farmRunHistory: [FarmRunSnapshot]? = []
     public var partyRoster: [PartyRosterSnapshot]? = []
+    public var quickCheckAlert: QuickCheckAlertSnapshot? = nil
 
     public var mapSummaryText: String = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn."
     public var checkLog: [CheckEntrySnapshot]? = []

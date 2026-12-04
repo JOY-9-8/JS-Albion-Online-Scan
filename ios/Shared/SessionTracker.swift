@@ -66,6 +66,8 @@ public final class SessionTracker {
     private var lastCombatEventMs: Int64 = 0
     private var currentFarmRun: FarmRunSnapshot? = nil
     private var farmRunHistory: [FarmRunSnapshot] = []
+    private var quickCheckAlert: QuickCheckAlertSnapshot? = nil
+    private var lastQuickCheckCreatedAtMs: Int64 = 0
     private var lastKnownSilver: Int64 = -1
     private var selfObjectId: Int64 = -1
     private var selfName: String = ""
@@ -148,6 +150,7 @@ public final class SessionTracker {
         timer.schedule(deadline: .now() + 3, repeating: 3)
         timer.setEventHandler { [weak self] in
             self?.flushMarketPrices()
+            self?.pollRecentQuickChecks()
             self?.forcePublishSnapshot()
         }
         timer.resume()
@@ -1232,9 +1235,9 @@ public final class SessionTracker {
         guard !uniqueName.isEmpty, qty > 0 else { return }
         let now = nowMs()
         var targetId: Int64? = nil
-        if let cid = containerObjId, let ch = chestByObjectId[cid], ch.quality != "PENDING" {
+        if let cid = containerObjId, chestByObjectId[cid] != nil {
             targetId = cid
-        } else if lastOpenedChestId > 0, now - lastOpenedChestMs <= 25_000, let ch = chestByObjectId[lastOpenedChestId], ch.quality != "PENDING" {
+        } else if lastOpenedChestId > 0, now - lastOpenedChestMs <= 25_000, chestByObjectId[lastOpenedChestId] != nil {
             targetId = lastOpenedChestId
         }
         guard let tid = targetId else { return }
@@ -1487,11 +1490,64 @@ public final class SessionTracker {
            (uid.contains("_FISH_") || uid.contains("_SEAWEED")) {
             recordGatheredLocked(itemIndex: num, quantity: max(1, rawQty))
         }
-        if !uid.isEmpty, (source.localizedCaseInsensitiveContains("chest") || source.localizedCaseInsensitiveContains("rương") || source.localizedCaseInsensitiveContains("treasure")) {
+        let nearOpenedChest = lastOpenedChestId > 0 && nowMs() - lastOpenedChestMs <= 25_000
+        if !uid.isEmpty, (nearOpenedChest || source.localizedCaseInsensitiveContains("chest") || source.localizedCaseInsensitiveContains("rương") || source.localizedCaseInsensitiveContains("treasure")) {
             recordChestItemLocked(containerObjId: nil, dedupKey: "grab_\(nowMs())_\(uid)", uniqueName: uid, qty: Int(max(1, rawQty)))
         }
         addLootEntryLocked(looter: looter, itemName: itemName, uniqueName: uid, quantity: Int(max(1, rawQty)), source: source, isSelf: isSelf)
         lock.unlock()
+    }
+
+    private func pollRecentQuickChecks() {
+        lock.lock()
+        let since = lastQuickCheckCreatedAtMs
+        let myName = selfName
+        lock.unlock()
+
+        guard let url = URL(string: "https://joy-6apy.onrender.com/api/albion-check/recent?since=\(since)") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 4)
+        req.httpMethod = "GET"
+        req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let self = self,
+                  let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let items = json["items"] as? [[String: Any]] else { return }
+
+            var newest = since
+            var picked: QuickCheckAlertSnapshot? = nil
+            let now = self.nowMs()
+            for obj in items {
+                let created = (obj["createdAtMs"] as? NSNumber)?.int64Value ?? 0
+                if created > newest { newest = created }
+                let rep = (obj["reporter"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+                if !myName.isEmpty && rep.caseInsensitiveCompare(myName) == .orderedSame { continue }
+                if picked == nil {
+                    let pName = (obj["playerName"] as? String) ?? ""
+                    if !pName.isEmpty {
+                        picked = QuickCheckAlertSnapshot(
+                            playerName: pName,
+                            guildName: (obj["guildName"] as? String) ?? "",
+                            allianceName: (obj["allianceName"] as? String) ?? "",
+                            itemPower: (obj["itemPower"] as? NSNumber)?.intValue ?? 0,
+                            estValue: (obj["estValue"] as? NSNumber)?.int64Value ?? 0,
+                            zoneName: (obj["zoneName"] as? String) ?? "",
+                            direction: (obj["direction"] as? String) ?? "",
+                            reporter: rep,
+                            receivedAtMs: now
+                        )
+                    }
+                }
+            }
+            self.lock.lock()
+            self.lastQuickCheckCreatedAtMs = newest
+            if let p = picked {
+                self.quickCheckAlert = p
+                self.saveSnapshotLocked(force: true)
+            }
+            self.lock.unlock()
+        }.resume()
     }
 
     private func flushMarketPrices() {
@@ -1627,6 +1683,12 @@ public final class SessionTracker {
         }
         snap.farmRunHistory = Array(farmRunHistory.prefix(10))
         snap.partyRoster = getPartyRosterLocked(limit: 12)
+        if let qa = quickCheckAlert, now - qa.receivedAtMs <= 15_000 {
+            snap.quickCheckAlert = qa
+        } else {
+            quickCheckAlert = nil
+            snap.quickCheckAlert = nil
+        }
 
         // Tự xóa lịch sử Check sau 30 giây kể từ lúc không còn thấy nhau
         let expiredCheckGuids = checkLog.filter { c in

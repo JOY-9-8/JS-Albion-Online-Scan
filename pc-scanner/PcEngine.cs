@@ -108,6 +108,19 @@ public sealed class PartyRosterDto
     [JsonPropertyName("weaponUniqueName")] public string WeaponUniqueName { get; set; } = "";
 }
 
+public sealed class QuickCheckAlertDto
+{
+    [JsonPropertyName("playerName")] public string PlayerName { get; set; } = "";
+    [JsonPropertyName("guildName")] public string GuildName { get; set; } = "";
+    [JsonPropertyName("allianceName")] public string AllianceName { get; set; } = "";
+    [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
+    [JsonPropertyName("estValue")] public long EstValue { get; set; }
+    [JsonPropertyName("zoneName")] public string ZoneName { get; set; } = "";
+    [JsonPropertyName("direction")] public string Direction { get; set; } = "";
+    [JsonPropertyName("reporter")] public string Reporter { get; set; } = "";
+    [JsonPropertyName("receivedAtMs")] public long ReceivedAtMs { get; set; }
+}
+
 public sealed class LiveSnapshotDto
 {
     [JsonPropertyName("isRunning")] public bool IsRunning { get; set; } = true;
@@ -147,6 +160,7 @@ public sealed class LiveSnapshotDto
     [JsonPropertyName("currentFarmRun")] public FarmRunDto? CurrentFarmRun { get; set; }
     [JsonPropertyName("farmRunHistory")] public List<FarmRunDto> FarmRunHistory { get; set; } = new();
     [JsonPropertyName("partyRoster")] public List<PartyRosterDto> PartyRoster { get; set; } = new();
+    [JsonPropertyName("quickCheckAlert")] public QuickCheckAlertDto? QuickCheckAlert { get; set; }
 
     [JsonPropertyName("mapSummaryText")] public string MapSummaryText { get; set; } = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.";
     [JsonPropertyName("checkLog")] public List<CheckEntryDto> CheckLog { get; set; } = new();
@@ -226,6 +240,8 @@ public sealed class PcEngine
     private long _lastCombatEventMs;
     private FarmRunDto? _currentFarmRun;
     private readonly List<FarmRunDto> _farmRunHistory = new();
+    private QuickCheckAlertDto? _quickCheckAlert;
+    private long _lastQuickCheckCreatedAtMs;
     private long _lastKnownSilver = -1;
     private long _selfObjectId = -1;
     private string _selfName = "";
@@ -290,6 +306,7 @@ public sealed class PcEngine
             {
                 await Task.Delay(3000);
                 await FlushMarketPricesAsync();
+                await PollRecentQuickChecksAsync();
             }
         });
     }
@@ -1628,9 +1645,56 @@ public sealed class PcEngine
         if (containerObjId.HasValue) _chestById.TryGetValue(containerObjId.Value, out target);
         if (target == null && _lastOpenedChestId > 0 && now - _lastOpenedChestMs <= 25_000)
             _chestById.TryGetValue(_lastOpenedChestId, out target);
-        if (target == null || target.Quality == "PENDING") return;
+        if (target == null) return;
         target.LootedItems[dedupKey] = (uid, qty);
         FetchPriceAsync(uid, 0);
+    }
+
+    private async Task PollRecentQuickChecksAsync()
+    {
+        try
+        {
+            long since;
+            string myName;
+            lock (_lock) { since = _lastQuickCheckCreatedAtMs; myName = _selfName; }
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://joy-6apy.onrender.com/api/albion-check/recent?since={since}");
+            req.Headers.Add("x-api-key", ApiKey);
+            var resp = await Http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return;
+            var json = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("items", out var itemsEl) || itemsEl.ValueKind != JsonValueKind.Array) return;
+            long newest = since;
+            QuickCheckAlertDto? picked = null;
+            foreach (var el in itemsEl.EnumerateArray())
+            {
+                long created = el.TryGetProperty("createdAtMs", out var cm) ? cm.GetInt64() : 0;
+                if (created > newest) newest = created;
+                string rep = el.TryGetProperty("reporter", out var rp) ? (rp.GetString()?.Trim() ?? "") : "";
+                if (myName.Length > 0 && rep.Equals(myName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (picked == null)
+                {
+                    picked = new QuickCheckAlertDto
+                    {
+                        PlayerName = el.TryGetProperty("playerName", out var pn) ? (pn.GetString() ?? "") : "",
+                        GuildName = el.TryGetProperty("guildName", out var gn) ? (gn.GetString() ?? "") : "",
+                        AllianceName = el.TryGetProperty("allianceName", out var an) ? (an.GetString() ?? "") : "",
+                        ItemPower = el.TryGetProperty("itemPower", out var ip) ? ip.GetInt32() : 0,
+                        EstValue = el.TryGetProperty("estValue", out var ev) ? ev.GetInt64() : 0,
+                        ZoneName = el.TryGetProperty("zoneName", out var zn) ? (zn.GetString() ?? "") : "",
+                        Direction = el.TryGetProperty("direction", out var dr) ? (dr.GetString() ?? "") : "",
+                        Reporter = rep,
+                        ReceivedAtMs = NowMs()
+                    };
+                }
+            }
+            lock (_lock)
+            {
+                _lastQuickCheckCreatedAtMs = newest;
+                if (picked != null && picked.PlayerName.Length > 0) _quickCheckAlert = picked;
+            }
+        }
+        catch { }
     }
 
     private void HandleNewLoot(Dictionary<int, object?> p)
@@ -1845,7 +1909,8 @@ public sealed class PcEngine
             bool isSelf = _selfName.Length > 0 && looter.Equals(_selfName, StringComparison.OrdinalIgnoreCase);
             if (itemNum is > 0 && isSelf && NowMs() - _lastFishMs <= 5000 && (uid.Contains("_FISH_") || uid.Contains("_SEAWEED")))
                 RecordGatheredLocked(itemNum.Value, Math.Max(1, rawQty));
-            if (uid.Length > 0 && (src.Contains("Chest", StringComparison.OrdinalIgnoreCase) || src.Contains("Rương", StringComparison.OrdinalIgnoreCase) || src.Contains("Treasure", StringComparison.OrdinalIgnoreCase)))
+            bool nearOpenedChest = _lastOpenedChestId > 0 && NowMs() - _lastOpenedChestMs <= 25_000;
+            if (uid.Length > 0 && (nearOpenedChest || src.Contains("Chest", StringComparison.OrdinalIgnoreCase) || src.Contains("Rương", StringComparison.OrdinalIgnoreCase) || src.Contains("Treasure", StringComparison.OrdinalIgnoreCase)))
                 RecordChestItemLocked(null, $"grab_{NowMs()}_{uid}", uid, (int)Math.Max(1, rawQty));
             AddLootLocked(looter, itemName, uid, (int)Math.Max(1, rawQty), src, isSelf);
         }
@@ -2196,6 +2261,7 @@ public sealed class PcEngine
                 },
                 FarmRunHistory = _farmRunHistory.Take(10).ToList(),
                 PartyRoster = GetPartyRosterLocked(12),
+                QuickCheckAlert = (_quickCheckAlert != null && now - _quickCheckAlert.ReceivedAtMs <= 15_000) ? _quickCheckAlert : (_quickCheckAlert = null),
                 MapSummaryText = BuildMapSummaryLocked(),
                 CheckLog = _checkLog.Take(30).ToList(),
                 CheckBotEnabled = _checkBotEnabled,

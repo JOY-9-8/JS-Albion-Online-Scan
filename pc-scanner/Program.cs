@@ -221,6 +221,7 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 <div class="card"><h2>⛏️ GATHER</h2><pre id="gather"></pre></div>
 <div class="card"><h2>🗺️ MAP & AVA ROAD</h2><pre id="map"></pre></div>
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">🔍 PARTY & CHECK (INSPECT)</h2><button id="btnCheckBot" onclick="fetch('/api/check-bot',{method:'POST'}).then(()=>tick())" style="background:#334155;color:#fff;padding:5px 10px;font-size:12px">🤖 Bot: OFF</button></div><div id="partyRoster" style="font-size:13px;margin-bottom:8px"></div><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect vào người chơi địch trong game để lưu Tên, Guild, IP & Est tại đây.</div></div>
+<div id="quickAlert" style="display:none;background:#7C2D12;border:1px solid #F59E0B;color:#FEF08A;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px;font-weight:700"></div>
 <button onclick="fetch('/api/reset',{method:'POST'})">Rest phiên</button>
 <script>
 const fmt=n=>(n||0).toLocaleString('en-US');
@@ -273,7 +274,12 @@ async function tick(){
         farmLines.push(`• [${r.timeText}] ${r.clusterName} (${Math.floor(sec/60)}m${sec%60}s): ⭐${fmt(r.fame)} · 💰${fmt(r.silver)} · 📦${r.chestCount}`);
       });
     }
-    farmLines.push(`📦 Chest: 🟢${s.chestGreen} 🔵${s.chestBlue} 🟣${s.chestPurple} 🟡${s.chestGold}`);
+    const chests=(s.chestLog||[]).filter(c=>c.quality!=='PENDING');
+    const totalChestProf=chests.reduce((a,c)=>a+(c.estimatedProfit||0),0);
+    farmLines.push(`📦 Chest: 🟢${s.chestGreen} 🔵${s.chestBlue} 🟣${s.chestPurple} 🟡${s.chestGold}${totalChestProf>0?` · 💰 ~${fmt(totalChestProf)}`:''}`);
+    if(chests.length&&chests[0].estimatedProfit>0){
+      farmLines.push(`✨ Rương mới nhất: ${chests[0].chestColor} (${chests[0].chestType}) → ${chests[0].qualityLabel} · 💰 ~${fmt(chests[0].estimatedProfit)} Silver`);
+    }
     farmLines.push(`🔴 Fame Đỏ: ${fmt(s.redFame)} · 🟡 Fame Vàng: ${fmt(s.yellowFame)} · ⚡ ${fmt(s.famePerHour)}/h`);
     farmLines.push(`💰 Silver: ${fmt(s.silverGained)} (${fmt(s.silverPerHour)}/h) · 🎒 Self Loot: ${(s.selfLoot||[]).length}`);
     document.getElementById('farm').textContent=farmLines.join('\n');
@@ -294,6 +300,22 @@ async function tick(){
       const icons=(c.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:34px;height:34px;margin-right:4px;border-radius:5px;background:#090D16" title="${u}">`).join('');
       return `<div style="margin-bottom:8px;padding:8px;background:#090D16;border-radius:8px"><div style="color:#F3D77D;font-weight:700">👤 ${c.playerName} · 🛡️ ${guild}</div><div style="color:#E2E8F0;font-size:12px;margin:2px 0 5px">⚡ ${ip}${gVal}</div><div>${icons}</div></div>`;
     }).join(''):'Bấm Inspect vào người chơi trong game để lưu Tên - Guild - IP & icon gear tại đây.';
+    const qa=s.quickCheckAlert;
+    const qaEl=document.getElementById('quickAlert');
+    if(qaEl){
+      if(qa&&qa.playerName){
+        const ally=qa.allianceName?`[${qa.allianceName}] `:'';
+        const guild=qa.guildName?`${ally}${qa.guildName}`:'No Guild';
+        const ip=qa.itemPower>0?`${fmt(qa.itemPower)} IP`:'-- IP';
+        const est=qa.estValue>0?` · 💰${fmt(qa.estValue)}`:'';
+        const dir=qa.direction?` (${qa.direction})`:'';
+        const rep=qa.reporter?` · từ ${qa.reporter}`:'';
+        qaEl.textContent=`⚡ LƯỚT QUA: 👤 ${qa.playerName} · 🛡️ ${guild} · ${ip}${est} · 📍 ${qa.zoneName}${dir}${rep}`;
+        qaEl.style.display='block';
+      }else{
+        qaEl.style.display='none';
+      }
+    }
   }catch(e){}
 }
 setInterval(tick,1000);tick();
