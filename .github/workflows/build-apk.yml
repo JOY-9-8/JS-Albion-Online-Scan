@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.21.0"
-          body: "Signed Release APK v2.21.0 - Nang cap Active Combat DPS, Farm Run Tracker, Party Roster Role/IP va tinh chinh UI 5 tab gon dep tren ca 3 nen tang"
+          name: "JS Albion Online Scan v2.21.1"
+          body: "Signed Release APK v2.21.1 - Tinh Silver thuc nhan sau thue Guild (khong cong trung) va sua mau sao chep DPS Party"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

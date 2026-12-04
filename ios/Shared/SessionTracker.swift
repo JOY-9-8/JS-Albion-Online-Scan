@@ -1471,15 +1471,7 @@ public final class SessionTracker {
         let rawQty = int64Val(p[5]) ?? 1
 
         if isSilver {
-            let silver = rawQty >= 10000 ? rawQty / 10000 : rawQty
-            if silver > 0 {
-                lock.lock()
-                silverGained += silver
-                currentFarmRun?.silver += silver
-                DailyStatsRepository.shared.addSilver(silver)
-                saveSnapshotLocked(force: false)
-                lock.unlock()
-            }
+            // Silver thực nhận sau khi trừ thuế Guild đã được cập nhật chính xác qua handleUpdateMoney (tránh cộng trùng & tính trước thuế)
             return
         }
 

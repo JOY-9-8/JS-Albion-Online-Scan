@@ -1126,19 +1126,18 @@ class FloatingOverlayController(
         val combatSec = SessionTracker.getCombatSeconds()
         val totalDmg = list.sumOf { it.damage }.coerceAtLeast(1L)
         val totalHeal = list.sumOf { it.healing }
-        val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
         val timeText = String.format("%02d:%02d", combatSec / 60L, combatSec % 60L)
-        val title = if (party.isNotEmpty()) "⚔️ BÁO CÁO DPS PARTY — JS Albion Scan" else "⚔️ BÁO CÁO DPS METER — JS Albion Scan"
+        val title = if (party.isNotEmpty()) "⚔️DPS PARTY" else "⚔️DPS METER"
 
         val sb = StringBuilder()
         sb.appendLine(title)
-        sb.appendLine("📍 Map: $zoneName · ⏱️ Combat: $timeText")
-        list.forEachIndexed { idx, m ->
+        sb.appendLine("⏱️ Time: $timeText")
+        list.forEach { m ->
             val dps = m.damage / combatSec
             val hps = m.healing / combatSec
             val pct = (m.damage * 100L) / totalDmg
             val healTag = if (m.healing > 0L) " | 💚 ${fmt(m.healing)} (${fmt(hps)}/s)" else ""
-            sb.appendLine("${idx + 1}. ${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
+            sb.appendLine("${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
         }
         val totalHealTag = if (totalHeal > 0L) " | 💚 Tổng Heal: ${fmt(totalHeal)}" else ""
         sb.append("📊 Tổng Dame: ${fmt(list.sumOf { it.damage })} (${fmt(list.sumOf { it.damage } / combatSec)}/s)$totalHealTag")

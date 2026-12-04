@@ -1832,14 +1832,7 @@ public sealed class PcEngine
         long rawQty = ToLong(p.GetValueOrDefault(5)) ?? 1;
         if (isSilver)
         {
-            long s = rawQty >= 10000 ? rawQty / 10000 : rawQty;
-            if (s > 0) lock (_lock)
-            {
-                _silverGained += s;
-                if (_currentFarmRun != null) _currentFarmRun.Silver += s;
-                TodayRecordLocked().SilverGained += s;
-                SaveDailyLocked();
-            }
+            // Silver thực nhận sau khi trừ thuế Guild đã được cập nhật chính xác qua HandleUpdateMoney (tránh cộng trùng & tính trước thuế)
             return;
         }
         string src = (p.GetValueOrDefault(1) as string)?.Trim() is { Length: > 0 } st ? st : "Quái / Rương";

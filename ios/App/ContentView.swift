@@ -592,13 +592,14 @@ struct ContentView: View {
         let totalDmg = max(1, list.reduce(Int64(0)) { $0 + $1.damage })
         let totalDps = list.reduce(Int64(0)) { $0 + $1.dps }
         let totalHeal = list.reduce(Int64(0)) { $0 + $1.healing }
-        let firstMapLine = vpn.snapshot.mapSummaryText.split(separator: "\n").first.map(String.init) ?? "📍 Albion Online"
-        let header = !party.isEmpty ? "⚔️ BÁO CÁO DPS PARTY — JS Albion Scan" : "⚔️ BÁO CÁO DPS METER — JS Albion Scan"
-        var lines = [header, firstMapLine]
-        for (idx, m) in list.enumerated() {
+        let combatSec = max(1, vpn.snapshot.combatSeconds ?? 1)
+        let timeText = String(format: "%02d:%02d", combatSec / 60, combatSec % 60)
+        let header = !party.isEmpty ? "⚔️DPS PARTY" : "⚔️DPS METER"
+        var lines = [header, "⏱️ Time: \(timeText)"]
+        for m in list {
             let pct = Int((m.damage * 100) / totalDmg)
             let healTag = m.healing > 0 ? " | 💚 \(fmt(m.healing)) (\(fmt(m.hps))/s)" : ""
-            lines.append("\(idx + 1). \(m.name): ⚔️ \(fmt(m.damage)) (\(fmt(m.dps))/s · \(pct)%)\(healTag)")
+            lines.append("\(m.name): ⚔️ \(fmt(m.damage)) (\(fmt(m.dps))/s · \(pct)%)\(healTag)")
         }
         let healSum = totalHeal > 0 ? " | 💚 Tổng Heal: \(fmt(totalHeal))" : ""
         lines.append("📊 Tổng Dame: \(fmt(list.reduce(Int64(0)) { $0 + $1.damage })) (\(fmt(totalDps))/s)\(healSum)")

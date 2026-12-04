@@ -1728,12 +1728,7 @@ object SessionTracker {
         val rawQty = (p[5] as? Number)?.toLong() ?: 1L
 
         if (isSilver) {
-            val silver = if (rawQty >= 10_000L) rawQty / 10_000L else rawQty
-            if (silver > 0L) {
-                silverGained.addAndGet(silver)
-                DailyStatsRepository.addSilver(silver)
-                ScanStats.notifyListeners()
-            }
+            // Silver thực nhận sau khi trừ thuế Guild đã được cập nhật chính xác qua handleUpdateMoney (tránh cộng trùng & tính trước thuế)
             return
         }
 

@@ -232,13 +232,15 @@ function buildPartyDpsReport(s){
   const totalDmg=Math.max(1,list.reduce((a,m)=>a+(m.damage||0),0));
   const totalDps=list.reduce((a,m)=>a+(m.dps||0),0);
   const totalHeal=list.reduce((a,m)=>a+(m.healing||0),0);
-  const mapLine=((s.mapSummaryText||'').split('\n')[0])||'📍 Albion Online';
-  const title=party.length?'⚔️ BÁO CÁO DPS PARTY — JS Albion Scan':'⚔️ BÁO CÁO DPS METER — JS Albion Scan';
-  const lines=[title,mapLine];
-  list.forEach((m,i)=>{
+  const sec=Math.max(1,s.combatSeconds||1);
+  const mm=String(Math.floor(sec/60)).padStart(2,'0');
+  const ss=String(sec%60).padStart(2,'0');
+  const title=party.length?'⚔️DPS PARTY':'⚔️DPS METER';
+  const lines=[title,`⏱️ Time: ${mm}:${ss}`];
+  list.forEach(m=>{
     const pct=Math.floor(((m.damage||0)*100)/totalDmg);
     const heal=m.healing>0?` | 💚 ${fmt(m.healing)} (${fmt(m.hps)}/s)`:'';
-    lines.push(`${i+1}. ${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(m.dps)}/s · ${pct}%)${heal}`);
+    lines.push(`${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(m.dps)}/s · ${pct}%)${heal}`);
   });
   const healSum=totalHeal>0?` | 💚 Tổng Heal: ${fmt(totalHeal)}`:'';
   lines.push(`📊 Tổng Dame: ${fmt(list.reduce((a,m)=>a+(m.damage||0),0))} (${fmt(totalDps)}/s)${healSum}`);
