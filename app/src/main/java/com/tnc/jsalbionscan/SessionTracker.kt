@@ -92,6 +92,7 @@ object SessionTracker {
         val zoneName: String,
         val direction: String,
         val reporter: String,
+        val equipmentUniqueNames: List<String>,
         val receivedAtMs: Long
     )
 
@@ -368,6 +369,14 @@ object SessionTracker {
                         val rep = obj.optString("reporter", "").trim()
                         if (selfName.isNotBlank() && rep.equals(selfName, ignoreCase = true)) continue
                         if (picked == null) {
+                            val gearArr = obj.optJSONArray("equipmentUniqueNames")
+                            val gearList = ArrayList<String>()
+                            if (gearArr != null) {
+                                for (g in 0 until gearArr.length()) {
+                                    val u = gearArr.optString(g, "").trim()
+                                    if (u.isNotEmpty()) gearList.add(u)
+                                }
+                            }
                             picked = QuickCheckAlert(
                                 id = obj.optString("id", ""),
                                 playerName = obj.optString("playerName", ""),
@@ -378,6 +387,7 @@ object SessionTracker {
                                 zoneName = obj.optString("zoneName", ""),
                                 direction = obj.optString("direction", ""),
                                 reporter = rep,
+                                equipmentUniqueNames = gearList,
                                 receivedAtMs = System.currentTimeMillis()
                             )
                         }

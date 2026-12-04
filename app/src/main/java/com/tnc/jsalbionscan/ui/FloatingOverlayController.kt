@@ -79,7 +79,11 @@ class FloatingOverlayController(
     private var txtBody: TextView? = null
     private var itemListContainer: LinearLayout? = null
     private var txtLog: TextView? = null
-    private var txtQuickAlert: TextView? = null
+    private var quickAlertContainer: LinearLayout? = null
+    private var txtQuickAlertHeader: TextView? = null
+    private var quickAlertIconRow: LinearLayout? = null
+    private var txtQuickAlertFooter: TextView? = null
+    private var lastQuickAlertSig: String = ""
     private var lastItemsSignature: String = ""
 
     private val statsListener: () -> Unit = {
@@ -349,11 +353,9 @@ class FloatingOverlayController(
         }
         txtLog = logView
 
-        val quickAlertView = TextView(context).apply {
-            setTextColor(Color.parseColor("#FEF08A"))
-            textSize = 10.2f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+        val quickAlertBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = roundedBg("#7C2D12", 8, "#F59E0B")
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -361,7 +363,35 @@ class FloatingOverlayController(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(5) }
         }
-        txtQuickAlert = quickAlertView
+        val qaHeader = TextView(context).apply {
+            setTextColor(Color.parseColor("#FEF08A"))
+            textSize = 10.2f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val qaIconScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(3) }
+        }
+        val qaIconRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        qaIconScroll.addView(qaIconRow)
+        val qaFooter = TextView(context).apply {
+            setTextColor(Color.parseColor("#FDE68A"))
+            textSize = 9.8f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        quickAlertBox.addView(qaHeader)
+        quickAlertBox.addView(qaIconScroll)
+        quickAlertBox.addView(qaFooter)
+        quickAlertContainer = quickAlertBox
+        txtQuickAlertHeader = qaHeader
+        quickAlertIconRow = qaIconRow
+        txtQuickAlertFooter = qaFooter
 
         // Hàng nút chức năng ở dưới cùng (📋 Sao chép DPS + Rest)
         val actionRow = LinearLayout(context).apply {
@@ -448,7 +478,7 @@ class FloatingOverlayController(
         panel.addView(bodyCard)
         panel.addView(settingsCard)
         panel.addView(logView)
-        panel.addView(quickAlertView)
+        panel.addView(quickAlertBox)
         panel.addView(actionRow)
         panelContainer = panel
 
@@ -740,16 +770,53 @@ class FloatingOverlayController(
         txtLog?.text = ScanStats.lastLog
         val qAlert = SessionTracker.getActiveQuickCheckAlert()
         if (qAlert != null) {
-            val ally = if (qAlert.allianceName.isNotBlank()) "[${qAlert.allianceName}] " else ""
-            val guild = if (qAlert.guildName.isNotBlank()) "$ally${qAlert.guildName}" else "No Guild"
+            val allyGuild = when {
+                qAlert.allianceName.isNotBlank() && qAlert.guildName.isNotBlank() -> "[${qAlert.allianceName}] | ${qAlert.guildName}"
+                qAlert.guildName.isNotBlank() -> qAlert.guildName
+                qAlert.allianceName.isNotBlank() -> "[${qAlert.allianceName}]"
+                else -> "No Guild"
+            }
             val ip = if (qAlert.itemPower > 0) "${fmt(qAlert.itemPower.toLong())} IP" else "-- IP"
-            val est = if (qAlert.estValue > 0L) " · 💰${fmt(qAlert.estValue)}" else ""
-            val dir = if (qAlert.direction.isNotBlank()) " (${qAlert.direction})" else ""
-            val rep = if (qAlert.reporter.isNotBlank()) " · từ ${qAlert.reporter}" else ""
-            txtQuickAlert?.text = "⚡ LƯỚT QUA: 👤 ${qAlert.playerName} · 🛡️ $guild · $ip$est\n📍 ${qAlert.zoneName}$dir$rep"
-            txtQuickAlert?.visibility = View.VISIBLE
+            val est = if (qAlert.estValue > 0L) " · 💰 ${fmt(qAlert.estValue)}" else ""
+            val mapDir = if (qAlert.direction.isNotBlank()) "${qAlert.zoneName} | ${qAlert.direction}" else qAlert.zoneName
+            txtQuickAlertHeader?.text = "Inspect : ${qAlert.playerName} · $allyGuild · $ip$est"
+            txtQuickAlertFooter?.text = "📍 $mapDir"
+
+            val sig = buildString {
+                append(qAlert.id).append(":")
+                for (u in qAlert.equipmentUniqueNames) {
+                    append(u).append("#").append(ItemIconLoader.getCached(u) != null).append(",")
+                }
+            }
+            if (sig != lastQuickAlertSig) {
+                lastQuickAlertSig = sig
+                val row = quickAlertIconRow
+                if (row != null) {
+                    row.removeAllViews()
+                    val iconSize = sdp(22).coerceIn(dp(18), dp(26))
+                    for (uid in qAlert.equipmentUniqueNames) {
+                        val iv = ImageView(context).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+                                rightMargin = dp(3)
+                            }
+                        }
+                        val bmp = ItemIconLoader.getOrLoad(context, uid) {
+                            mainHandler.post {
+                                lastQuickAlertSig = ""
+                                updateUi()
+                            }
+                        }
+                        if (bmp != null) iv.setImageBitmap(bmp) else iv.background = roundedBg("#1E293B", 4, "#334155")
+                        row.addView(iv)
+                    }
+                    row.visibility = if (qAlert.equipmentUniqueNames.isEmpty()) View.GONE else View.VISIBLE
+                }
+            }
+            quickAlertContainer?.visibility = View.VISIBLE
         } else {
-            txtQuickAlert?.visibility = View.GONE
+            quickAlertContainer?.visibility = View.GONE
+            lastQuickAlertSig = ""
         }
 
         if (settingsOpen) return

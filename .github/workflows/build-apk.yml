@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.21.2"
-          body: "Signed Release APK v2.21.2 - Them hien nhanh Inspect luot qua tu bot khac o duoi va tinh chinh tong Profit ruong"
+          name: "JS Albion Online Scan v2.21.3"
+          body: "Signed Release APK v2.21.3 - Tinh chinh khung Inspect luot qua kem icon trang bi va map | huong"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

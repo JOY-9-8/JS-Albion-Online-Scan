@@ -111,6 +111,7 @@ public struct QuickCheckAlertSnapshot: Codable {
     public let zoneName: String
     public let direction: String
     public let reporter: String
+    public let equipmentUniqueNames: [String]
     public let receivedAtMs: Int64
 }
 

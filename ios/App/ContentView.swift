@@ -438,20 +438,44 @@ struct ContentView: View {
     @ViewBuilder
     private var quickCheckBanner: some View {
         if let qa = vpn.snapshot.quickCheckAlert {
-            let ally = qa.allianceName.isEmpty ? "" : "[\(qa.allianceName)] "
-            let guild = qa.guildName.isEmpty ? "No Guild" : "\(ally)\(qa.guildName)"
+            let allyGuild: String = {
+                if !qa.allianceName.isEmpty && !qa.guildName.isEmpty { return "[\(qa.allianceName)] | \(qa.guildName)" }
+                if !qa.guildName.isEmpty { return qa.guildName }
+                if !qa.allianceName.isEmpty { return "[\(qa.allianceName)]" }
+                return "No Guild"
+            }()
             let ip = qa.itemPower > 0 ? "\(fmt(Int64(qa.itemPower))) IP" : "-- IP"
-            let est = qa.estValue > 0 ? " · 💰\(fmt(qa.estValue))" : ""
-            let dir = qa.direction.isEmpty ? "" : " (\(qa.direction))"
-            let rep = qa.reporter.isEmpty ? "" : " · từ \(qa.reporter)"
-            Text("⚡ LƯỚT QUA: 👤 \(qa.playerName) · 🛡️ \(guild) · \(ip)\(est)\n📍 \(qa.zoneName)\(dir)\(rep)")
-                .font(.system(size: 11.2, weight: .bold))
-                .foregroundColor(Color(red: 0.996, green: 0.941, blue: 0.541))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(Color(red: 0.486, green: 0.176, blue: 0.071))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.961, green: 0.620, blue: 0.043), lineWidth: 1))
-                .cornerRadius(8)
+            let est = qa.estValue > 0 ? " · 💰 \(fmt(qa.estValue))" : ""
+            let mapDir = qa.direction.isEmpty ? qa.zoneName : "\(qa.zoneName) | \(qa.direction)"
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Inspect : \(qa.playerName) · \(allyGuild) · \(ip)\(est)")
+                    .font(.system(size: 11.2, weight: .bold))
+                    .foregroundColor(Color(red: 0.996, green: 0.941, blue: 0.541))
+                if !qa.equipmentUniqueNames.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(Array(qa.equipmentUniqueNames.enumerated()), id: \.offset) { _, uid in
+                                if let url = ItemRepository.iconURL(for: uid) {
+                                    AsyncImage(url: url) { img in
+                                        img.resizable().scaledToFit()
+                                    } placeholder: {
+                                        RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
+                                    }
+                                    .frame(width: 24, height: 24)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text("📍 \(mapDir)")
+                    .font(.system(size: 10.8, weight: .semibold))
+                    .foregroundColor(Color(red: 0.992, green: 0.902, blue: 0.541))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(Color(red: 0.486, green: 0.176, blue: 0.071))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.961, green: 0.620, blue: 0.043), lineWidth: 1))
+            .cornerRadius(8)
         }
     }
 

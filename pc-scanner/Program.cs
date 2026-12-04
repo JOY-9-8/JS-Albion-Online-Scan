@@ -304,13 +304,12 @@ async function tick(){
     const qaEl=document.getElementById('quickAlert');
     if(qaEl){
       if(qa&&qa.playerName){
-        const ally=qa.allianceName?`[${qa.allianceName}] `:'';
-        const guild=qa.guildName?`${ally}${qa.guildName}`:'No Guild';
+        const allyGuild=qa.allianceName&&qa.guildName?`[${qa.allianceName}] | ${qa.guildName}`:(qa.guildName||(qa.allianceName?`[${qa.allianceName}]`:'No Guild'));
         const ip=qa.itemPower>0?`${fmt(qa.itemPower)} IP`:'-- IP';
-        const est=qa.estValue>0?` · 💰${fmt(qa.estValue)}`:'';
-        const dir=qa.direction?` (${qa.direction})`:'';
-        const rep=qa.reporter?` · từ ${qa.reporter}`:'';
-        qaEl.textContent=`⚡ LƯỚT QUA: 👤 ${qa.playerName} · 🛡️ ${guild} · ${ip}${est} · 📍 ${qa.zoneName}${dir}${rep}`;
+        const est=qa.estValue>0?` · 💰 ${fmt(qa.estValue)}`:'';
+        const mapDir=qa.direction?`${qa.zoneName} | ${qa.direction}`:qa.zoneName;
+        const icons=(qa.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:26px;height:26px;margin-right:3px;border-radius:4px;background:#090D16" title="${u}">`).join('');
+        qaEl.innerHTML=`<div>Inspect : ${qa.playerName} · ${allyGuild} · ${ip}${est}</div>${icons?`<div style="margin:4px 0">${icons}</div>`:''}<div style="font-size:12px;color:#FDE68A">📍 ${mapDir}</div>`;
         qaEl.style.display='block';
       }else{
         qaEl.style.display='none';

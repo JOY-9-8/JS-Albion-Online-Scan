@@ -118,6 +118,7 @@ public sealed class QuickCheckAlertDto
     [JsonPropertyName("zoneName")] public string ZoneName { get; set; } = "";
     [JsonPropertyName("direction")] public string Direction { get; set; } = "";
     [JsonPropertyName("reporter")] public string Reporter { get; set; } = "";
+    [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
     [JsonPropertyName("receivedAtMs")] public long ReceivedAtMs { get; set; }
 }
 
@@ -1674,6 +1675,9 @@ public sealed class PcEngine
                 if (myName.Length > 0 && rep.Equals(myName, StringComparison.OrdinalIgnoreCase)) continue;
                 if (picked == null)
                 {
+                    var eqList = new List<string>();
+                    if (el.TryGetProperty("equipmentUniqueNames", out var eqEl) && eqEl.ValueKind == JsonValueKind.Array)
+                        foreach (var u in eqEl.EnumerateArray()) { var s = u.GetString()?.Trim(); if (!string.IsNullOrEmpty(s)) eqList.Add(s); }
                     picked = new QuickCheckAlertDto
                     {
                         PlayerName = el.TryGetProperty("playerName", out var pn) ? (pn.GetString() ?? "") : "",
@@ -1684,6 +1688,7 @@ public sealed class PcEngine
                         ZoneName = el.TryGetProperty("zoneName", out var zn) ? (zn.GetString() ?? "") : "",
                         Direction = el.TryGetProperty("direction", out var dr) ? (dr.GetString() ?? "") : "",
                         Reporter = rep,
+                        EquipmentUniqueNames = eqList,
                         ReceivedAtMs = NowMs()
                     };
                 }

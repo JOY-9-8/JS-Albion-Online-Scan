@@ -1535,6 +1535,7 @@ public final class SessionTracker {
                             zoneName: (obj["zoneName"] as? String) ?? "",
                             direction: (obj["direction"] as? String) ?? "",
                             reporter: rep,
+                            equipmentUniqueNames: (obj["equipmentUniqueNames"] as? [String]) ?? [],
                             receivedAtMs: now
                         )
                     }
