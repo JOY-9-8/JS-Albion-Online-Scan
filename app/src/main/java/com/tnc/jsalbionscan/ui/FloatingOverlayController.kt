@@ -757,7 +757,7 @@ class FloatingOverlayController(
         val sig = buildString {
             append("CHK:${uiScale}:P:")
             for (p in partyRoster) {
-                append("${p.name}|${p.roleLabel}|${p.itemPower}|${p.weaponUniqueName};")
+                append("${p.name}|${p.role}|${p.itemPower};")
             }
             append("L:")
             for (c in logs) {
@@ -789,7 +789,7 @@ class FloatingOverlayController(
                     ).apply { topMargin = dp(3) }
                 }
                 val nameTv = TextView(context).apply {
-                    text = "👤 ${p.name} · ${p.roleLabel}"
+                    text = "👤 ${p.name} · ${p.role}"
                     setTextColor(Color.parseColor("#E2E8F0"))
                     typeface = Typeface.DEFAULT_BOLD
                     textSize = sp(10.5f)
@@ -929,12 +929,12 @@ class FloatingOverlayController(
         val sb = StringBuilder()
         val curRun = SessionTracker.currentFarmRun
         if (curRun != null) {
-            val runSec = ((System.currentTimeMillis() - curRun.enteredAtMs).coerceAtLeast(1000L)) / 1000L
+            val runSec = ((System.currentTimeMillis() - curRun.startMs).coerceAtLeast(1000L)) / 1000L
             val mm = runSec / 60L
             val ss = runSec % 60L
             sb.appendLine("🏰 CHUYẾN ĐANG FARM:")
-            sb.appendLine("  📍 ${curRun.clusterName} (${curRun.zoneType}) · ⏱️ ${mm}m${ss}s")
-            sb.appendLine("  ⭐ +${fmt(curRun.fame)} Fame · 💰 +${fmt(curRun.silver)} Silver · 📦 ${curRun.chestCount} Rương · 🎒 ${curRun.lootCount} Loot")
+            sb.appendLine("  📍 ${curRun.runName} (${curRun.runType}) · ⏱️ ${mm}m${ss}s")
+            sb.appendLine("  ⭐ +${fmt(curRun.fame)} Fame · 💰 +${fmt(curRun.silver)} Silver · 📦 ${curRun.chests} Rương · 🎒 ${curRun.lootCount} Loot")
             sb.appendLine()
         }
 
@@ -942,10 +942,10 @@ class FloatingOverlayController(
         if (runs.isNotEmpty()) {
             sb.appendLine("📜 CHUYẾN GẦN ĐÂY (${SessionTracker.farmRunHistory.size}):")
             for (r in runs) {
-                val dur = ((r.exitedAtMs - r.enteredAtMs).coerceAtLeast(1000L)) / 1000L
+                val dur = ((r.endMs - r.startMs).coerceAtLeast(1000L)) / 1000L
                 val mm = dur / 60L
                 val ss = dur % 60L
-                sb.appendLine("• [${r.timeText}] ${r.clusterName} (${mm}m${ss}s): ⭐${fmt(r.fame)} · 💰${fmt(r.silver)} · 📦${r.chestCount}")
+                sb.appendLine("• ${r.runName} (${mm}m${ss}s): ⭐${fmt(r.fame)} · 💰${fmt(r.silver)} · 📦${r.chests}")
             }
             sb.appendLine()
         }

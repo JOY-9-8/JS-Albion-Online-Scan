@@ -559,7 +559,7 @@ public final class SessionTracker {
         currentFarmRun = nil
     }
 
-    private func updateFarmRunOnClusterLocked(clusterRaw: String?, zone: MapZoneNode?) {
+    private func updateFarmRunOnClusterLocked(clusterRaw: String?, zone: MapRepository.ZoneNode?) {
         let now = nowMs()
         let rUpper = (clusterRaw ?? "").uppercased()
         let zType = zone?.type ?? MapRepository.shared.currentZoneType
