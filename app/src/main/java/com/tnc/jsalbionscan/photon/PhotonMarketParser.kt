@@ -24,12 +24,21 @@ class PhotonMarketParser(
     )
 
     private val fragmentStore = ConcurrentHashMap<Int, FragmentBuffer>()
-    @Volatile private var lastDiagLogMs = 0L
+    @Volatile private var lastP18DiagLogMs = 0L
+    @Volatile private var lastMarketDiagLogMs = 0L
 
-    private fun logDiagThrottled(msg: String) {
+    private fun logP18DiagThrottled(msg: String) {
         val now = System.currentTimeMillis()
-        if (now - lastDiagLogMs >= 4000L) {
-            lastDiagLogMs = now
+        if (now - lastP18DiagLogMs >= 4000L) {
+            lastP18DiagLogMs = now
+            ScanStats.log(msg)
+        }
+    }
+
+    private fun logMarketDiagThrottled(msg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastMarketDiagLogMs >= 4000L) {
+            lastMarketDiagLogMs = now
             ScanStats.log(msg)
         }
     }
@@ -142,10 +151,13 @@ class PhotonMarketParser(
             Protocol18Decoder.DecodedMessage(it.msgType, it.code, it.params)
         }
         if (decoded != null) {
-            if (decoded.msgType == 3) {
+            if (decoded.msgType == 3 && decoded.params.isNotEmpty()) {
                 val op = (decoded.params[253] as? Number)?.toInt() ?: decoded.code
-                if (op in 75..90) {
-                    logDiagThrottled("📦 P18 Resp op=$op keys=${decoded.params.keys}")
+                val p0 = decoded.params[0]
+                if (p0 is List<*> && p0.firstOrNull() is String && (p0.firstOrNull() as String).contains("UnitPriceSilver")) {
+                    logP18DiagThrottled("📦 Chợ P18 op=$op count=${p0.size}")
+                } else if (op in 75..90) {
+                    logP18DiagThrottled("📦 P18 Resp op=$op keys=${decoded.params.keys}")
                 }
             }
             SessionTracker.handleDecodedMessage(decoded, onMarketPrice = onPriceFound)
@@ -249,7 +261,7 @@ class PhotonMarketParser(
                 val from = (idx - 35).coerceAtLeast(0)
                 val to = (idx + 55).coerceAtMost(text.length)
                 val snippet = text.substring(from, to).map { if (it.code in 32..126) it else '.' }.joinToString("")
-                logDiagThrottled("🔍 Chợ(${msg.size}B, city=${ScanStats.currentCity}): $snippet")
+                logMarketDiagThrottled("🔍 Chợ(${msg.size}B, city=${ScanStats.currentCity}): $snippet")
             }
         }
         for (key in allKeys) {
