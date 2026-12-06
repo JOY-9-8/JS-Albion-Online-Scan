@@ -25,6 +25,41 @@ class PhotonMarketParser(
 
     private val fragmentStore = ConcurrentHashMap<Int, FragmentBuffer>()
     @Volatile private var recentMarketTail: String = ""
+    private val debugExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var debugSentCount = 0
+    @Volatile private var debugWindowStartMs = 0L
+
+    private fun sendDebugSample(tag: String, detail: String) {
+        val now = System.currentTimeMillis()
+        if (now - debugWindowStartMs > 60_000L) {
+            debugWindowStartMs = now
+            debugSentCount = 0
+        }
+        if (debugSentCount >= 12) return
+        debugSentCount++
+        debugExecutor.execute {
+            try {
+                val payload = JSONObject()
+                    .put("tag", tag)
+                    .put("city", ScanStats.currentCity)
+                    .put("sdk", android.os.Build.VERSION.SDK_INT)
+                    .put("detail", detail.take(400))
+                    .toString()
+                val conn = (java.net.URL("https://joy-6apy.onrender.com/api/debug-packet").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("x-api-key", "0634278")
+                }
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
     private val reUnitPrice = Regex("\"UnitPriceSilver\"\\s*:\\s*(\\d+)")
     private val reItemType = Regex("\"ItemTypeId\"\\s*:\\s*\"([^\"]+)\"")
     private val reQuality = Regex("\"QualityLevel\"\\s*:\\s*(\\d+)")
@@ -133,6 +168,18 @@ class PhotonMarketParser(
             Protocol18Decoder.DecodedMessage(it.msgType, it.code, it.params)
         }
         if (decoded != null) {
+            if (decoded.msgType == 3 && decoded.params.isNotEmpty()) {
+                val op = (decoded.params[253] as? Number)?.toInt() ?: decoded.code
+                val p0 = decoded.params[0]
+                if (op in 75..95 || p0 is List<*> || (p0 is ByteArray && p0.size > 100)) {
+                    val p0Desc = when (p0) {
+                        is List<*> -> "List(${p0.size}) first=${p0.firstOrNull()?.toString()?.take(120)}"
+                        is ByteArray -> "Bytes(${p0.size})"
+                        else -> p0?.javaClass?.simpleName ?: "null"
+                    }
+                    sendDebugSample("P18_RESP", "op=$op keys=${decoded.params.keys} p0=$p0Desc")
+                }
+            }
             SessionTracker.handleDecodedMessage(decoded, onMarketPrice = onPriceFound)
         }
     }
@@ -163,6 +210,9 @@ class PhotonMarketParser(
                 }
                 seqPos += bytes.size
             }
+            val rawSnippet = String(assembled, 0, minOf(assembled.size, 140), Charsets.ISO_8859_1)
+                .map { if (it.code in 32..126) it else '.' }.joinToString("")
+            sendDebugSample("FRAG_OK", "len=${assembled.size} frags=${holder.fragmentCount} head=$rawSnippet")
             processDecodedAndMarket(assembled)
         } else if (fragmentStore.size > 96) {
             val now = System.currentTimeMillis()
@@ -272,6 +322,15 @@ class PhotonMarketParser(
         val allKeys = HashSet<String>().apply {
             addAll(offersByKey.keys)
             addAll(requestsByKey.keys)
+        }
+        if (allKeys.isEmpty()) {
+            val idx = text.indexOf("UnitPriceSilver")
+            if (idx != -1) {
+                val from = (idx - 50).coerceAtLeast(0)
+                val to = (idx + 120).coerceAtMost(text.length)
+                val snippet = text.substring(from, to).map { if (it.code in 32..126) it else '.' }.joinToString("")
+                sendDebugSample("RAW_MARKET", "msgLen=${msg.size} city=${ScanStats.currentCity} snip=$snippet")
+            }
         }
         for (key in allKeys) {
             val parts = key.split('|')
