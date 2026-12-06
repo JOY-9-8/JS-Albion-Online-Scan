@@ -19,11 +19,12 @@ class PhotonMarketParser(
     private data class FragmentBuffer(
         val totalLength: Int,
         val fragmentCount: Int,
-        val chunks: MutableMap<Int, ByteArray> = ConcurrentHashMap(),
+        val chunks: MutableMap<Int, Pair<Int, ByteArray>> = ConcurrentHashMap(),
         val createdAt: Long = System.currentTimeMillis()
     )
 
     private val fragmentStore = ConcurrentHashMap<Int, FragmentBuffer>()
+    @Volatile private var recentMarketTail: String = ""
     private val reUnitPrice = Regex("\"UnitPriceSilver\"\\s*:\\s*(\\d+)")
     private val reItemType = Regex("\"ItemTypeId\"\\s*:\\s*\"([^\"]+)\"")
     private val reQuality = Regex("\"QualityLevel\"\\s*:\\s*(\\d+)")
@@ -146,15 +147,21 @@ class PhotonMarketParser(
     ) {
         if (fragCount <= 0 || fragCount > 512 || totalLen <= 0 || totalLen > 4_000_000) return
         val holder = fragmentStore.computeIfAbsent(startSeq) { FragmentBuffer(totalLen, fragCount) }
-        holder.chunks[fragOffset] = chunk
+        val chunkKey = if (fragNum in 0 until fragCount) fragNum else fragOffset
+        holder.chunks[chunkKey] = fragOffset to chunk
 
         if (holder.chunks.size >= holder.fragmentCount) {
             fragmentStore.remove(startSeq)
             val assembled = ByteArray(holder.totalLength)
-            for ((offset, bytes) in holder.chunks) {
+            var seqPos = 0
+            for (k in holder.chunks.keys.sorted()) {
+                val (offset, bytes) = holder.chunks[k] ?: continue
                 if (offset >= 0 && offset + bytes.size <= assembled.size) {
                     System.arraycopy(bytes, 0, assembled, offset, bytes.size)
+                } else if (seqPos + bytes.size <= assembled.size) {
+                    System.arraycopy(bytes, 0, assembled, seqPos, bytes.size)
                 }
+                seqPos += bytes.size
             }
             processDecodedAndMarket(assembled)
         } else if (fragmentStore.size > 96) {
@@ -165,7 +172,11 @@ class PhotonMarketParser(
 
     private fun extractMarketJsonFromBytes(msg: ByteArray) {
         if (msg.size < 20) return
-        val text = String(msg, Charsets.ISO_8859_1)
+        val rawText = String(msg, Charsets.ISO_8859_1)
+        val hasMarketHint = rawText.contains("UnitPriceSilver") || rawText.contains("ItemTypeId")
+        if (!hasMarketHint) return
+        val text = if (recentMarketTail.isNotEmpty()) recentMarketTail + rawText else rawText
+        recentMarketTail = if (rawText.length > 2048) rawText.substring(rawText.length - 2048) else rawText
         if (!text.contains("ItemTypeId") || !text.contains("UnitPriceSilver")) return
 
         val offersByKey = HashMap<String, Long>()
