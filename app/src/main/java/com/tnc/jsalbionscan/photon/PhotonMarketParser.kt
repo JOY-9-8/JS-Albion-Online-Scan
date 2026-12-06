@@ -69,7 +69,12 @@ class PhotonMarketParser(
             val cmdLength = buf.int
             buf.int // reliableSeqNum
 
-            if (cmdLength < 12 || cmdLength - 12 > buf.remaining()) break
+            if (cmdLength < 12 || cmdLength - 12 > buf.remaining()) {
+            if (payload.size >= 400) {
+                ScanStats.log("📡 UDP lớn (${payload.size}B) cmd=$cmdType len=$cmdLength rem=${buf.remaining()}")
+            }
+            break
+        }
             val bodyLen = cmdLength - 12
 
             when (cmdType) {
@@ -104,6 +109,9 @@ class PhotonMarketParser(
                     }
                 }
                 else -> {
+                    if (bodyLen >= 200) {
+                        ScanStats.log("📡 Photon cmdType=$cmdType body=$bodyLen")
+                    }
                     buf.position(buf.position() + bodyLen)
                 }
             }
@@ -206,8 +214,8 @@ class PhotonMarketParser(
                     val prev = offersByKey[key] ?: Long.MAX_VALUE
                     if (silverPrice < prev) offersByKey[key] = silverPrice
                 }
-            } catch (_: Exception) {
-                // Bỏ qua chuỗi JSON không hợp lệ
+            } catch (e: Exception) {
+                ScanStats.log("⚠️ JSON chợ lỗi: ${e.message}")
             }
         }
 

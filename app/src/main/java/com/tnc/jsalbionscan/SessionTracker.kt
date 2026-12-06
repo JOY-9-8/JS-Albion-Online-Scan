@@ -1136,7 +1136,11 @@ object SessionTracker {
         onMarketPrice: ((MarketPriceUpdate) -> Unit)?
     ) {
         if (onMarketPrice == null) return
-        val rawOrders = p[0] as? List<*> ?: return
+        val rawOrders = p[0] as? List<*>
+        if (rawOrders == null) {
+            ScanStats.log("⚠️ Gói chợ op=${if (isRequest) 82 else 81} p[0]=${p[0]?.javaClass?.simpleName}")
+            return
+        }
         val offersByKey = HashMap<String, Long>()
         val requestsByKey = HashMap<String, Long>()
 

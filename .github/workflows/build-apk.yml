@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.22.4"
-          body: "Signed Release APK v2.22.4 - Mo rong port Photon 5050..5065/4535 va ho tro giai nen GZIP cho goi cho Android 9"
+          name: "JS Albion Online Scan v2.22.5"
+          body: "Signed Release APK v2.22.5 - Them log chan doan goi tin cho tren Android 9"
           files: JS-Albion-Online-Scan.apk
           make_latest: true
