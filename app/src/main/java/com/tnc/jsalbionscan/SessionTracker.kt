@@ -653,9 +653,15 @@ object SessionTracker {
                 opAuctionGetRequests -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
                 opGetCharacterEquipment -> handleInspectEquipmentResponse(p)
                 else -> {
-                    val g0 = bytesToHex(p[0] as? ByteArray)
-                    if (g0.length == 32 && (opCode in 140..152 || extractIntArray(p[1]).size >= 8)) {
-                        handleInspectEquipmentResponse(p)
+                    val p0List = p[0] as? List<*>
+                    val firstOrder = p0List?.firstOrNull() as? String
+                    if (firstOrder != null && firstOrder.contains("UnitPriceSilver") && firstOrder.contains("ItemTypeId")) {
+                        handleAuctionResponse(p, isRequest = firstOrder.contains("\"request\""), onMarketPrice = onMarketPrice)
+                    } else {
+                        val g0 = bytesToHex(p[0] as? ByteArray)
+                        if (g0.length == 32 && (opCode in 140..152 || extractIntArray(p[1]).size >= 8)) {
+                            handleInspectEquipmentResponse(p)
+                        }
                     }
                 }
             }

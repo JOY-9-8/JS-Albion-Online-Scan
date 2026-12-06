@@ -24,24 +24,11 @@ class PhotonMarketParser(
     )
 
     private val fragmentStore = ConcurrentHashMap<Int, FragmentBuffer>()
-    @Volatile private var lastP18DiagLogMs = 0L
-    @Volatile private var lastMarketDiagLogMs = 0L
-
-    private fun logP18DiagThrottled(msg: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastP18DiagLogMs >= 4000L) {
-            lastP18DiagLogMs = now
-            ScanStats.log(msg)
-        }
-    }
-
-    private fun logMarketDiagThrottled(msg: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastMarketDiagLogMs >= 4000L) {
-            lastMarketDiagLogMs = now
-            ScanStats.log(msg)
-        }
-    }
+    private val reUnitPrice = Regex("\"UnitPriceSilver\"\\s*:\\s*(\\d+)")
+    private val reItemType = Regex("\"ItemTypeId\"\\s*:\\s*\"([^\"]+)\"")
+    private val reQuality = Regex("\"QualityLevel\"\\s*:\\s*(\\d+)")
+    private val reAuctionType = Regex("\"AuctionType\"\\s*:\\s*\"([^\"]+)\"")
+    private val reLocationId = Regex("\"LocationId\"\\s*:\\s*\"?([^\",}]+)\"?")
 
     private val locationIdToCity = mapOf(
         "0007" to "Thetford",
@@ -145,15 +132,6 @@ class PhotonMarketParser(
             Protocol18Decoder.DecodedMessage(it.msgType, it.code, it.params)
         }
         if (decoded != null) {
-            if (decoded.msgType == 3 && decoded.params.isNotEmpty()) {
-                val op = (decoded.params[253] as? Number)?.toInt() ?: decoded.code
-                val p0 = decoded.params[0]
-                if (p0 is List<*> && p0.firstOrNull() is String && (p0.firstOrNull() as String).contains("UnitPriceSilver")) {
-                    logP18DiagThrottled("📦 Chợ P18 op=$op count=${p0.size}")
-                } else if (op in 75..90) {
-                    logP18DiagThrottled("📦 P18 Resp op=$op keys=${decoded.params.keys}")
-                }
-            }
             SessionTracker.handleDecodedMessage(decoded, onMarketPrice = onPriceFound)
         }
     }
@@ -241,6 +219,41 @@ class PhotonMarketParser(
             }
         }
 
+        // Fallback regex: trích xuất trực tiếp từng đơn hàng ngay cả khi JSON bị cắt mảnh hoặc dính byte nhị phân
+        if (offersByKey.isEmpty() && requestsByKey.isEmpty()) {
+            for (m in reUnitPrice.findAll(text)) {
+                val priceIdx = m.range.first
+                val rawPrice = m.groupValues[1].toLongOrNull() ?: continue
+                val silverPrice = if (rawPrice >= 10_000L) rawPrice / 10_000L else rawPrice
+                if (silverPrice <= 0L) continue
+
+                val winStart = (priceIdx - 120).coerceAtLeast(0)
+                val endBrace = text.indexOf('}', priceIdx).let { if (it == -1) (priceIdx + 550).coerceAtMost(n) else minOf(it + 1, priceIdx + 650, n) }
+                val window = text.substring(winStart, endBrace)
+
+                val itemId = reItemType.find(window)?.groupValues?.getOrNull(1)?.trim() ?: continue
+                if (itemId.isEmpty()) continue
+                val quality = reQuality.find(window)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
+                if (quality !in 0..1) continue
+
+                val locRaw = reLocationId.find(window)?.groupValues?.getOrNull(1)?.trim() ?: ""
+                val mappedCity = SessionTracker.resolveCityFromCluster(locRaw) ?: locationIdToCity[locRaw]
+                if (mappedCity != null) detectedCity = mappedCity
+                val city = mappedCity ?: ScanStats.currentCity
+                if (city.isBlank() || city == "Đang nhận diện..." || city == "Tự động") continue
+
+                val auctionType = reAuctionType.find(window)?.groupValues?.getOrNull(1)?.lowercase() ?: "offer"
+                val key = "$itemId|$city"
+                if (auctionType == "request") {
+                    val prev = requestsByKey[key] ?: 0L
+                    if (silverPrice > prev) requestsByKey[key] = silverPrice
+                } else {
+                    val prev = offersByKey[key] ?: Long.MAX_VALUE
+                    if (silverPrice < prev) offersByKey[key] = silverPrice
+                }
+            }
+        }
+
         if (detectedCity != null) {
             ScanStats.currentCity = detectedCity
         }
@@ -248,15 +261,6 @@ class PhotonMarketParser(
         val allKeys = HashSet<String>().apply {
             addAll(offersByKey.keys)
             addAll(requestsByKey.keys)
-        }
-        if (allKeys.isEmpty()) {
-            val idx = text.indexOf("UnitPriceSilver")
-            if (idx != -1) {
-                val from = (idx - 35).coerceAtLeast(0)
-                val to = (idx + 55).coerceAtMost(text.length)
-                val snippet = text.substring(from, to).map { if (it.code in 32..126) it else '.' }.joinToString("")
-                logMarketDiagThrottled("🔍 Chợ(${msg.size}B, city=${ScanStats.currentCity}): $snippet")
-            }
         }
         for (key in allKeys) {
             val parts = key.split('|')
