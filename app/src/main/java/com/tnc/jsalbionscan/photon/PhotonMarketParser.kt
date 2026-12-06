@@ -19,7 +19,7 @@ class PhotonMarketParser(
     private data class FragmentBuffer(
         val totalLength: Int,
         val fragmentCount: Int,
-        val chunks: MutableMap<Int, ByteArray> = HashMap(),
+        val chunks: MutableMap<Int, ByteArray> = ConcurrentHashMap(),
         val createdAt: Long = System.currentTimeMillis()
     )
 
@@ -176,14 +176,16 @@ class PhotonMarketParser(
         var i = 0
         val n = text.length
         while (i < n) {
-            val start = text.indexOf('{', i)
-            if (start == -1) break
-            val end = text.indexOf('}', start + 1)
+            val priceIdx = text.indexOf("UnitPriceSilver", i)
+            if (priceIdx == -1) break
+            val start = text.lastIndexOf('{', priceIdx)
+            val end = text.indexOf('}', priceIdx)
             if (end == -1) break
             i = end + 1
+            if (start == -1 || end - start > 2048) continue
 
             val slice = text.substring(start, end + 1)
-            if (!slice.contains("ItemTypeId") || !slice.contains("UnitPriceSilver")) continue
+            if (!slice.contains("ItemTypeId")) continue
 
             try {
                 val obj = JSONObject(slice)

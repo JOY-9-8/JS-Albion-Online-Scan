@@ -27,8 +27,12 @@ import java.nio.ByteBuffer
 import java.nio.channels.DatagramChannel
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class AlbionVpnService : VpnService() {
 
@@ -61,6 +65,7 @@ class AlbionVpnService : VpnService() {
     private var tcpForwarder: TcpForwarder? = null
     private var overlay: FloatingOverlayController? = null
     private var executor = Executors.newFixedThreadPool(2)
+    private var parserExecutor: ExecutorService? = null
     private var selector: Selector? = null
     private var tunOutStream: FileOutputStream? = null
     private val udpSessions = ConcurrentHashMap<String, UdpSession>()
@@ -179,6 +184,14 @@ class AlbionVpnService : VpnService() {
         ).also { it.show() }
 
         executor = Executors.newFixedThreadPool(2)
+        parserExecutor = ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(256),
+            ThreadPoolExecutor.DiscardOldestPolicy()
+        )
         executor.execute { tunReadLoop(tun) }
         executor.execute { networkReceiveLoop() }
 
@@ -236,6 +249,8 @@ class AlbionVpnService : VpnService() {
         uploader = null
 
         DailyStatsRepository.flushNow()
+        parserExecutor?.shutdownNow()
+        parserExecutor = null
         executor.shutdownNow()
         ScanStats.log("Đã dừng quét dữ liệu.")
     }
@@ -285,9 +300,12 @@ class AlbionVpnService : VpnService() {
 
         session.lastActiveMs = System.currentTimeMillis()
         if (remotePort in 5050..5065 || remotePort == 4535 || (remotePort != 53 && payloadLen >= 200)) {
-            try {
-                parser?.feedUdpPayload(packet.copyOfRange(udpPayloadOffset, length))
-            } catch (_: Exception) {
+            val copy = packet.copyOfRange(udpPayloadOffset, length)
+            parserExecutor?.execute {
+                try {
+                    parser?.feedUdpPayload(copy)
+                } catch (_: Throwable) {
+                }
             }
         }
         try {
@@ -370,9 +388,11 @@ class AlbionVpnService : VpnService() {
                     session.remotePort == 4535 || session.clientPort == 4535 ||
                     (session.remotePort != 53 && bytesRead >= 200)
                 ) {
-                    try {
-                        parser?.feedUdpPayload(udpPayload)
-                    } catch (_: Exception) {
+                    parserExecutor?.execute {
+                        try {
+                            parser?.feedUdpPayload(udpPayload)
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
 

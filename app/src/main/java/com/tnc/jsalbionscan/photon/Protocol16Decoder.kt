@@ -54,7 +54,7 @@ object Protocol16Decoder {
                 }
                 else -> null
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -99,7 +99,7 @@ object Protocol16Decoder {
             }
             110 -> { // 'n' IntArray
                 val len = buf.int
-                if (len < 0 || len * 4 > buf.remaining()) return IntArray(0)
+                if (len < 0 || len > buf.remaining() / 4) return IntArray(0)
                 IntArray(len) { buf.int }
             }
             97 -> { // 'a' StringArray

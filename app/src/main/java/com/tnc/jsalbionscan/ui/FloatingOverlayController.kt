@@ -114,8 +114,14 @@ class FloatingOverlayController(
     private var flipItems: List<FlipResultItem> = emptyList()
     private val flipExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
+    private val uiUpdatePending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val statsListener: () -> Unit = {
-        mainHandler.post { updateUi() }
+        if (uiUpdatePending.compareAndSet(false, true)) {
+            mainHandler.post {
+                uiUpdatePending.set(false)
+                updateUi()
+            }
+        }
     }
 
     private val ticker = object : Runnable {

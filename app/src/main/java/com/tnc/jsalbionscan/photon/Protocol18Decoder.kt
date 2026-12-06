@@ -20,6 +20,14 @@ object Protocol18Decoder {
 
         fun remaining(): Int = data.size - pos
 
+        fun checkCount(len: Int, minBytesPerElem: Int = 1): Int {
+            if (len < 0 || len > 8192) throw IllegalStateException("Invalid len: $len")
+            if (minBytesPerElem > 0 && len > remaining() / minBytesPerElem) {
+                throw IllegalStateException("Len $len exceeds remaining ${remaining()}")
+            }
+            return len
+        }
+
         fun readByte(): Int {
             if (pos >= data.size) throw IllegalStateException("EOF")
             return data[pos++].toInt() and 0xFF
@@ -120,13 +128,13 @@ object Protocol18Decoder {
                 }
                 else -> null
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
 
     private fun readParameterTable(r: Reader): Map<Int, Any?> {
-        val size = r.readByte()
+        val size = r.checkCount(r.readByte(), 2)
         val map = HashMap<Int, Any?>(size)
         for (i in 0 until size) {
             val key = r.readByte()
@@ -192,39 +200,39 @@ object Protocol18Decoder {
             34 -> 0 // ByteZero
             64 -> readArrayInArray(r) // Array
             66 -> readBooleanArray(r) // BooleanArray
-            67 -> r.readBytes(r.readCompressedUInt32().toInt()) // ByteArray
+            67 -> r.readBytes(r.checkCount(r.readCompressedUInt32().toInt(), 1)) // ByteArray
             68 -> { // ShortArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 2)
                 List(len) { r.readShortLE().toInt() }
             }
             69 -> { // FloatArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 4)
                 List(len) { r.readFloatLE() }
             }
             70 -> { // DoubleArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 8)
                 List(len) { r.readDoubleLE() }
             }
             71 -> { // StringArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
                 List(len) { readString(r) }
             }
             73 -> { // CompressedIntArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
                 List(len) { r.readCompressedInt32() }
             }
             74 -> { // CompressedLongArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
                 List(len) { r.readCompressedInt64() }
             }
             83 -> { // CustomTypeArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
                 r.readByte() // customTypeCode
-                List(len) { r.readBytes(r.readCompressedUInt32().toInt()) }
+                List(len) { r.readBytes(r.checkCount(r.readCompressedUInt32().toInt(), 1)) }
             }
             84 -> readDictionaryArray(r) // DictionaryArray
             85 -> { // HashtableArray
-                val len = r.readCompressedUInt32().toInt()
+                val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
                 List(len) { readHashtable(r) }
             }
             else -> throw IllegalArgumentException("Unsupported Protocol18 type: $typeCode")
@@ -233,12 +241,15 @@ object Protocol18Decoder {
 
     private fun readString(r: Reader): String {
         val len = r.readCompressedUInt32().toInt()
+        if (len < 0 || len > r.remaining()) throw IllegalStateException("Invalid string len: $len")
         if (len == 0) return ""
         return String(r.readBytes(len), Charsets.UTF_8)
     }
 
     private fun readBooleanArray(r: Reader): List<Boolean> {
-        val len = r.readCompressedUInt32().toInt()
+        val len = r.checkCount(r.readCompressedUInt32().toInt(), 0)
+        val neededBytes = (len + 7) / 8
+        if (neededBytes > r.remaining()) throw IllegalStateException("BooleanArray EOF")
         val out = ArrayList<Boolean>(len)
         var idx = 0
         while (idx < len) {
@@ -253,17 +264,17 @@ object Protocol18Decoder {
     }
 
     private fun readObjectArray(r: Reader): List<Any?> {
-        val len = r.readCompressedUInt32().toInt()
+        val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
         return List(len) { readValue(r, r.readByte()) }
     }
 
     private fun readArrayInArray(r: Reader): List<Any?> {
-        val len = r.readCompressedUInt32().toInt()
+        val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
         return List(len) { readValue(r, r.readByte()) }
     }
 
     private fun readHashtable(r: Reader): Map<Any?, Any?> {
-        val size = r.readCompressedUInt32().toInt()
+        val size = r.checkCount(r.readCompressedUInt32().toInt(), 2)
         val map = HashMap<Any?, Any?>(size)
         for (i in 0 until size) {
             val k = readValue(r, r.readByte())
@@ -298,7 +309,7 @@ object Protocol18Decoder {
     }
 
     private fun readDictionaryElements(r: Reader, keyType: Int, valType: Int): Map<Any?, Any?> {
-        val size = r.readCompressedUInt32().toInt()
+        val size = r.checkCount(r.readCompressedUInt32().toInt(), 1)
         val map = HashMap<Any?, Any?>(size)
         for (i in 0 until size) {
             val k = if (keyType == 0) readValue(r, r.readByte()) else readValue(r, keyType)
@@ -315,7 +326,7 @@ object Protocol18Decoder {
 
     private fun readDictionaryArray(r: Reader): List<Map<Any?, Any?>> {
         val (kt, vt) = readDictionaryHeader(r)
-        val len = r.readCompressedUInt32().toInt()
+        val len = r.checkCount(r.readCompressedUInt32().toInt(), 1)
         return List(len) { readDictionaryElements(r, kt, vt) }
     }
 }
