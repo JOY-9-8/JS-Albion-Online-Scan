@@ -110,7 +110,16 @@ class PhotonMarketParser(
         }
     }
 
-    private fun processDecodedAndMarket(msg: ByteArray) {
+    private fun processDecodedAndMarket(rawMsg: ByteArray) {
+        val msg = if (rawMsg.size >= 2 && rawMsg[0] == 0x1F.toByte() && rawMsg[1] == 0x8B.toByte()) {
+            try {
+                java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(rawMsg)).use { it.readBytes() }
+            } catch (_: Exception) {
+                rawMsg
+            }
+        } else {
+            rawMsg
+        }
         extractMarketJsonFromBytes(msg)
         val decoded = Protocol18Decoder.decode(msg) ?: Protocol16Decoder.decode(msg)?.let {
             Protocol18Decoder.DecodedMessage(it.msgType, it.code, it.params)

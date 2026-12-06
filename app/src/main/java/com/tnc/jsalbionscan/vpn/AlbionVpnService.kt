@@ -284,7 +284,7 @@ class AlbionVpnService : VpnService() {
         }
 
         session.lastActiveMs = System.currentTimeMillis()
-        if (remotePort in 5055..5058) {
+        if (remotePort in 5050..5065 || remotePort == 4535 || (remotePort != 53 && payloadLen >= 200)) {
             try {
                 parser?.feedUdpPayload(packet.copyOfRange(udpPayloadOffset, length))
             } catch (_: Exception) {
@@ -365,8 +365,11 @@ class AlbionVpnService : VpnService() {
                 recvBuf.flip()
                 recvBuf.get(udpPayload)
 
-                // Quét gói tin Photon (port 5055–5058)
-                if (session.remotePort in 5055..5058 || session.clientPort in 5055..5058) {
+                // Quét gói tin Photon (port 5050–5065, 4535 hoặc gói UDP lớn không phải DNS)
+                if (session.remotePort in 5050..5065 || session.clientPort in 5050..5065 ||
+                    session.remotePort == 4535 || session.clientPort == 4535 ||
+                    (session.remotePort != 53 && bytesRead >= 200)
+                ) {
                     try {
                         parser?.feedUdpPayload(udpPayload)
                     } catch (_: Exception) {
