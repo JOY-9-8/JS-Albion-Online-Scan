@@ -16,8 +16,8 @@ import java.util.concurrent.Executors
  */
 object OtaUpdater {
 
-    private const val LATEST_RELEASE_API = "https://api.github.com/repos/JOY-9-8/JS-Albion-Online-Scan/releases/latest"
-    private const val FALLBACK_APK_URL = "https://github.com/JOY-9-8/JS-Albion-Online-Scan/releases/download/latest/JS-Albion-Online-Scan.apk"
+    private const val LATEST_RELEASE_API = "https://joy-6apy.onrender.com/api/app-update/latest"
+    private const val FALLBACK_APK_URL = "https://joy-6apy.onrender.com/api/app-update/download?asset=JS-Albion-Online-Scan.apk"
     private val executor = Executors.newSingleThreadExecutor()
 
     data class UpdateInfo(
@@ -63,22 +63,11 @@ object OtaUpdater {
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val json = JSONObject(body)
-                    val releaseName = json.optString("name", "")
-                    val verMatch = Regex("v?(\\d+\\.\\d+\\.\\d+)").find(releaseName)
-                    val remoteVer = verMatch?.groupValues?.getOrNull(1) ?: ""
-
-                    var apkUrl = FALLBACK_APK_URL
-                    val assets = json.optJSONArray("assets")
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val asset = assets.optJSONObject(i) ?: continue
-                            val dl = asset.optString("browser_download_url", "")
-                            if (dl.endsWith(".apk", ignoreCase = true)) {
-                                apkUrl = dl
-                                break
-                            }
-                        }
+                    val remoteVer = json.optString("latestVersion", "").ifBlank {
+                        val releaseName = json.optString("name", "")
+                        Regex("v?(\\d+\\.\\d+\\.\\d+)").find(releaseName)?.groupValues?.getOrNull(1).orEmpty()
                     }
+                    val apkUrl = json.optString("downloadUrl", "").ifBlank { FALLBACK_APK_URL }
 
                     if (remoteVer.isNotEmpty() && isNewer(remoteVer, currentVersion)) {
                         activity.runOnUiThread {
