@@ -25,10 +25,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.channels.DatagramChannel
+import java.nio.channels.SelectableChannel
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadPoolExecutor
@@ -69,7 +71,21 @@ class AlbionVpnService : VpnService() {
     private var selector: Selector? = null
     private var tunOutStream: FileOutputStream? = null
     private val udpSessions = ConcurrentHashMap<String, UdpSession>()
+    private val pendingSelectorTasks = ConcurrentLinkedQueue<Runnable>()
     private val tunWriteLock = Any()
+
+    private fun registerOnSelector(channel: SelectableChannel, ops: Int, attachment: Any) {
+        val sel = selector ?: return
+        pendingSelectorTasks.add(Runnable {
+            try {
+                if (sel.isOpen && channel.isOpen) {
+                    channel.register(sel, ops, attachment)
+                }
+            } catch (_: Exception) {
+            }
+        })
+        sel.wakeup()
+    }
 
     @Volatile
     private var running = false
@@ -172,6 +188,7 @@ class AlbionVpnService : VpnService() {
         tcpForwarder = TcpForwarder(
             protectSocket = { socket -> protect(socket) },
             selector = sel,
+            registerOnSelector = { ch, ops, att -> registerOnSelector(ch, ops, att) },
             writeToTun = { pkt -> writePacketToTun(pkt) }
         )
 
@@ -330,11 +347,11 @@ class AlbionVpnService : VpnService() {
             val channel = DatagramChannel.open()
             protect(channel.socket())
             channel.configureBlocking(false)
+            channel.socket().receiveBufferSize = 65536
+            channel.socket().sendBufferSize = 65536
             channel.connect(InetSocketAddress(InetAddress.getByAddress(remoteIp), remotePort))
             val session = UdpSession(channel, clientIp, clientPort, remoteIp, remotePort)
-            val sel = selector ?: return null
-            sel.wakeup()
-            channel.register(sel, SelectionKey.OP_READ, session)
+            registerOnSelector(channel, SelectionKey.OP_READ, session)
             session
         } catch (_: Exception) {
             null
@@ -345,6 +362,10 @@ class AlbionVpnService : VpnService() {
         val recvBuf = ByteBuffer.allocate(32767)
 
         while (running) {
+            while (true) {
+                val task = pendingSelectorTasks.poll() ?: break
+                task.run()
+            }
             val sel = selector ?: break
             val ready = try {
                 sel.select(500L)

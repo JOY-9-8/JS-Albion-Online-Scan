@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class TcpForwarder(
     private val protectSocket: (java.net.Socket) -> Boolean,
     private val selector: Selector,
+    private val registerOnSelector: (java.nio.channels.SelectableChannel, Int, Any) -> Unit,
     private val writeToTun: (ByteArray) -> Unit
 ) {
     companion object {
@@ -113,8 +114,32 @@ class TcpForwarder(
         }
 
         if (payloadLen > 0) {
+            val expectedSeq = session.clientSeq
+            val nextSeq = (seqNum + payloadLen.toLong()) and 0xFFFFFFFFL
+            val diff = ((seqNum - expectedSeq) and 0xFFFFFFFFL)
+            // Retransmission / duplicate (seqNum < expectedSeq): just re-ACK, do NOT duplicate data into socket
+            if (diff != 0L && diff > 0x7FFFFFFFL) {
+                writeToTun(
+                    buildIpv4TcpPacket(
+                        srcIp = session.remoteIp,
+                        srcPort = session.remotePort,
+                        dstIp = session.clientIp,
+                        dstPort = session.clientPort,
+                        seq = session.serverSeq,
+                        ack = session.clientSeq,
+                        flags = FLAG_ACK,
+                        payload = ByteArray(0)
+                    )
+                )
+                return
+            }
+            // Out-of-order future packet: ignore so client retransmits in order
+            if (seqNum != expectedSeq) {
+                return
+            }
+
             val data = packet.copyOfRange(payloadOffset, payloadOffset + payloadLen)
-            session.clientSeq = (seqNum + payloadLen.toLong()) and 0xFFFFFFFFL
+            session.clientSeq = nextSeq
             // Gửi ACK xác nhận đã nhận dữ liệu từ client
             writeToTun(
                 buildIpv4TcpPacket(
@@ -150,6 +175,8 @@ class TcpForwarder(
             protectSocket(channel.socket())
             channel.configureBlocking(false)
             channel.socket().tcpNoDelay = true
+            channel.socket().receiveBufferSize = 65536
+            channel.socket().sendBufferSize = 65536
 
             val initServerSeq = (initialSeqCounter + 1000L) and 0xFFFFFFFFL
             initialSeqCounter = initServerSeq
@@ -167,12 +194,11 @@ class TcpForwarder(
             sessions[key] = session
 
             val connected = channel.connect(InetSocketAddress(InetAddress.getByAddress(remoteIp), remotePort))
-            selector.wakeup()
             if (connected) {
                 onSessionConnected(session)
-                channel.register(selector, SelectionKey.OP_READ, session)
+                registerOnSelector(channel, SelectionKey.OP_READ, session)
             } else {
-                channel.register(selector, SelectionKey.OP_CONNECT, session)
+                registerOnSelector(channel, SelectionKey.OP_CONNECT, session)
             }
         } catch (_: Exception) {
             closeSession(key, sendRst = true)
