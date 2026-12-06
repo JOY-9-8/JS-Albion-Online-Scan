@@ -71,21 +71,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNextDay: TextView
     private lateinit var historyItemsContainer: LinearLayout
 
-    private lateinit var spFlipBuyCity: Spinner
-    private lateinit var spFlipSellCity: Spinner
-    private lateinit var spFlipSort: Spinner
-    private lateinit var btnScanFlip: TextView
-    private lateinit var txtFlipStatus: TextView
-    private lateinit var flipResultsContainer: LinearLayout
-
     private val numFmt = NumberFormat.getNumberInstance(Locale.US)
-    private val flipExecutor = Executors.newSingleThreadExecutor()
     private var selectedHistoryIndex = 0
     private var lastHistoryItemsSig = ""
-
-    private val buyCities = listOf("Bridgewatch", "Fort Sterling", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien")
-    private val sellCities = listOf("Fort Sterling", "Bridgewatch", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien", "Black Market")
-    private val sortOptions = listOf("💰 Giá cao đến thấp", "⏱️ Thời gian mới update gần nhất")
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -137,13 +125,6 @@ class MainActivity : AppCompatActivity() {
         btnNextDay = findViewById(R.id.btnNextDay)
         historyItemsContainer = findViewById(R.id.historyItemsContainer)
 
-        spFlipBuyCity = findViewById(R.id.spFlipBuyCity)
-        spFlipSellCity = findViewById(R.id.spFlipSellCity)
-        spFlipSort = findViewById(R.id.spFlipSort)
-        btnScanFlip = findViewById(R.id.btnScanFlip)
-        txtFlipStatus = findViewById(R.id.txtFlipStatus)
-        flipResultsContainer = findViewById(R.id.flipResultsContainer)
-
         AuthManager.init(this)
         val (rem, savedUser, savedPass) = AuthManager.getRememberedCredentials(this)
         chkRememberMe.isChecked = rem
@@ -153,7 +134,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupAuthActions()
-        setupFlipSection()
         renderAuthState()
 
         if (AuthManager.currentState.loggedIn) {
@@ -353,146 +333,6 @@ class MainActivity : AppCompatActivity() {
             }
             layoutExpiredActions.visibility = View.VISIBLE
         }
-    }
-
-    private fun setupFlipSection() {
-        val adapterBuy = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, buyCities)
-        val adapterSell = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, sellCities)
-        val adapterSort = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, sortOptions)
-        spFlipBuyCity.adapter = adapterBuy
-        spFlipSellCity.adapter = adapterSell
-        spFlipSort.adapter = adapterSort
-        spFlipBuyCity.setSelection(buyCities.indexOf("Thetford").coerceAtLeast(0))
-        spFlipSellCity.setSelection(sellCities.indexOf("Fort Sterling").coerceAtLeast(0))
-
-        btnScanFlip.setOnClickListener {
-            val bCity = spFlipBuyCity.selectedItem?.toString() ?: "Thetford"
-            val sCity = spFlipSellCity.selectedItem?.toString() ?: "Fort Sterling"
-            if (bCity == sCity) {
-                Toast.makeText(this, "Vui lòng chọn 2 thành phố khác nhau!", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val sortKey = if (spFlipSort.selectedItemPosition == 1) "newest" else "profit_desc"
-            btnScanFlip.isEnabled = false
-            txtFlipStatus.text = "⏳ Đang tải giá mới nhất từ $bCity → $sCity..."
-            flipResultsContainer.removeAllViews()
-
-            flipExecutor.execute {
-                try {
-                    val url = "https://joy-6apy.onrender.com/api/albion-flip?buyCity=${URLEncoder.encode(bCity, "UTF-8")}&sellCity=${URLEncoder.encode(sCity, "UTF-8")}&sort=$sortKey"
-                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 12000
-                        readTimeout = 15000
-                        setRequestProperty("x-api-key", "0634278")
-                    }
-                    val code = conn.responseCode
-                    val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    conn.disconnect()
-                    val json = JSONObject(body)
-                    val arr = json.optJSONArray("items")
-                    runOnUiThread {
-                        btnScanFlip.isEnabled = true
-                        if (code !in 200..299 || arr == null) {
-                            txtFlipStatus.text = "⚠️ Lỗi tải Flip (HTTP $code)."
-                            return@runOnUiThread
-                        }
-                        txtFlipStatus.text = "✅ Tìm thấy ${arr.length()} món: Mua $bCity → Bán $sCity"
-                        flipResultsContainer.removeAllViews()
-                        val maxShow = minOf(arr.length(), 30)
-                        for (i in 0 until maxShow) {
-                            val it = arr.optJSONObject(i) ?: continue
-                            flipResultsContainer.addView(buildFlipRow(it))
-                        }
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        btnScanFlip.isEnabled = true
-                        txtFlipStatus.text = "⚠️ Lỗi mạng: ${e.message ?: "timeout"}"
-                    }
-                }
-            }
-        }
-    }
-
-    private fun formatAgeShort(ms: Long): String {
-        if (ms <= 0L) return "chưa rõ"
-        val diffMin = ((System.currentTimeMillis() - ms).coerceAtLeast(0L)) / 60_000L
-        return when {
-            diffMin < 60L -> "${diffMin}p trước"
-            diffMin < 48L * 60L -> "${diffMin / 60L}h trước"
-            else -> "${diffMin / (24L * 60L)}d trước"
-        }
-    }
-
-    private fun buildFlipRow(obj: JSONObject): View {
-        val itemId = obj.optString("itemId", "")
-        val label = obj.optString("label", itemId)
-        val bCity = obj.optString("buyCity", "")
-        val sCity = obj.optString("sellCity", "")
-        val bSell = obj.optLong("buySellPrice", 0L)
-        val bBuy = obj.optLong("buyBuyPrice", 0L)
-        val sBuy = obj.optLong("sellBuyPrice", 0L)
-        val sSell = obj.optLong("sellSellPrice", 0L)
-        val profit = obj.optLong("profit", 0L)
-        val roi = obj.optDouble("roi", 0.0)
-        val bSrc = if (obj.optString("buySource") == "tnc_live") "JS Scan" else "AODP"
-        val sSrc = if (obj.optString("sellSource") == "tnc_live") "JS Scan" else "AODP"
-        val bAge = formatAgeShort(obj.optLong("buyDateMs", 0L))
-        val sAge = formatAgeShort(obj.optLong("sellDateMs", 0L))
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 12, 16, 12)
-            setBackgroundResource(R.drawable.bg_stat_tile)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 8 }
-        }
-        val iv = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(68, 68).apply { marginEnd = 12 }
-        }
-        val bmp = ItemIconLoader.getOrLoad(this, itemId) {
-            runOnUiThread { ItemIconLoader.getCached(itemId)?.let { iv.setImageBitmap(it) } }
-        }
-        if (bmp != null) iv.setImageBitmap(bmp)
-
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val titleTv = TextView(this).apply {
-            text = label
-            setTextColor(Color.parseColor("#F3D77D"))
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val buyLine = "🛒 $bCity: Bán ${fmt(bSell)}${if (bBuy > 0L) " | Mua ${fmt(bBuy)}" else ""} ($bSrc · $bAge)"
-        val sellLine = "💰 $sCity: Mua ${if (sBuy > 0L) fmt(sBuy) else "--"}${if (sSell > 0L) " | Bán ${fmt(sSell)}" else ""} ($sSrc · $sAge)"
-        val profitSign = if (profit >= 0L) "+" else ""
-        val profitColor = if (profit >= 0L) "#4ADE80" else "#F87171"
-        val detailTv = TextView(this).apply {
-            text = "$buyLine\n$sellLine"
-            setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 11.2f
-        }
-        val profitTv = TextView(this).apply {
-            text = "Lãi ròng (mua bán → bán mua): $profitSign${fmt(profit)} Silver ($profitSign${String.format(Locale.US, "%.1f", roi)}%)"
-            setTextColor(Color.parseColor(profitColor))
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 11.5f
-        }
-        info.addView(titleTv)
-        info.addView(detailTv)
-        info.addView(profitTv)
-        card.addView(iv)
-        card.addView(info)
-        return card
     }
 
     private fun launchVpnService() {

@@ -178,7 +178,7 @@ class PhotonMarketParser(
         while (i < n) {
             val priceIdx = text.indexOf("UnitPriceSilver", i)
             if (priceIdx == -1) break
-            val start = text.lastIndexOf('{', priceIdx)
+            val start = text.lastIndexOf("{\"", priceIdx)
             val end = text.indexOf('}', priceIdx)
             if (end == -1) break
             i = end + 1
@@ -216,8 +216,7 @@ class PhotonMarketParser(
                     val prev = offersByKey[key] ?: Long.MAX_VALUE
                     if (silverPrice < prev) offersByKey[key] = silverPrice
                 }
-            } catch (e: Exception) {
-                ScanStats.log("⚠️ JSON chợ lỗi: ${e.message}")
+            } catch (_: Exception) {
             }
         }
 
