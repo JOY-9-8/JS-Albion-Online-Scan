@@ -88,11 +88,8 @@ class PhotonMarketParser(
             buf.int // reliableSeqNum
 
             if (cmdLength < 12 || cmdLength - 12 > buf.remaining()) {
-            if (payload.size >= 400) {
-                ScanStats.log("📡 UDP lớn (${payload.size}B) cmd=$cmdType len=$cmdLength rem=${buf.remaining()}")
+                break
             }
-            break
-        }
             val bodyLen = cmdLength - 12
 
             when (cmdType) {
@@ -127,9 +124,6 @@ class PhotonMarketParser(
                     }
                 }
                 else -> {
-                    if (bodyLen >= 200) {
-                        ScanStats.log("📡 Photon cmdType=$cmdType body=$bodyLen")
-                    }
                     buf.position(buf.position() + bodyLen)
                 }
             }
