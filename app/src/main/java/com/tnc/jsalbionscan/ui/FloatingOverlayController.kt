@@ -854,7 +854,11 @@ class FloatingOverlayController(
         val sig = buildString {
             append("CHK:${uiScale}:P:")
             for (p in partyRoster) {
-                append("${p.name}|${p.role}|${p.itemPower};")
+                append("${p.name}|${p.role}|${p.itemPower}|")
+                for (u in p.equipmentUniqueNames) {
+                    append("$u#${ItemIconLoader.getCached(u) != null},")
+                }
+                append(";")
             }
             append("L:")
             for (c in logs) {
@@ -873,17 +877,21 @@ class FloatingOverlayController(
         container.removeAllViews()
         if (partyRoster.isNotEmpty()) {
             container.addView(createSectionHeader("👥 Party (${partyRoster.size}):"))
+            val pIconSize = sdp(22).coerceIn(dp(18), dp(26))
             for (p in partyRoster) {
                 val ipStr = if (p.itemPower > 0) "⚡ ${fmt(p.itemPower.toLong())} IP" else "⚡ -- IP"
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
                     setPadding(dp(7), dp(5), dp(7), dp(5))
                     background = roundedBg("#990F172A", 7, "#1E293B")
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = dp(3) }
+                }
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                 }
                 val nameTv = TextView(context).apply {
                     text = "👤 ${p.name} · ${p.role}"
@@ -902,7 +910,38 @@ class FloatingOverlayController(
                 }
                 row.addView(nameTv)
                 row.addView(ipTv)
-                container.addView(row)
+                card.addView(row)
+
+                if (p.equipmentUniqueNames.isNotEmpty()) {
+                    val iconScroll = HorizontalScrollView(context).apply {
+                        isHorizontalScrollBarEnabled = false
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(3) }
+                    }
+                    val iconRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    for (uid in p.equipmentUniqueNames) {
+                        val iv = ImageView(context).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            layoutParams = LinearLayout.LayoutParams(pIconSize, pIconSize).apply { rightMargin = dp(3) }
+                        }
+                        val bmp = ItemIconLoader.getOrLoad(context, uid) {
+                            mainHandler.post {
+                                lastItemsSignature = ""
+                                updateUi()
+                            }
+                        }
+                        if (bmp != null) iv.setImageBitmap(bmp) else iv.background = roundedBg("#1E293B", 4, "#334155")
+                        iconRow.addView(iv)
+                    }
+                    iconScroll.addView(iconRow)
+                    card.addView(iconScroll)
+                }
+                container.addView(card)
             }
         }
         if (logs.isEmpty()) return
@@ -1084,31 +1123,85 @@ class FloatingOverlayController(
         lastItemsSignature = sig
 
         container.removeAllViews()
-        if (selfLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("🎒 Tôi đã loot (${selfLogs.size}):", addTopSpace = true))
-            for (it in selfLogs) {
-                val srcSuffix = if (it.source.isNotBlank()) " · ${it.source}" else ""
-                container.addView(
-                    createItemRow(
-                        uniqueName = it.uniqueName,
-                        label = "[${it.timeText}] ${it.itemName}$srcSuffix",
-                        subLabel = "×${it.quantity}"
-                    )
-                )
-            }
+        val allLoot = ArrayList<SessionTracker.LootEntry>(selfLogs.size + otherLogs.size).apply {
+            addAll(selfLogs)
+            addAll(otherLogs)
         }
-        if (otherLogs.isNotEmpty()) {
-            container.addView(createSectionHeader("👥 Mọi người loot (${otherLogs.size}):", addTopSpace = true))
-            for (it in otherLogs) {
-                val srcSuffix = if (it.source.isNotBlank()) " (${it.source})" else ""
-                container.addView(
-                    createItemRow(
-                        uniqueName = it.uniqueName,
-                        label = "[${it.timeText}] ${it.looter} ← ${it.itemName}$srcSuffix",
-                        subLabel = "×${it.quantity}"
-                    )
-                )
+        val grouped = LinkedHashMap<String, MutableList<SessionTracker.LootEntry>>()
+        for (it in allLoot) {
+            grouped.getOrPut(it.looter.ifBlank { "Tôi" }) { ArrayList() }.add(it)
+        }
+        val totalAllQty = allLoot.sumOf { it.quantity }
+        container.addView(createSectionHeader("🎒 Loot (Tổng: ${fmt(totalAllQty.toLong())} món):", addTopSpace = true))
+        val iconSz = sdp(26).coerceIn(dp(22), dp(32))
+        for ((looterName, entries) in grouped) {
+            val looterTotal = entries.sumOf { it.quantity }
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                background = roundedBg("#990F172A", 7, "#1E293B")
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
             }
+            val headTv = TextView(context).apply {
+                text = "$looterName (Tổng: ${fmt(looterTotal.toLong())} món):"
+                setTextColor(Color.parseColor("#F3D77D"))
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = sp(10.5f)
+            }
+            box.addView(headTv)
+            val hScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val mergedItems = LinkedHashMap<String, Int>()
+            for (e in entries) {
+                val key = e.uniqueName.ifBlank { e.itemName }
+                mergedItems[key] = (mergedItems[key] ?: 0) + e.quantity
+            }
+            for ((uid, qty) in mergedItems) {
+                val tile = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { rightMargin = dp(6) }
+                }
+                val iv = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(iconSz, iconSz)
+                }
+                val bmp = if (uid.contains("_")) ItemIconLoader.getOrLoad(context, uid) {
+                    mainHandler.post {
+                        lastItemsSignature = ""
+                        updateUi()
+                    }
+                } else null
+                if (bmp != null) iv.setImageBitmap(bmp) else iv.background = roundedBg("#1E293B", 4, "#334155")
+                val qtyTv = TextView(context).apply {
+                    text = "x$qty"
+                    setTextColor(Color.parseColor("#4ADE80"))
+                    textSize = sp(9.2f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                }
+                tile.addView(iv)
+                tile.addView(qtyTv)
+                row.addView(tile)
+            }
+            hScroll.addView(row)
+            box.addView(hScroll)
+            container.addView(box)
         }
     }
 
@@ -1228,20 +1321,22 @@ class FloatingOverlayController(
         val totalDmg = list.sumOf { it.damage }.coerceAtLeast(1L)
         val totalHeal = list.sumOf { it.healing }
         val timeText = String.format("%02d:%02d", combatSec / 60L, combatSec % 60L)
-        val title = if (party.isNotEmpty()) "⚔️DPS PARTY" else "⚔️DPS METER"
+        val title = if (party.isNotEmpty()) "DPS PARTY" else "DPS METER"
 
         val sb = StringBuilder()
         sb.appendLine(title)
-        sb.appendLine("⏱️ Time: $timeText")
+        sb.appendLine("Time: $timeText")
         list.forEach { m ->
+            val role = SessionTracker.getPlayerRolePlain(m.name)
             val dps = m.damage / combatSec
             val hps = m.healing / combatSec
             val pct = (m.damage * 100L) / totalDmg
-            val healTag = if (m.healing > 0L) " | 💚 ${fmt(m.healing)} (${fmt(hps)}/s)" else ""
-            sb.appendLine("${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
+            val healTag = if (m.healing > 0L) " | Heal: ${fmt(m.healing)} (${fmt(hps)}/s)" else ""
+            sb.appendLine("${m.name}: $role - ${fmt(m.damage)} (${fmt(dps)}/s | $pct%)$healTag")
         }
-        val totalHealTag = if (totalHeal > 0L) " | 💚 Tổng Heal: ${fmt(totalHeal)}" else ""
-        sb.append("📊 Tổng Dame: ${fmt(list.sumOf { it.damage })} (${fmt(list.sumOf { it.damage } / combatSec)}/s)$totalHealTag")
+        val totalDmgSum = list.sumOf { it.damage }
+        val totalHealTag = if (totalHeal > 0L) " | Heal Total: ${fmt(totalHeal)}" else ""
+        sb.append("Dame Total: ${fmt(totalDmgSum)} (${fmt(totalDmgSum / combatSec)}/s)$totalHealTag")
 
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText("DPS Meter Report", sb.toString()))
@@ -1266,8 +1361,8 @@ class FloatingOverlayController(
         if (objectives.isNotEmpty()) {
             val nowMs = System.currentTimeMillis()
             sb.appendLine()
-            sb.appendLine("⚡ SỰ KIỆN TRONG MAP NÀY:")
-            for (obj in objectives.take(6)) {
+            sb.appendLine("⚡ SỰ KIỆN TRONG MAP NÀY (${objectives.size}):")
+            for (obj in objectives.take(20)) {
                 val timeStr = if (obj.unlockAtMs > nowMs) {
                     val remSec = (obj.unlockAtMs - nowMs) / 1000L
                     String.format("mở sau %02d:%02d", remSec / 60L, remSec % 60L)

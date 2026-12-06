@@ -500,8 +500,8 @@ public final class MapRepository {
         }
         if !objs.isEmpty {
             lines.append("")
-            lines.append("⚡ SỰ KIỆN TRONG MAP NÀY:")
-            for o in objs.prefix(6) {
+            lines.append("⚡ SỰ KIỆN TRONG MAP NÀY (\(objs.count)):")
+            for o in objs.prefix(20) {
                 let timeStr: String
                 if o.unlockAtMs > nowForObj {
                     let remSec = (o.unlockAtMs - nowForObj) / 1000

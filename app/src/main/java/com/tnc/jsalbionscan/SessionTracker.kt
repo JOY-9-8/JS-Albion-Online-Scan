@@ -79,7 +79,8 @@ object SessionTracker {
     data class PartyRosterEntry(
         val name: String,
         val role: String,
-        val itemPower: Int
+        val itemPower: Int,
+        val equipmentUniqueNames: List<String> = emptyList()
     )
 
     data class QuickCheckAlert(
@@ -509,6 +510,37 @@ object SessionTracker {
         }
     }
 
+    fun inferPlainRoleFromWeapon(weaponUniqueName: String?): String {
+        val u = weaponUniqueName?.uppercase().orEmpty()
+        if (u.isEmpty()) return "DPS"
+        return when {
+            u.contains("HOLY") || u.contains("NATURESTAFF") -> "Heal"
+            u.contains("MACE") || u.contains("HAMMER") || u.contains("QUARTERSTAFF") || u.contains("INCUBUS") -> "Tank"
+            u.contains("ARCANE") || u.contains("ENIGMATIC") || u.contains("LOCUS") || u.contains("CURSE") || u.contains("DAMNATION") -> "Supp"
+            else -> "DPS"
+        }
+    }
+
+    fun getPlayerRolePlain(playerName: String): String {
+        val guid = playerProfilesByGuid.entries.firstOrNull { it.value.name.equals(playerName, ignoreCase = true) }?.key
+        val weapon = guid?.let { playerEquipByGuid[it]?.firstOrNull() }
+        return inferPlainRoleFromWeapon(weapon)
+    }
+
+    private fun estimateIpFromEquip(eq: List<String>): Int {
+        if (eq.isEmpty()) return 0
+        var sum = 0
+        var cnt = 0
+        for (uid in eq.take(6)) {
+            val m = Regex("^T(\\d)_.*?(?:@(\\d))?$").find(uid.uppercase()) ?: continue
+            val tier = m.groupValues[1].toIntOrNull() ?: continue
+            val ench = m.groupValues[2].toIntOrNull() ?: 0
+            sum += (tier + 3) * 100 + ench * 100 + 150
+            cnt++
+        }
+        return if (cnt > 0) sum / cnt else 0
+    }
+
     fun getPartyRoster(limit: Int = 12): List<PartyRosterEntry> {
         val names = LinkedHashSet<String>()
         if (selfName.isNotEmpty()) names.add(selfName)
@@ -516,9 +548,11 @@ object SessionTracker {
         val out = ArrayList<PartyRosterEntry>()
         for (n in names.take(limit)) {
             val guid = playerProfilesByGuid.entries.firstOrNull { it.value.name.equals(n, ignoreCase = true) }?.key
-            val weapon = guid?.let { playerEquipByGuid[it]?.firstOrNull() }
-            val ip = guid?.let { playerIpByGuid[it] } ?: 0
-            out.add(PartyRosterEntry(n, inferRoleFromWeapon(weapon), ip))
+            val eq = guid?.let { playerEquipByGuid[it] }.orEmpty()
+            val weapon = eq.firstOrNull()
+            val exactIp = guid?.let { playerIpByGuid[it] } ?: 0
+            val ip = if (exactIp > 0) exactIp else estimateIpFromEquip(eq)
+            out.add(PartyRosterEntry(n, inferRoleFromWeapon(weapon), ip, eq))
         }
         return out
     }
@@ -553,17 +587,37 @@ object SessionTracker {
     fun getOtherLootLog(limit: Int = 25): List<LootEntry> = lootLog.filter { !it.isSelf }.take(limit)
 
     fun getPartyCombatMembers(limit: Int = 5): List<CombatMemberStats> {
-        return combatStats.values
-            .filter { it.isParty && (it.damage > 0L || it.healing > 0L) }
-            .sortedByDescending { it.damage + it.healing }
-            .take(limit)
+        val merged = LinkedHashMap<String, CombatMemberStats>()
+        for (m in combatStats.values) {
+            if (!m.isParty || (m.damage <= 0L && m.healing <= 0L)) continue
+            val key = m.name.trim().lowercase()
+            val prev = merged[key]
+            if (prev == null) {
+                merged[key] = m.copy()
+            } else {
+                prev.damage += m.damage
+                prev.healing += m.healing
+            }
+        }
+        return merged.values.sortedByDescending { it.damage + it.healing }.take(limit)
     }
 
     fun getOtherCombatMembers(limit: Int = 5): List<CombatMemberStats> {
-        return combatStats.values
-            .filter { !it.isParty && (it.damage > 0L || it.healing > 0L) }
-            .sortedByDescending { it.damage + it.healing }
-            .take(limit)
+        val partyKeys = combatStats.values.filter { it.isParty }.map { it.name.trim().lowercase() }.toSet()
+        val merged = LinkedHashMap<String, CombatMemberStats>()
+        for (m in combatStats.values) {
+            if (m.isParty || (m.damage <= 0L && m.healing <= 0L)) continue
+            val key = m.name.trim().lowercase()
+            if (partyKeys.contains(key)) continue
+            val prev = merged[key]
+            if (prev == null) {
+                merged[key] = m.copy()
+            } else {
+                prev.damage += m.damage
+                prev.healing += m.healing
+            }
+        }
+        return merged.values.sortedByDescending { it.damage + it.healing }.take(limit)
     }
 
     fun getTopDamageMembers(limit: Int = 8): List<CombatMemberStats> {
@@ -655,6 +709,7 @@ object SessionTracker {
 
         val cachedUnit = ItemRepository.getCachedPrice(uniqueName)
         DailyStatsRepository.addGather(quantity, cachedUnit * quantity)
+        DailyStatsRepository.addGatherItem(uniqueName, displayName, quantity)
 
         if (entry != null) {
             ItemRepository.fetchEstimatedPriceAsync(entry.uniqueName) {
@@ -1182,6 +1237,7 @@ object SessionTracker {
         if (eq.isNotEmpty()) playerEquipByGuid[guidHex] = eq
         val sp = resolveActiveSpellUniqueNames(findSpellArray(p, 7, 2))
         if (sp.isNotEmpty()) playerSpellsByGuid[guidHex] = sp
+        ScanStats.notifyListeners()
     }
 
     private fun findSpellArray(p: Map<Int, Any?>, preferredKey: Int, equipKey: Int): List<Int> {
@@ -1805,6 +1861,7 @@ object SessionTracker {
         if (isSelf) {
             currentFarmRun?.let { it.lootCount += quantity.coerceAtLeast(1) }
             DailyStatsRepository.addLoot(quantity.coerceAtLeast(1).toLong())
+            DailyStatsRepository.addLootItem(uniqueName, itemName, quantity.coerceAtLeast(1).toLong())
         }
         ScanStats.notifyListeners()
     }

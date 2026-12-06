@@ -207,6 +207,27 @@ object ItemRepository {
                     }
                 }
                 conn.disconnect()
+
+                // Nếu vẫn chưa có giá hoặc cần bổ sung từ dữ liệu Tool JOY
+                val curAfter = priceCache[uniqueName]
+                if (curAfter == null || curAfter.price <= 0L) {
+                    val joyUrl = "https://joy-6apy.onrender.com/api/albion-price?item_id=$encodedId"
+                    val jConn = (URL(joyUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                    }
+                    if (jConn.responseCode in 200..299) {
+                        val jText = jConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val jObj = org.json.JSONObject(jText)
+                        val jPrice = jObj.optLong("price", 0L)
+                        if (jPrice > 0L) {
+                            priceCache[uniqueName] = CachedPrice(jPrice, System.currentTimeMillis(), isFromMarket = false)
+                            onUpdated()
+                        }
+                    }
+                    jConn.disconnect()
+                }
             } catch (_: Exception) {
             } finally {
                 inFlightPrices.remove(uniqueName)

@@ -28,13 +28,19 @@ class PhotonMarketParser(
     private val locationIdToCity = mapOf(
         "0007" to "Thetford",
         "7" to "Thetford",
+        "0301" to "Thetford",
         "1002" to "Lymhurst",
+        "1301" to "Lymhurst",
         "2004" to "Bridgewatch",
+        "2301" to "Bridgewatch",
         "3003" to "Black Market",
         "3005" to "Caerleon",
         "3008" to "Martlock",
+        "3301" to "Martlock",
         "4002" to "Fort Sterling",
-        "5003" to "Brecilien"
+        "4301" to "Fort Sterling",
+        "5003" to "Brecilien",
+        "5000" to "Brecilien"
     )
 
     fun feedUdpPayload(payload: ByteArray) {
@@ -166,7 +172,7 @@ class PhotonMarketParser(
                 val obj = JSONObject(slice)
                 val itemId = obj.optString("ItemTypeId", "").trim()
                 val quality = obj.optInt("QualityLevel", 1)
-                if (itemId.isEmpty() || quality != 1) continue
+                if (itemId.isEmpty() || quality !in 0..1) continue
 
                 val rawPrice = obj.optLong("UnitPriceSilver", 0L)
                 val silverPrice = if (rawPrice >= 10_000L) rawPrice / 10_000L else rawPrice

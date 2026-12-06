@@ -236,15 +236,15 @@ function buildPartyDpsReport(s){
   const sec=Math.max(1,s.combatSeconds||1);
   const mm=String(Math.floor(sec/60)).padStart(2,'0');
   const ss=String(sec%60).padStart(2,'0');
-  const title=party.length?'⚔️DPS PARTY':'⚔️DPS METER';
-  const lines=[title,`⏱️ Time: ${mm}:${ss}`];
+  const title=party.length?'DPS PARTY':'DPS METER';
+  const lines=[title,`Time: ${mm}:${ss}`];
   list.forEach(m=>{
     const pct=Math.floor(((m.damage||0)*100)/totalDmg);
-    const heal=m.healing>0?` | 💚 ${fmt(m.healing)} (${fmt(m.hps)}/s)`:'';
-    lines.push(`${m.name}: ⚔️ ${fmt(m.damage)} (${fmt(m.dps)}/s · ${pct}%)${heal}`);
+    const heal=m.healing>0?` | Heal: ${fmt(m.healing)} (${fmt(m.hps)}/s)`:'';
+    lines.push(`${m.name}: ${m.role||'DPS'} - ${fmt(m.damage)} (${fmt(m.dps)}/s | ${pct}%)${heal}`);
   });
-  const healSum=totalHeal>0?` | 💚 Tổng Heal: ${fmt(totalHeal)}`:'';
-  lines.push(`📊 Tổng Dame: ${fmt(list.reduce((a,m)=>a+(m.damage||0),0))} (${fmt(totalDps)}/s)${healSum}`);
+  const healSum=totalHeal>0?` | Heal Total: ${fmt(totalHeal)}`:'';
+  lines.push(`Dame Total: ${fmt(list.reduce((a,m)=>a+(m.damage||0),0))} (${fmt(totalDps)}/s)${healSum}`);
   return lines.join('\n');
 }
 async function copyPartyDps(){
@@ -288,7 +288,7 @@ async function tick(){
       `💵 Profit: ${fmt(s.gatherProfit)} Silver · 📈 ${fmt(s.gatherProfitPerHour)} Silver/h`;
     document.getElementById('map').textContent=s.mapSummaryText||'';
     const pr=s.partyRoster||[];
-    document.getElementById('partyRoster').innerHTML=pr.length?`<div style="color:#93C5FD;font-weight:700;margin-bottom:4px">👥 Party (${pr.length}):</div>`+pr.map(m=>`<div style="padding:4px 8px;background:#090D16;border-radius:6px;margin-bottom:4px;display:flex;justify-content:space-between"><span>👤 ${m.name} · ${m.roleLabel}</span><span style="color:#FDE047">⚡ ${m.itemPower>0?fmt(m.itemPower)+' IP':'-- IP'}</span></div>`).join(''):'';
+    document.getElementById('partyRoster').innerHTML=pr.length?`<div style="color:#93C5FD;font-weight:700;margin-bottom:4px">👥 Party (${pr.length}):</div>`+pr.map(m=>{const icons=(m.equipmentUniqueNames||[]).map(u=>`<img src="https://render.albiononline.com/v1/item/${encodeURIComponent(u)}.png?size=64" style="width:24px;height:24px;margin-right:3px;border-radius:4px;background:#090D16">`).join('');return `<div style="padding:5px 8px;background:#090D16;border-radius:6px;margin-bottom:4px"><div style="display:flex;justify-content:space-between"><span>👤 ${m.name} · ${m.roleLabel}</span><span style="color:#FDE047">⚡ ${m.itemPower>0?fmt(m.itemPower)+' IP':'-- IP'}</span></div>${icons?`<div style="margin-top:3px">${icons}</div>`:''}</div>`;}).join(''):'';
     const cl=s.checkLog||[];
     const cb=document.getElementById('btnCheckBot');
     if(cb){cb.textContent=s.checkBotEnabled?'🤖 Bot: ON':'🤖 Bot: OFF';cb.style.background=s.checkBotEnabled?'#15803D':'#334155';}

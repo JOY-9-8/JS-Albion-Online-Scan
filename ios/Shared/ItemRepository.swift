@@ -190,16 +190,34 @@ public final class ItemRepository {
             }
             let src = !sellCandidates.isEmpty ? sellCandidates : buyCandidates
             let top = src.sorted { $0.0 > $1.0 }.prefix(3).map { $0.1 }.sorted()
-            guard !top.isEmpty else { return }
-            let median = top[top.count / 2]
-            self.lock.lock()
-            let cur = self.priceCache[uniqueName]
-            if cur == nil || !cur!.isFromMarket {
-                self.priceCache[uniqueName] = CachedPrice(price: median, updatedAt: Date().timeIntervalSince1970, isFromMarket: false)
+            if !top.isEmpty {
+                let median = top[top.count / 2]
+                self.lock.lock()
+                let cur = self.priceCache[uniqueName]
+                if cur == nil || !cur!.isFromMarket {
+                    self.priceCache[uniqueName] = CachedPrice(price: median, updatedAt: Date().timeIntervalSince1970, isFromMarket: false)
+                    self.lock.unlock()
+                    onUpdated()
+                    return
+                }
                 self.lock.unlock()
-                onUpdated()
-            } else {
-                self.lock.unlock()
+            }
+            // Fallback sang dữ liệu Tool JOY nếu Albion Data trống
+            if let jUrl = URL(string: "https://joy-6apy.onrender.com/api/albion-price?item_id=\(encodedId)") {
+                URLSession.shared.dataTask(with: URLRequest(url: jUrl, timeoutInterval: 5)) { jData, _, _ in
+                    guard let jData = jData,
+                          let jObj = try? JSONSerialization.jsonObject(with: jData) as? [String: Any],
+                          let jPrice = (jObj["price"] as? NSNumber)?.int64Value, jPrice > 0 else { return }
+                    self.lock.lock()
+                    let cur = self.priceCache[uniqueName]
+                    if cur == nil || cur!.price <= 0 {
+                        self.priceCache[uniqueName] = CachedPrice(price: jPrice, updatedAt: Date().timeIntervalSince1970, isFromMarket: false)
+                        self.lock.unlock()
+                        onUpdated()
+                    } else {
+                        self.lock.unlock()
+                    }
+                }.resume()
             }
         }.resume()
     }

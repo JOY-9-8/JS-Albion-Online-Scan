@@ -30,6 +30,9 @@ object AuthManager {
     private const val KEY_EXPIRES = "auth_expires_ms"
     private const val KEY_TRIAL = "auth_is_trial"
     private const val KEY_BANNED = "auth_banned"
+    private const val KEY_REMEMBER = "auth_remember_me"
+    private const val KEY_SAVED_USER = "auth_saved_user"
+    private const val KEY_SAVED_PASS = "auth_saved_pass"
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -66,9 +69,73 @@ object AuthManager {
         }
     }
 
+    fun saveRememberedCredentials(context: Context, remember: Boolean, username: String, password: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        prefs.putBoolean(KEY_REMEMBER, remember)
+        if (remember) {
+            prefs.putString(KEY_SAVED_USER, username.trim())
+            prefs.putString(KEY_SAVED_PASS, password)
+        } else {
+            prefs.remove(KEY_SAVED_USER)
+            prefs.remove(KEY_SAVED_PASS)
+        }
+        prefs.apply()
+    }
+
+    fun getRememberedCredentials(context: Context): Triple<Boolean, String, String> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rem = prefs.getBoolean(KEY_REMEMBER, false)
+        val u = prefs.getString(KEY_SAVED_USER, "").orEmpty()
+        val p = prefs.getString(KEY_SAVED_PASS, "").orEmpty()
+        return Triple(rem, u, p)
+    }
+
+    fun forgotPassword(
+        context: Context,
+        username: String,
+        newPassword: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val body = JSONObject().apply {
+            put("username", username.trim())
+            put("newPassword", newPassword)
+            put("deviceId", getDeviceId(context))
+        }
+        val appCtx = context.applicationContext
+        executor.execute {
+            try {
+                val conn = (URL("$BASE_URL/forgot").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("x-api-key", API_KEY)
+                }
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                val json = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+                val ok = code in 200..299 && json.optBoolean("ok", false)
+                val msg = if (ok) json.optString("message", "Đã xử lý quên mật khẩu.") else json.optString("error", "Không thể xử lý (HTTP $code)")
+                mainHandler.post { onResult(ok, msg) }
+            } catch (_: Exception) {
+                mainHandler.post { onResult(false, "Lỗi kết nối mạng tới máy chủ.") }
+            }
+        }
+    }
+
     fun logout(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().clear().apply()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rem = prefs.getBoolean(KEY_REMEMBER, false)
+        val su = prefs.getString(KEY_SAVED_USER, "").orEmpty()
+        val sp = prefs.getString(KEY_SAVED_PASS, "").orEmpty()
+        prefs.edit().clear().apply()
+        if (rem) {
+            saveRememberedCredentials(context, true, su, sp)
+        }
         currentState = AuthState()
     }
 

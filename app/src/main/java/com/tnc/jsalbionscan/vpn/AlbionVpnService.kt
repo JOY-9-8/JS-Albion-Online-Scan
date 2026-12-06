@@ -125,11 +125,16 @@ class AlbionVpnService : VpnService() {
 
         val builder = Builder()
             .setSession("JS Albion Online Scan")
-            .setMtu(1500)
+            .setMtu(1400)
             .addAddress("10.111.0.2", 32)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("8.8.8.8")
             .addDnsServer("1.1.1.1")
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    allowBypass()
+                }
+            }
 
         // Chỉ định tuyến duy nhất gói tin của game Albion Online để không ảnh hưởng app khác
         try {

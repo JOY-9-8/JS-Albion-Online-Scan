@@ -847,6 +847,7 @@ public final class SessionTracker {
             if !eq.isEmpty { playerEquipByGuid[guidHex] = eq }
             let sp = resolveActiveSpellUniqueNames(findSpellArray(p, preferredKey: 7, equipKey: 2))
             if !sp.isEmpty { playerSpellsByGuid[guidHex] = sp }
+            saveSnapshotLocked(force: true)
         }
         lock.unlock()
     }
@@ -1121,6 +1122,38 @@ public final class SessionTracker {
         return "⚔️ DPS"
     }
 
+    private func inferPlainRoleFromWeapon(_ uid: String?) -> String {
+        guard let uid = uid, !uid.isEmpty else { return "DPS" }
+        let u = uid.uppercased()
+        if u.contains("HOLY") || u.contains("NATUR") { return "Heal" }
+        if u.contains("_MACE") || u.contains("_HAMMER") || u.contains("QUARTERSTAFF") || u.contains("SHAPESHIFTER_EARTH") { return "Tank" }
+        if u.contains("ARCANE") || u.contains("ENIGMATIC") || u.contains("LOCUS") || u.contains("OATHKEEPER") || u.contains("DAMNATION") || u.contains("SHADOWCALLER") { return "Supp" }
+        return "DPS"
+    }
+
+    private func estimateIpFromEquip(_ eq: [String]) -> Int {
+        guard !eq.isEmpty else { return 0 }
+        var sum = 0
+        var cnt = 0
+        for uid in eq.prefix(6) {
+            let u = uid.uppercased()
+            guard u.hasPrefix("T"), u.count >= 3, let tier = Int(String(Array(u)[1])) else { continue }
+            var ench = 0
+            if let atIdx = u.lastIndex(of: "@"), let eVal = Int(String(u[u.index(after: atIdx)...].prefix(1))) {
+                ench = eVal
+            }
+            sum += (tier + 3) * 100 + ench * 100 + 150
+            cnt += 1
+        }
+        return cnt > 0 ? (sum / cnt) : 0
+    }
+
+    private func getPlayerRolePlainLocked(_ name: String) -> String {
+        let guid = playerProfilesByGuid.first(where: { $0.value.name.caseInsensitiveCompare(name) == .orderedSame })?.key
+        let weapon = guid.flatMap { playerEquipByGuid[$0]?.first }
+        return inferPlainRoleFromWeapon(weapon)
+    }
+
     private func getPartyRosterLocked(limit: Int = 12) -> [PartyRosterSnapshot] {
         var seen = Set<String>()
         var result: [PartyRosterSnapshot] = []
@@ -1129,9 +1162,11 @@ public final class SessionTracker {
             let key = prof.name.lowercased()
             if seen.contains(key) { continue }
             seen.insert(key)
-            let weapon = playerEquipByGuid[g]?.first ?? ""
-            let ip = playerIpByGuid[g] ?? 0
-            result.append(PartyRosterSnapshot(name: prof.name, roleLabel: inferRoleFromWeapon(weapon), itemPower: ip, weaponUniqueName: weapon))
+            let eq = playerEquipByGuid[g] ?? []
+            let weapon = eq.first ?? ""
+            let exactIp = playerIpByGuid[g] ?? 0
+            let ip = exactIp > 0 ? exactIp : estimateIpFromEquip(eq)
+            result.append(PartyRosterSnapshot(name: prof.name, roleLabel: inferRoleFromWeapon(weapon), itemPower: ip, weaponUniqueName: weapon, equipmentUniqueNames: eq))
             if result.count >= limit { return result }
         }
         for name in partyNames {
@@ -1139,7 +1174,7 @@ public final class SessionTracker {
             let key = name.lowercased()
             if seen.contains(key) { continue }
             seen.insert(key)
-            result.append(PartyRosterSnapshot(name: name, roleLabel: "⚔️ DPS", itemPower: 0, weaponUniqueName: ""))
+            result.append(PartyRosterSnapshot(name: name, roleLabel: "⚔️ DPS", itemPower: 0, weaponUniqueName: "", equipmentUniqueNames: []))
             if result.count >= limit { break }
         }
         return result
@@ -1614,15 +1649,40 @@ public final class SessionTracker {
         topG.sort { max(1, $0.estimatedValue) > max(1, $1.estimatedValue) }
 
         let allDmg = max(1, combatStats.values.reduce(0) { $0 + $1.damage })
-        let partyList = combatStats.values.filter { $0.isParty && ($0.damage > 0 || $0.healing > 0) }
-            .sorted { ($0.damage + $0.healing) > ($1.damage + $1.healing) }
-            .prefix(10)
-            .map { CombatMemberSnapshot(id: $0.id, name: $0.name, isParty: true, damage: $0.damage, healing: $0.healing, dps: $0.damage / combatSec, hps: $0.healing / combatSec, pct: Int(($0.damage * 100) / allDmg)) }
+        var partyMerged = [String: CombatStats]()
+        for st in combatStats.values where st.isParty && (st.damage > 0 || st.healing > 0) {
+            let k = st.name.trimmingCharacters(in: .whitespaces).lowercased()
+            if var prev = partyMerged[k] {
+                prev.damage += st.damage
+                prev.healing += st.healing
+                partyMerged[k] = prev
+            } else {
+                partyMerged[k] = st
+            }
+        }
+        let partyKeys = Set(partyMerged.keys)
+        var otherMerged = [String: CombatStats]()
+        for st in combatStats.values where !st.isParty && (st.damage > 0 || st.healing > 0) {
+            let k = st.name.trimmingCharacters(in: .whitespaces).lowercased()
+            if partyKeys.contains(k) { continue }
+            if var prev = otherMerged[k] {
+                prev.damage += st.damage
+                prev.healing += st.healing
+                otherMerged[k] = prev
+            } else {
+                otherMerged[k] = st
+            }
+        }
 
-        let otherList = combatStats.values.filter { !$0.isParty && ($0.damage > 0 || $0.healing > 0) }
+        let partyList = partyMerged.values
             .sorted { ($0.damage + $0.healing) > ($1.damage + $1.healing) }
             .prefix(10)
-            .map { CombatMemberSnapshot(id: $0.id, name: $0.name, isParty: false, damage: $0.damage, healing: $0.healing, dps: $0.damage / combatSec, hps: $0.healing / combatSec, pct: Int(($0.damage * 100) / allDmg)) }
+            .map { CombatMemberSnapshot(id: $0.id, name: $0.name, isParty: true, damage: $0.damage, healing: $0.healing, dps: $0.damage / combatSec, hps: $0.healing / combatSec, pct: Int(($0.damage * 100) / allDmg), role: getPlayerRolePlainLocked($0.name)) }
+
+        let otherList = otherMerged.values
+            .sorted { ($0.damage + $0.healing) > ($1.damage + $1.healing) }
+            .prefix(10)
+            .map { CombatMemberSnapshot(id: $0.id, name: $0.name, isParty: false, damage: $0.damage, healing: $0.healing, dps: $0.damage / combatSec, hps: $0.healing / combatSec, pct: Int(($0.damage * 100) / allDmg), role: getPlayerRolePlainLocked($0.name)) }
 
         var snap = LiveScanSnapshot()
         snap.isRunning = isRunning

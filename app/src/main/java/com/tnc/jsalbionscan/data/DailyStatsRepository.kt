@@ -23,7 +23,9 @@ object DailyStatsRepository {
         var redFame: Long = 0L,
         var yellowFame: Long = 0L,
         var silverGained: Long = 0L,
-        var lootCount: Long = 0L
+        var lootCount: Long = 0L,
+        val gatherItems: MutableMap<String, Pair<String, Long>> = LinkedHashMap(),
+        val lootItems: MutableMap<String, Pair<String, Long>> = LinkedHashMap()
     )
 
     private const val PREFS_NAME = "js_albion_daily_stats_prefs"
@@ -63,7 +65,9 @@ object DailyStatsRepository {
                         redFame = obj.optLong("redFame", 0L),
                         yellowFame = obj.optLong("yellowFame", 0L),
                         silverGained = obj.optLong("silverGained", 0L),
-                        lootCount = obj.optLong("lootCount", 0L)
+                        lootCount = obj.optLong("lootCount", 0L),
+                        gatherItems = parseItemMap(obj.optJSONObject("gatherItems")),
+                        lootItems = parseItemMap(obj.optJSONObject("lootItems"))
                     )
                 }
                 pruneToMaxDaysLocked()
@@ -90,6 +94,48 @@ object DailyStatsRepository {
         while (it.hasNext()) {
             if (!keep.contains(it.next())) it.remove()
         }
+    }
+
+    private fun parseItemMap(obj: JSONObject?): MutableMap<String, Pair<String, Long>> {
+        val map = LinkedHashMap<String, Pair<String, Long>>()
+        if (obj == null) return map
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val uid = keys.next()
+            val entry = obj.optJSONObject(uid) ?: continue
+            val name = entry.optString("name", uid)
+            val qty = entry.optLong("qty", 0L)
+            if (qty > 0L) map[uid] = name to qty
+        }
+        return map
+    }
+
+    private fun serializeItemMap(map: Map<String, Pair<String, Long>>): JSONObject {
+        val obj = JSONObject()
+        for ((uid, pair) in map.entries.sortedByDescending { it.value.second }.take(40)) {
+            obj.put(uid, JSONObject().put("name", pair.first).put("qty", pair.second))
+        }
+        return obj
+    }
+
+    fun addGatherItem(uniqueName: String, displayName: String, qty: Long) {
+        if (uniqueName.isBlank() || qty <= 0L) return
+        synchronized(lock) {
+            val rec = getOrCreateTodayLocked()
+            val prev = rec.gatherItems[uniqueName]
+            rec.gatherItems[uniqueName] = (displayName.ifBlank { prev?.first ?: uniqueName }) to ((prev?.second ?: 0L) + qty)
+        }
+        scheduleSave()
+    }
+
+    fun addLootItem(uniqueName: String, displayName: String, qty: Long) {
+        if (uniqueName.isBlank() || qty <= 0L) return
+        synchronized(lock) {
+            val rec = getOrCreateTodayLocked()
+            val prev = rec.lootItems[uniqueName]
+            rec.lootItems[uniqueName] = (displayName.ifBlank { prev?.first ?: uniqueName }) to ((prev?.second ?: 0L) + qty)
+        }
+        scheduleSave()
     }
 
     fun addGather(qty: Long, estProfit: Long) {
@@ -154,7 +200,12 @@ object DailyStatsRepository {
             pruneToMaxDaysLocked()
             return records.values
                 .sortedByDescending { it.date }
-                .map { it.copy() }
+                .map {
+                    it.copy(
+                        gatherItems = LinkedHashMap(it.gatherItems),
+                        lootItems = LinkedHashMap(it.lootItems)
+                    )
+                }
         }
     }
 
@@ -170,6 +221,14 @@ object DailyStatsRepository {
                 total.yellowFame += r.yellowFame
                 total.silverGained += r.silverGained
                 total.lootCount += r.lootCount
+                for ((uid, p) in r.gatherItems) {
+                    val prev = total.gatherItems[uid]
+                    total.gatherItems[uid] = p.first to ((prev?.second ?: 0L) + p.second)
+                }
+                for ((uid, p) in r.lootItems) {
+                    val prev = total.lootItems[uid]
+                    total.lootItems[uid] = p.first to ((prev?.second ?: 0L) + p.second)
+                }
             }
             return total
         }
@@ -203,6 +262,8 @@ object DailyStatsRepository {
                         put("yellowFame", r.yellowFame)
                         put("silverGained", r.silverGained)
                         put("lootCount", r.lootCount)
+                        put("gatherItems", serializeItemMap(r.gatherItems))
+                        put("lootItems", serializeItemMap(r.lootItems))
                     }
                 )
             }

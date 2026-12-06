@@ -509,30 +509,61 @@ struct ContentView: View {
     }
 
     private var lootTabView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if vpn.snapshot.selfLoot.isEmpty && vpn.snapshot.otherLoot.isEmpty {
+        let allLoot = vpn.snapshot.selfLoot + vpn.snapshot.otherLoot
+        var groupedOrder = [String]()
+        var groupedMap = [String: [LootEntrySnapshot]]()
+        for item in allLoot {
+            let looter = item.looter.isEmpty ? "Tôi" : item.looter
+            if groupedMap[looter] == nil { groupedOrder.append(looter) }
+            groupedMap[looter, default: []].append(item)
+        }
+        let totalQty = allLoot.reduce(0) { $0 + $1.quantity }
+        return VStack(alignment: .leading, spacing: 8) {
+            if allLoot.isEmpty {
                 Text("🎒 Chưa ghi nhận lượt loot nào trong phiên.")
                     .font(.system(size: 13))
                     .foregroundColor(.gray)
             } else {
-                if !vpn.snapshot.selfLoot.isEmpty {
-                    Text("🎒 Tôi đã loot (\(vpn.snapshot.selfLoot.count)):")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(gold)
-                    ForEach(vpn.snapshot.selfLoot) { l in
-                        let srcTag = l.source.isEmpty ? "" : " · \(l.source)"
-                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.itemName)\(srcTag)", trailing: "×\(l.quantity)")
+                Text("🎒 Loot (Tổng: \(fmt(Int64(totalQty))) món):")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(gold)
+                ForEach(groupedOrder, id: \.self) { looter in
+                    let entries = groupedMap[looter] ?? []
+                    let looterTotal = entries.reduce(0) { $0 + $1.quantity }
+                    var itemOrder = [String]()
+                    var itemTotals = [String: Int]()
+                    let _ = entries.forEach { e in
+                        let k = e.uniqueName.isEmpty ? e.itemName : e.uniqueName
+                        if itemTotals[k] == nil { itemOrder.append(k) }
+                        itemTotals[k, default: 0] += e.quantity
                     }
-                }
-                if !vpn.snapshot.otherLoot.isEmpty {
-                    Text("👥 Mọi người loot (\(vpn.snapshot.otherLoot.count)):")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(gold)
-                        .padding(.top, 4)
-                    ForEach(vpn.snapshot.otherLoot) { l in
-                        let srcTag = l.source.isEmpty ? "" : " (\(l.source))"
-                        itemRow(uniqueName: l.uniqueName, title: "[\(l.timeText)] \(l.looter) ← \(l.itemName)\(srcTag)", trailing: "×\(l.quantity)")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(looter) (Tổng: \(fmt(Int64(looterTotal))) món):")
+                            .font(.system(size: 12.2, weight: .bold))
+                            .foregroundColor(goldLight)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(itemOrder, id: \.self) { uid in
+                                    VStack(spacing: 2) {
+                                        if let url = ItemRepository.iconURL(for: uid) {
+                                            AsyncImage(url: url) { img in
+                                                img.resizable().scaledToFit()
+                                            } placeholder: {
+                                                RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
+                                            }
+                                            .frame(width: 28, height: 28)
+                                        }
+                                        Text("x\(itemTotals[uid] ?? 1)")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(Color(red: 0.29, green: 0.87, blue: 0.50))
+                                    }
+                                }
+                            }
+                        }
                     }
+                    .padding(8)
+                    .background(obsidian.opacity(0.75))
+                    .cornerRadius(8)
                 }
             }
         }
@@ -648,15 +679,16 @@ struct ContentView: View {
         let totalHeal = list.reduce(Int64(0)) { $0 + $1.healing }
         let combatSec = max(1, vpn.snapshot.combatSeconds ?? 1)
         let timeText = String(format: "%02d:%02d", combatSec / 60, combatSec % 60)
-        let header = !party.isEmpty ? "⚔️DPS PARTY" : "⚔️DPS METER"
-        var lines = [header, "⏱️ Time: \(timeText)"]
+        let header = !party.isEmpty ? "DPS PARTY" : "DPS METER"
+        var lines = [header, "Time: \(timeText)"]
         for m in list {
+            let role = m.role ?? "DPS"
             let pct = Int((m.damage * 100) / totalDmg)
-            let healTag = m.healing > 0 ? " | 💚 \(fmt(m.healing)) (\(fmt(m.hps))/s)" : ""
-            lines.append("\(m.name): ⚔️ \(fmt(m.damage)) (\(fmt(m.dps))/s · \(pct)%)\(healTag)")
+            let healTag = m.healing > 0 ? " | Heal: \(fmt(m.healing)) (\(fmt(m.hps))/s)" : ""
+            lines.append("\(m.name): \(role) - \(fmt(m.damage)) (\(fmt(m.dps))/s | \(pct)%)\(healTag)")
         }
-        let healSum = totalHeal > 0 ? " | 💚 Tổng Heal: \(fmt(totalHeal))" : ""
-        lines.append("📊 Tổng Dame: \(fmt(list.reduce(Int64(0)) { $0 + $1.damage })) (\(fmt(totalDps))/s)\(healSum)")
+        let healSum = totalHeal > 0 ? " | Heal Total: \(fmt(totalHeal))" : ""
+        lines.append("Dame Total: \(fmt(list.reduce(Int64(0)) { $0 + $1.damage })) (\(fmt(totalDps))/s)\(healSum)")
         UIPasteboard.general.string = lines.joined(separator: "\n")
         copiedDpsFeedback = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
@@ -680,15 +712,33 @@ struct ContentView: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(Color(red: 0.576, green: 0.773, blue: 0.992))
                 ForEach(roster) { p in
-                    HStack {
-                        Text("👤 \(p.name) · \(p.roleLabel)")
-                            .font(.system(size: 12.2, weight: .semibold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(p.itemPower > 0 ? "⚡ \(fmt(Int64(p.itemPower))) IP" : "⚡ -- IP")
-                            .font(.system(size: 11.8, weight: .bold))
-                            .foregroundColor(goldLight)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("👤 \(p.name) · \(p.roleLabel)")
+                                .font(.system(size: 12.2, weight: .semibold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(p.itemPower > 0 ? "⚡ \(fmt(Int64(p.itemPower))) IP" : "⚡ -- IP")
+                                .font(.system(size: 11.8, weight: .bold))
+                                .foregroundColor(goldLight)
+                        }
+                        if let eq = p.equipmentUniqueNames, !eq.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 4) {
+                                    ForEach(Array(eq.enumerated()), id: \.offset) { _, uid in
+                                        if let url = ItemRepository.iconURL(for: uid) {
+                                            AsyncImage(url: url) { img in
+                                                img.resizable().scaledToFit()
+                                            } placeholder: {
+                                                RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
+                                            }
+                                            .frame(width: 24, height: 24)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -833,6 +883,27 @@ struct ContentView: View {
     }
 
     private func buildPiPContent() -> (String, [String], Int) {
+        let base = buildPiPBaseContent()
+        guard let qa = vpn.snapshot.quickCheckAlert else { return base }
+        let allyGuild: String = {
+            if !qa.allianceName.isEmpty && !qa.guildName.isEmpty { return "[\(qa.allianceName)] | \(qa.guildName)" }
+            if !qa.guildName.isEmpty { return qa.guildName }
+            if !qa.allianceName.isEmpty { return "[\(qa.allianceName)]" }
+            return "No Guild"
+        }()
+        let ip = qa.itemPower > 0 ? "\(fmt(Int64(qa.itemPower))) IP" : "-- IP"
+        let est = qa.estValue > 0 ? " · 💰 \(fmt(qa.estValue))" : ""
+        let mapDir = qa.direction.isEmpty ? qa.zoneName : "\(qa.zoneName) | \(qa.direction)"
+        var merged = Array(base.1.prefix(4))
+        merged.append("🔍 Inspect : \(qa.playerName) · \(allyGuild) · \(ip)\(est)")
+        if !qa.equipmentUniqueNames.isEmpty {
+            merged.append("@@ICONS@@" + qa.equipmentUniqueNames.joined(separator: ","))
+        }
+        merged.append("📍 \(mapDir)")
+        return (base.0, merged, base.2)
+    }
+
+    private func buildPiPBaseContent() -> (String, [String], Int) {
         let s = vpn.snapshot
         let statusDot = vpn.isConnected ? "🟢" : "🔴"
         let hdrCity = "\(statusDot) \(s.currentCity) · ☁️ \(fmt(s.pricesUploaded))"

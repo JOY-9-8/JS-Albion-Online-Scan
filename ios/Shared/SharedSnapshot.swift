@@ -54,6 +54,19 @@ public struct CombatMemberSnapshot: Codable, Identifiable {
     public let dps: Int64
     public let hps: Int64
     public let pct: Int
+    public let role: String?
+
+    public init(id: Int64, name: String, isParty: Bool, damage: Int64, healing: Int64, dps: Int64, hps: Int64, pct: Int, role: String? = "DPS") {
+        self.id = id
+        self.name = name
+        self.isParty = isParty
+        self.damage = damage
+        self.healing = healing
+        self.dps = dps
+        self.hps = hps
+        self.pct = pct
+        self.role = role
+    }
 }
 
 public struct CheckEntrySnapshot: Codable, Identifiable {
@@ -100,6 +113,15 @@ public struct PartyRosterSnapshot: Codable, Identifiable {
     public let roleLabel: String
     public let itemPower: Int
     public let weaponUniqueName: String
+    public let equipmentUniqueNames: [String]?
+
+    public init(name: String, roleLabel: String, itemPower: Int, weaponUniqueName: String, equipmentUniqueNames: [String]? = []) {
+        self.name = name
+        self.roleLabel = roleLabel
+        self.itemPower = itemPower
+        self.weaponUniqueName = weaponUniqueName
+        self.equipmentUniqueNames = equipmentUniqueNames
+    }
 }
 
 public struct QuickCheckAlertSnapshot: Codable {

@@ -58,6 +58,7 @@ public sealed class CombatMemberDto
     [JsonPropertyName("dps")] public long Dps { get; set; }
     [JsonPropertyName("hps")] public long Hps { get; set; }
     [JsonPropertyName("pct")] public int Pct { get; set; }
+    [JsonPropertyName("role")] public string Role { get; set; } = "DPS";
 }
 
 public sealed class CheckEntryDto
@@ -106,6 +107,7 @@ public sealed class PartyRosterDto
     [JsonPropertyName("roleLabel")] public string RoleLabel { get; set; } = "⚔️ DPS";
     [JsonPropertyName("itemPower")] public int ItemPower { get; set; }
     [JsonPropertyName("weaponUniqueName")] public string WeaponUniqueName { get; set; } = "";
+    [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
 }
 
 public sealed class QuickCheckAlertDto
@@ -1521,6 +1523,45 @@ public sealed class PcEngine
         return "⚔️ DPS";
     }
 
+    private static string InferPlainRoleFromWeapon(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid)) return "DPS";
+        string u = uid.ToUpperInvariant();
+        if (u.Contains("HOLY") || u.Contains("NATUR")) return "Heal";
+        if (u.Contains("_MACE") || u.Contains("_HAMMER") || u.Contains("QUARTERSTAFF") || u.Contains("SHAPESHIFTER_EARTH")) return "Tank";
+        if (u.Contains("ARCANE") || u.Contains("ENIGMATIC") || u.Contains("LOCUS") || u.Contains("OATHKEEPER") || u.Contains("DAMNATION") || u.Contains("SHADOWCALLER")) return "Supp";
+        return "DPS";
+    }
+
+    private static int EstimateIpFromEquip(List<string> eq)
+    {
+        if (eq.Count == 0) return 0;
+        int sum = 0, cnt = 0;
+        foreach (var uid in eq.Take(6))
+        {
+            var m = Regex.Match(uid.ToUpperInvariant(), @"^T(\d)_.*?(?:@(\d))?$");
+            if (!m.Success) continue;
+            int tier = int.Parse(m.Groups[1].Value);
+            int ench = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0;
+            sum += (tier + 3) * 100 + ench * 100 + 150;
+            cnt++;
+        }
+        return cnt > 0 ? sum / cnt : 0;
+    }
+
+    private string GetPlayerRolePlainLocked(string playerName)
+    {
+        foreach (var kv in _playerProfilesByGuid)
+        {
+            if (kv.Value.Name.Equals(playerName, StringComparison.OrdinalIgnoreCase))
+            {
+                string w = _playerEquipByGuid.TryGetValue(kv.Key, out var eq) && eq.Count > 0 ? eq[0] : "";
+                return InferPlainRoleFromWeapon(w);
+            }
+        }
+        return "DPS";
+    }
+
     private List<PartyRosterDto> GetPartyRosterLocked(int limit = 12)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1529,9 +1570,11 @@ public sealed class PcEngine
         {
             if (!_playerProfilesByGuid.TryGetValue(g, out var prof) || prof.Name.Length == 0) continue;
             if (!seen.Add(prof.Name)) continue;
-            string weapon = _playerEquipByGuid.TryGetValue(g, out var eq) && eq.Count > 0 ? eq[0] : "";
-            int ip = _playerIpByGuid.GetValueOrDefault(g, 0);
-            result.Add(new PartyRosterDto { Name = prof.Name, RoleLabel = InferRoleFromWeapon(weapon), ItemPower = ip, WeaponUniqueName = weapon });
+            var eq = _playerEquipByGuid.TryGetValue(g, out var eqList) ? new List<string>(eqList) : new List<string>();
+            string weapon = eq.Count > 0 ? eq[0] : "";
+            int exactIp = _playerIpByGuid.GetValueOrDefault(g, 0);
+            int ip = exactIp > 0 ? exactIp : EstimateIpFromEquip(eq);
+            result.Add(new PartyRosterDto { Name = prof.Name, RoleLabel = InferRoleFromWeapon(weapon), ItemPower = ip, WeaponUniqueName = weapon, EquipmentUniqueNames = eq });
             if (result.Count >= limit) return result;
         }
         foreach (var name in _partyNames)
@@ -2042,8 +2085,8 @@ public sealed class PcEngine
         if (_zoneObjectives.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine("⚡ SỰ KIỆN TRONG MAP NÀY:");
-            foreach (var obj in _zoneObjectives.Values.OrderBy(o => o.UnlockMs > now ? o.UnlockMs : long.MaxValue).Take(6))
+            sb.AppendLine($"⚡ SỰ KIỆN TRONG MAP NÀY ({_zoneObjectives.Count}):");
+            foreach (var obj in _zoneObjectives.Values.OrderBy(o => o.UnlockMs > now ? o.UnlockMs : long.MaxValue).Take(20))
             {
                 string t = obj.UnlockMs > now ? $"mở sau {(obj.UnlockMs - now) / 60000:D2}:{((obj.UnlockMs - now) / 1000) % 60:D2}" : "Đang mở";
                 sb.AppendLine($"  {obj.Icon} {obj.Title} — {t}");
@@ -2196,12 +2239,27 @@ public sealed class PcEngine
             topG = topG.OrderByDescending(x => Math.Max(1, x.EstimatedValue)).Take(20).ToList();
 
             long allDmg = Math.Max(1, _combatStats.Values.Sum(x => x.Damage));
-            var party = _combatStats.Values.Where(x => x.IsParty && (x.Damage > 0 || x.Healing > 0))
-                .OrderByDescending(x => x.Damage + x.Healing).Take(10)
-                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = true, Damage = x.Damage, Healing = x.Healing, Dps = x.Damage / combatSec, Hps = x.Healing / combatSec, Pct = (int)((x.Damage * 100) / allDmg) }).ToList();
-            var other = _combatStats.Values.Where(x => !x.IsParty && (x.Damage > 0 || x.Healing > 0))
-                .OrderByDescending(x => x.Damage + x.Healing).Take(10)
-                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = false, Damage = x.Damage, Healing = x.Healing, Dps = x.Damage / combatSec, Hps = x.Healing / combatSec, Pct = (int)((x.Damage * 100) / allDmg) }).ToList();
+            var partyMerged = new Dictionary<string, (long Id, string Name, long Dmg, long Heal)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in _combatStats.Values.Where(x => x.IsParty && (x.Damage > 0 || x.Healing > 0)))
+            {
+                if (partyMerged.TryGetValue(x.Name, out var prev))
+                    partyMerged[x.Name] = (prev.Id, prev.Name, prev.Dmg + x.Damage, prev.Heal + x.Healing);
+                else
+                    partyMerged[x.Name] = (x.Id, x.Name, x.Damage, x.Healing);
+            }
+            var otherMerged = new Dictionary<string, (long Id, string Name, long Dmg, long Heal)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in _combatStats.Values.Where(x => !x.IsParty && (x.Damage > 0 || x.Healing > 0)))
+            {
+                if (partyMerged.ContainsKey(x.Name)) continue;
+                if (otherMerged.TryGetValue(x.Name, out var prev))
+                    otherMerged[x.Name] = (prev.Id, prev.Name, prev.Dmg + x.Damage, prev.Heal + x.Healing);
+                else
+                    otherMerged[x.Name] = (x.Id, x.Name, x.Damage, x.Healing);
+            }
+            var party = partyMerged.Values.OrderByDescending(x => x.Dmg + x.Heal).Take(10)
+                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = true, Damage = x.Dmg, Healing = x.Heal, Dps = x.Dmg / combatSec, Hps = x.Heal / combatSec, Pct = (int)((x.Dmg * 100) / allDmg), Role = GetPlayerRolePlainLocked(x.Name) }).ToList();
+            var other = otherMerged.Values.OrderByDescending(x => x.Dmg + x.Heal).Take(10)
+                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = false, Damage = x.Dmg, Healing = x.Heal, Dps = x.Dmg / combatSec, Hps = x.Heal / combatSec, Pct = (int)((x.Dmg * 100) / allDmg), Role = GetPlayerRolePlainLocked(x.Name) }).ToList();
 
             // Tự gỡ rương chưa mở (PENDING) sau 10 giây kể từ lúc rời phạm vi
             var expiredChests = _chestLog.Where(c => c.Quality == "PENDING" && c.LeftRangeAtMs > 0 && now - c.LeftRangeAtMs >= 10_000).ToList();
