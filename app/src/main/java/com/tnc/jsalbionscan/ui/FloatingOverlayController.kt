@@ -54,7 +54,7 @@ class FloatingOverlayController(
     private var params: WindowManager.LayoutParams? = null
     private var expanded = true
     private var settingsOpen = false
-    private var activeTab = 0 // 0=DPS, 1=Farm, 2=Gath, 3=Map, 4=Check
+    private var activeTab = 0 // 0=DPS, 1=Farm, 2=Gath, 3=Flip, 4=Map, 5=Check
 
     private var uiScale = OverlayPrefs.getScale(context)
     private var uiAlpha = OverlayPrefs.getAlpha(context)
@@ -85,6 +85,34 @@ class FloatingOverlayController(
     private var txtQuickAlertFooter: TextView? = null
     private var lastQuickAlertSig: String = ""
     private var lastItemsSignature: String = ""
+    private var flipControlsView: LinearLayout? = null
+    private var btnFlipBuyCity: TextView? = null
+    private var btnFlipSellCity: TextView? = null
+    private var btnFlipSort: TextView? = null
+    private var btnFlipScan: TextView? = null
+    private var flipBuyCity = "Thetford"
+    private var flipSellCity = "Fort Sterling"
+    private var flipSortMode = "profit_desc"
+    private var flipLoading = false
+    private var flipStatusMsg = "Chọn Mua → Bán rồi bấm 🔍 Quét"
+    private data class FlipResultItem(
+        val itemId: String,
+        val label: String,
+        val buyCity: String,
+        val sellCity: String,
+        val buySellPrice: Long,
+        val buyBuyPrice: Long,
+        val sellBuyPrice: Long,
+        val sellSellPrice: Long,
+        val profit: Long,
+        val roi: Double,
+        val buySource: String,
+        val sellSource: String,
+        val buyDateMs: Long,
+        val sellDateMs: Long
+    )
+    private var flipItems: List<FlipResultItem> = emptyList()
+    private val flipExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private val statsListener: () -> Unit = {
         mainHandler.post { updateUi() }
@@ -257,7 +285,7 @@ class FloatingOverlayController(
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val tabLabels = listOf("⚔️DPS", "🏰Farm", "⛏️Gath", "🗺️Map", "🔍Check")
+        val tabLabels = listOf("⚔️DPS", "🏰Farm", "⛏️Gath", "🔥Flip", "🗺️Map", "🔍Check")
         val builtTabs = ArrayList<TextView>()
         tabLabels.forEachIndexed { idx, label ->
             val tv = TextView(context).apply {
@@ -299,6 +327,10 @@ class FloatingOverlayController(
             ).apply { topMargin = dp(7) }
         }
         bodyCardView = bodyCard
+
+        val flipCtrl = createFlipControlsBar()
+        flipControlsView = flipCtrl
+        bodyCard.addView(flipCtrl)
 
         val scrollView = ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
@@ -458,7 +490,7 @@ class FloatingOverlayController(
                 1f
             )
             setOnClickListener {
-                if (activeTab == 3) {
+                if (activeTab == 4) {
                     MapRepository.clearAvaLinks()
                     ScanStats.log("Đã xóa liên kết cổng Ava Road đã quét.")
                 } else {
@@ -761,7 +793,8 @@ class FloatingOverlayController(
         actionRowView?.visibility = if (showActions) View.VISIBLE else View.GONE
         btnResetSession?.visibility = if (showActions) View.VISIBLE else View.GONE
         btnCopyDps?.visibility = if (!settingsOpen && activeTab == 0) View.VISIBLE else View.GONE
-        btnCheckBot?.visibility = if (!settingsOpen && activeTab == 4) View.VISIBLE else View.GONE
+        btnCheckBot?.visibility = if (!settingsOpen && activeTab == 5) View.VISIBLE else View.GONE
+        flipControlsView?.visibility = if (!settingsOpen && activeTab == 3) View.VISIBLE else View.GONE
         btnCheckBot?.apply {
             val on = SessionTracker.checkBotEnabled
             text = if (on) "🤖 Bot: ON" else "🤖 Bot: OFF"
@@ -829,12 +862,281 @@ class FloatingOverlayController(
             }
             1 -> renderFarmTab()
             2 -> renderGatherTab()
-            3 -> {
+            3 -> renderFlipTab()
+            4 -> {
                 txtBody?.visibility = View.VISIBLE
                 txtBody?.text = buildMapText()
                 itemListContainer?.visibility = View.GONE
             }
             else -> renderCheckTab()
+        }
+    }
+
+    private fun createFlipControlsBar(): LinearLayout {
+        val buyCities = listOf("Bridgewatch", "Fort Sterling", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien")
+        val sellCities = listOf("Fort Sterling", "Bridgewatch", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien", "Black Market")
+
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(5) }
+        }
+        val row1 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val buyBtn = TextView(context).apply {
+            text = "🛒 Mua: $flipBuyCity ▾"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            textSize = sp(10.0f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = roundedBg("#1E293B", 7, "#334155")
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) }
+            setOnClickListener { v ->
+                val pop = android.widget.PopupMenu(context, v)
+                buyCities.forEachIndexed { i, c -> pop.menu.add(0, i, i, c) }
+                pop.setOnMenuItemClickListener { mi ->
+                    flipBuyCity = buyCities[mi.itemId]
+                    text = "🛒 Mua: $flipBuyCity ▾"
+                    true
+                }
+                pop.show()
+            }
+        }
+        val sellBtn = TextView(context).apply {
+            text = "💰 Bán: $flipSellCity ▾"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            textSize = sp(10.0f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = roundedBg("#1E293B", 7, "#334155")
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { v ->
+                val pop = android.widget.PopupMenu(context, v)
+                sellCities.forEachIndexed { i, c -> pop.menu.add(0, i, i, c) }
+                pop.setOnMenuItemClickListener { mi ->
+                    flipSellCity = sellCities[mi.itemId]
+                    text = "💰 Bán: $flipSellCity ▾"
+                    true
+                }
+                pop.show()
+            }
+        }
+        row1.addView(buyBtn)
+        row1.addView(sellBtn)
+        btnFlipBuyCity = buyBtn
+        btnFlipSellCity = sellBtn
+
+        val row2 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+        val sortBtn = TextView(context).apply {
+            text = "💰 Giá cao → thấp"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = sp(9.8f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = roundedBg("#162033", 7, "#24324D")
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply { rightMargin = dp(4) }
+            setOnClickListener {
+                flipSortMode = if (flipSortMode == "profit_desc") "newest" else "profit_desc"
+                text = if (flipSortMode == "newest") "⏱️ Mới update" else "💰 Giá cao → thấp"
+                if (flipItems.isNotEmpty()) fetchOverlayFlip()
+            }
+        }
+        val scanBtn = TextView(context).apply {
+            text = "🔍 Quét Flip"
+            setTextColor(Color.parseColor("#090D16"))
+            textSize = sp(10.0f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = roundedBg("#D4AF37", 7)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
+            setOnClickListener { fetchOverlayFlip() }
+        }
+        row2.addView(sortBtn)
+        row2.addView(scanBtn)
+        btnFlipSort = sortBtn
+        btnFlipScan = scanBtn
+
+        box.addView(row1)
+        box.addView(row2)
+        return box
+    }
+
+    private fun fetchOverlayFlip() {
+        if (flipBuyCity == flipSellCity) {
+            flipStatusMsg = "⚠️ Chọn 2 thành phố khác nhau!"
+            lastItemsSignature = ""
+            updateUi()
+            return
+        }
+        if (flipLoading) return
+        flipLoading = true
+        flipStatusMsg = "⏳ Đang quét $flipBuyCity → $flipSellCity..."
+        lastItemsSignature = ""
+        updateUi()
+
+        val bCity = flipBuyCity
+        val sCity = flipSellCity
+        val sort = flipSortMode
+        flipExecutor.execute {
+            try {
+                val url = "https://joy-6apy.onrender.com/api/albion-flip?buyCity=${java.net.URLEncoder.encode(bCity, "UTF-8")}&sellCity=${java.net.URLEncoder.encode(sCity, "UTF-8")}&sort=$sort"
+                val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    setRequestProperty("x-api-key", "0634278")
+                }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                val json = org.json.JSONObject(body)
+                val arr = json.optJSONArray("items")
+                val parsed = ArrayList<FlipResultItem>()
+                if (arr != null) {
+                    val maxN = minOf(arr.length(), 30)
+                    for (i in 0 until maxN) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        parsed.add(
+                            FlipResultItem(
+                                itemId = o.optString("itemId", ""),
+                                label = o.optString("label", ""),
+                                buyCity = o.optString("buyCity", bCity),
+                                sellCity = o.optString("sellCity", sCity),
+                                buySellPrice = o.optLong("buySellPrice", 0L),
+                                buyBuyPrice = o.optLong("buyBuyPrice", 0L),
+                                sellBuyPrice = o.optLong("sellBuyPrice", 0L),
+                                sellSellPrice = o.optLong("sellSellPrice", 0L),
+                                profit = o.optLong("profit", 0L),
+                                roi = o.optDouble("roi", 0.0),
+                                buySource = if (o.optString("buySource") == "tnc_live") "JS" else "AODP",
+                                sellSource = if (o.optString("sellSource") == "tnc_live") "JS" else "AODP",
+                                buyDateMs = o.optLong("buyDateMs", 0L),
+                                sellDateMs = o.optLong("sellDateMs", 0L)
+                            )
+                        )
+                    }
+                }
+                mainHandler.post {
+                    flipLoading = false
+                    flipItems = parsed
+                    flipStatusMsg = if (code in 200..299) "✅ ${parsed.size} món: $bCity → $sCity" else "⚠️ Lỗi HTTP $code"
+                    lastItemsSignature = ""
+                    updateUi()
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    flipLoading = false
+                    flipStatusMsg = "⚠️ Lỗi mạng: ${e.message ?: "timeout"}"
+                    lastItemsSignature = ""
+                    updateUi()
+                }
+            }
+        }
+    }
+
+    private fun formatShortAge(ms: Long): String {
+        if (ms <= 0L) return "--"
+        val m = ((System.currentTimeMillis() - ms).coerceAtLeast(0L)) / 60_000L
+        return when {
+            m < 60L -> "${m}p"
+            m < 48L * 60L -> "${m / 60L}h"
+            else -> "${m / (24L * 60L)}d"
+        }
+    }
+
+    private fun renderFlipTab() {
+        txtBody?.visibility = View.VISIBLE
+        txtBody?.text = flipStatusMsg
+        val container = itemListContainer ?: return
+        if (flipItems.isEmpty()) {
+            container.visibility = View.GONE
+            return
+        }
+        val sig = buildString {
+            append("FLP:${uiScale}:${flipSortMode}:${flipBuyCity}:${flipSellCity}:")
+            for (it in flipItems) {
+                append("${it.itemId}=${it.profit}#${ItemIconLoader.getCached(it.itemId) != null};")
+            }
+        }
+        container.visibility = View.VISIBLE
+        if (sig == lastItemsSignature) return
+        lastItemsSignature = sig
+
+        container.removeAllViews()
+        val iconSz = sdp(26).coerceIn(dp(22), dp(32))
+        for (it in flipItems) {
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                background = roundedBg("#990B1120", 7, "#1E2D47")
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            val iv = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(iconSz, iconSz).apply { rightMargin = dp(7) }
+            }
+            val bmp = ItemIconLoader.getOrLoad(context, it.itemId) {
+                mainHandler.post {
+                    lastItemsSignature = ""
+                    updateUi()
+                }
+            }
+            if (bmp != null) iv.setImageBitmap(bmp) else iv.background = roundedBg("#1E293B", 4, "#334155")
+
+            val info = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val titleTv = TextView(context).apply {
+                text = it.label
+                setTextColor(Color.parseColor("#F3D77D"))
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = sp(10.2f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val bLine = "🛒 ${it.buyCity}: Bán ${fmt(it.buySellPrice)}${if (it.buyBuyPrice > 0L) " | Mua ${fmt(it.buyBuyPrice)}" else ""} (${it.buySource} ${formatShortAge(it.buyDateMs)})"
+            val sLine = "💰 ${it.sellCity}: Mua ${if (it.sellBuyPrice > 0L) fmt(it.sellBuyPrice) else "--"}${if (it.sellSellPrice > 0L) " | Bán ${fmt(it.sellSellPrice)}" else ""} (${it.sellSource} ${formatShortAge(it.sellDateMs)})"
+            val pSign = if (it.profit >= 0L) "+" else ""
+            val pColor = if (it.profit >= 0L) "#4ADE80" else "#F87171"
+            val subTv = TextView(context).apply {
+                text = "$bLine\n$sLine"
+                setTextColor(Color.parseColor("#CBD5E1"))
+                textSize = sp(9.4f)
+            }
+            val profTv = TextView(context).apply {
+                text = "Lãi: $pSign${fmt(it.profit)} ($pSign${String.format(Locale.US, "%.1f", it.roi)}%)"
+                setTextColor(Color.parseColor(pColor))
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = sp(9.8f)
+            }
+            info.addView(titleTv)
+            info.addView(subTv)
+            info.addView(profTv)
+            card.addView(iv)
+            card.addView(info)
+            container.addView(card)
         }
     }
 

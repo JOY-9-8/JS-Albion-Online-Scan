@@ -219,6 +219,27 @@ button{background:#D4AF37;color:#090D16;border:0;border-radius:8px;padding:8px 1
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">⚔️ DPS METER (PARTY)</h2><button id="btnCopyDps" onclick="copyPartyDps()" style="background:#0F766E;color:#fff;padding:5px 10px;font-size:12px">📋 Sao chép DPS</button></div><pre id="dps">Chưa có dữ liệu Dame / Heal của Party.</pre></div>
 <div class="card"><h2>🏰 FARM RUN · RƯƠNG · FAME · LOOT</h2><pre id="farm"></pre></div>
 <div class="card"><h2>⛏️ GATHER</h2><pre id="gather"></pre></div>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
+    <h2 style="margin:0">🔥 FLIP CHỢ (ALBION DATA + JOY)</h2>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <select id="flipBuy" style="background:#090D16;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px 8px">
+        <option>Bridgewatch</option><option>Fort Sterling</option><option>Lymhurst</option><option>Martlock</option><option selected>Thetford</option><option>Caerleon</option><option>Brecilien</option>
+      </select>
+      <span>→</span>
+      <select id="flipSell" style="background:#090D16;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px 8px">
+        <option>Bridgewatch</option><option selected>Fort Sterling</option><option>Lymhurst</option><option>Martlock</option><option>Thetford</option><option>Caerleon</option><option>Brecilien</option><option>Black Market</option>
+      </select>
+      <select id="flipSort" style="background:#090D16;color:#F3D77D;border:1px solid #334155;border-radius:6px;padding:4px 8px">
+        <option value="profit_desc">💰 Giá cao đến thấp</option>
+        <option value="newest">⏱️ Mới update gần nhất</option>
+      </select>
+      <button onclick="scanFlip()" style="padding:5px 12px;font-size:12px">🔍 Quét Flip</button>
+    </div>
+  </div>
+  <div id="flipStatus" style="font-size:12px;color:#94A3B8;margin-bottom:6px">Chọn 2 thành phố rồi bấm Quét Flip.</div>
+  <div id="flipList" style="font-size:12.5px"></div>
+</div>
 <div class="card"><h2>🗺️ MAP & AVA ROAD</h2><pre id="map"></pre></div>
 <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">🔍 PARTY & CHECK (INSPECT)</h2><button id="btnCheckBot" onclick="fetch('/api/check-bot',{method:'POST'}).then(()=>tick())" style="background:#334155;color:#fff;padding:5px 10px;font-size:12px">🤖 Bot: OFF</button></div><div id="partyRoster" style="font-size:13px;margin-bottom:8px"></div><div id="checkList" style="font-size:13px;color:#94A3B8">Bấm Inspect vào người chơi địch trong game để lưu Tên, Guild, IP & Est tại đây.</div></div>
 <div id="quickAlert" style="display:none;background:#7C2D12;border:1px solid #F59E0B;color:#FEF08A;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px;font-weight:700"></div>
@@ -316,6 +337,25 @@ async function tick(){
       }
     }
   }catch(e){}
+}
+async function scanFlip(){
+  const b=document.getElementById('flipBuy').value;
+  const s=document.getElementById('flipSell').value;
+  const sort=document.getElementById('flipSort').value;
+  const st=document.getElementById('flipStatus');
+  if(b===s){st.textContent='⚠️ Chọn 2 thành phố khác nhau!';return;}
+  st.textContent=`⏳ Đang quét ${b} → ${s}...`;
+  try{
+    const res=await fetch(`https://joy-6apy.onrender.com/api/albion-flip?buyCity=${encodeURIComponent(b)}&sellCity=${encodeURIComponent(s)}&sort=${sort}`,{headers:{'x-api-key':'0634278'}});
+    const data=await res.json();
+    const items=data.items||[];
+    st.textContent=`✅ Tìm thấy ${items.length} món (${b} → ${s})`;
+    document.getElementById('flipList').innerHTML=items.slice(0,30).map(it=>{
+      const sign=it.profit>=0?'+':'';
+      const col=it.profit>=0?'#4ADE80':'#F87171';
+      return `<div style="display:flex;align-items:center;gap:8px;padding:6px;background:#090D16;border-radius:7px;margin-bottom:5px"><img src="https://render.albiononline.com/v1/item/${encodeURIComponent(it.itemId)}.png?size=64" style="width:30px;height:30px"><div><div style="color:#F3D77D;font-weight:700">${it.label}</div><div style="color:#CBD5E1;font-size:11.5px">🛒 ${it.buyCity}: Bán ${fmt(it.buySellPrice)}${it.buyBuyPrice>0?' | Mua '+fmt(it.buyBuyPrice):''} → 💰 ${it.sellCity}: Mua ${it.sellBuyPrice>0?fmt(it.sellBuyPrice):'--'}${it.sellSellPrice>0?' | Bán '+fmt(it.sellSellPrice):''}</div><div style="color:${col};font-weight:700;font-size:11.5px">Lãi: ${sign}${fmt(it.profit)} Silver (${sign}${it.roi}%)</div></div></div>`;
+    }).join('');
+  }catch(e){st.textContent='⚠️ Lỗi tải Flip.';}
 }
 setInterval(tick,1000);tick();
 </script>

@@ -17,6 +17,23 @@ struct PiPHostView: UIViewRepresentable {
     }
 }
 
+struct FlipResultItem: Identifiable {
+    let id: String
+    let label: String
+    let buyCity: String
+    let sellCity: String
+    let buySellPrice: Int64
+    let buyBuyPrice: Int64
+    let sellBuyPrice: Int64
+    let sellSellPrice: Int64
+    let profit: Int64
+    let roi: Double
+    let buySource: String
+    let sellSource: String
+    let buyDateMs: Int64
+    let sellDateMs: Int64
+}
+
 struct ContentView: View {
     @StateObject private var vpn = VpnManager()
     @StateObject private var pip = PiPOverlayController()
@@ -26,13 +43,23 @@ struct ContentView: View {
     @State private var compactMode: Bool = false
     @State private var copiedDpsFeedback: Bool = false
 
+    @State private var flipBuyCity: String = "Thetford"
+    @State private var flipSellCity: String = "Fort Sterling"
+    @State private var flipSortNewest: Bool = false
+    @State private var flipLoading: Bool = false
+    @State private var flipStatus: String = "Chọn Mua → Bán rồi bấm 🔍 Quét Flip"
+    @State private var flipItems: [FlipResultItem] = []
+
+    private let flipBuyCities = ["Bridgewatch", "Fort Sterling", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien"]
+    private let flipSellCities = ["Fort Sterling", "Bridgewatch", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien", "Black Market"]
+
     private let obsidian = Color(red: 0.035, green: 0.051, blue: 0.086)
     private let cardBg = Color(red: 0.075, green: 0.106, blue: 0.180)
     private let gold = Color(red: 0.831, green: 0.686, blue: 0.216)
     private let goldLight = Color(red: 0.953, green: 0.843, blue: 0.490)
     private let borderSlate = Color(red: 0.141, green: 0.196, blue: 0.302)
 
-    private let tabs = ["⚔️DPS", "🏰Farm", "⛏️Gath", "🗺️Map", "🔍Check"]
+    private let tabs = ["⚔️DPS", "🏰Farm", "⛏️Gath", "🔥Flip", "🗺️Map", "🔍Check"]
 
     private func fmt(_ v: Int64) -> String {
         let f = NumberFormatter()
@@ -130,7 +157,8 @@ struct ContentView: View {
                     case 0: dpsTabView
                     case 1: farmTabView
                     case 2: gatherTabView
-                    case 3: mapTabView
+                    case 3: flipTabView
+                    case 4: mapTabView
                     default: checkTabView
                     }
                 }
@@ -159,7 +187,7 @@ struct ContentView: View {
                             .background(copiedDpsFeedback ? Color.green.opacity(0.85) : Color(red: 0.059, green: 0.463, blue: 0.431))
                             .cornerRadius(9)
                     }
-                } else if activeTab == 4 {
+                } else if activeTab == 5 {
                     let botOn = vpn.snapshot.checkBotEnabled ?? false
                     Button(action: { vpn.sendCommand("TOGGLE_CHECK_BOT") }) {
                         Text(botOn ? "🤖 Bot: ON" : "🤖 Bot: OFF")
@@ -171,7 +199,7 @@ struct ContentView: View {
                     }
                 }
                 Button(action: {
-                    vpn.sendCommand(activeTab == 3 ? "CLEAR_MAP" : "RESET_SESSION")
+                    vpn.sendCommand(activeTab == 4 ? "CLEAR_MAP" : "RESET_SESSION")
                 }) {
                     Text("Rest")
                         .font(.system(size: 12.5, weight: .bold))
@@ -349,7 +377,8 @@ struct ContentView: View {
             case 0: dpsTabView
             case 1: farmTabView
             case 2: gatherTabView
-            case 3: mapTabView
+            case 3: flipTabView
+            case 4: mapTabView
             default: checkTabView
             }
 
@@ -365,7 +394,7 @@ struct ContentView: View {
                             .background(copiedDpsFeedback ? Color.green.opacity(0.85) : Color(red: 0.059, green: 0.463, blue: 0.431))
                             .cornerRadius(9)
                     }
-                } else if activeTab == 4 {
+                } else if activeTab == 5 {
                     let botOn = vpn.snapshot.checkBotEnabled ?? false
                     Button(action: { vpn.sendCommand("TOGGLE_CHECK_BOT") }) {
                         Text(botOn ? "🤖 Bot: ON" : "🤖 Bot: OFF")
@@ -377,7 +406,7 @@ struct ContentView: View {
                     }
                 }
                 Button(action: {
-                    vpn.sendCommand(activeTab == 3 ? "CLEAR_MAP" : "RESET_SESSION")
+                    vpn.sendCommand(activeTab == 4 ? "CLEAR_MAP" : "RESET_SESSION")
                 }) {
                     Text("Rest")
                         .font(.system(size: 13, weight: .bold))
@@ -476,6 +505,160 @@ struct ContentView: View {
             .background(Color(red: 0.486, green: 0.176, blue: 0.071))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(red: 0.961, green: 0.620, blue: 0.043), lineWidth: 1))
             .cornerRadius(8)
+        }
+    }
+
+    private func formatShortAge(_ ms: Int64) -> String {
+        guard ms > 0 else { return "--" }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let m = max(0, (nowMs - ms) / 60_000)
+        if m < 60 { return "\(m)p" }
+        if m < 48 * 60 { return "\(m / 60)h" }
+        return "\(m / (24 * 60))d"
+    }
+
+    private func fetchFlip() {
+        guard flipBuyCity != flipSellCity else {
+            flipStatus = "⚠️ Chọn 2 thành phố khác nhau!"
+            return
+        }
+        guard !flipLoading else { return }
+        flipLoading = true
+        flipStatus = "⏳ Đang quét \(flipBuyCity) → \(flipSellCity)..."
+        let bEnc = flipBuyCity.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? flipBuyCity
+        let sEnc = flipSellCity.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? flipSellCity
+        let sort = flipSortNewest ? "newest" : "profit_desc"
+        guard let url = URL(string: "https://joy-6apy.onrender.com/api/albion-flip?buyCity=\(bEnc)&sellCity=\(sEnc)&sort=\(sort)") else {
+            flipLoading = false
+            return
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.setValue("0634278", forHTTPHeaderField: "x-api-key")
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            DispatchQueue.main.async {
+                flipLoading = false
+                if let err = err {
+                    flipStatus = "⚠️ Lỗi mạng: \(err.localizedDescription)"
+                    return
+                }
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200...299).contains(code), let data = data,
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let arr = obj["items"] as? [[String: Any]] else {
+                    flipStatus = "⚠️ Lỗi HTTP \(code)"
+                    return
+                }
+                flipItems = arr.prefix(30).compactMap { it in
+                    let id = (it["itemId"] as? String) ?? ""
+                    guard !id.isEmpty else { return nil }
+                    return FlipResultItem(
+                        id: id,
+                        label: (it["label"] as? String) ?? id,
+                        buyCity: (it["buyCity"] as? String) ?? flipBuyCity,
+                        sellCity: (it["sellCity"] as? String) ?? flipSellCity,
+                        buySellPrice: (it["buySellPrice"] as? NSNumber)?.int64Value ?? 0,
+                        buyBuyPrice: (it["buyBuyPrice"] as? NSNumber)?.int64Value ?? 0,
+                        sellBuyPrice: (it["sellBuyPrice"] as? NSNumber)?.int64Value ?? 0,
+                        sellSellPrice: (it["sellSellPrice"] as? NSNumber)?.int64Value ?? 0,
+                        profit: (it["profit"] as? NSNumber)?.int64Value ?? 0,
+                        roi: (it["roi"] as? NSNumber)?.doubleValue ?? 0,
+                        buySource: ((it["buySource"] as? String) == "tnc_live") ? "JS" : "AODP",
+                        sellSource: ((it["sellSource"] as? String) == "tnc_live") ? "JS" : "AODP",
+                        buyDateMs: (it["buyDateMs"] as? NSNumber)?.int64Value ?? 0,
+                        sellDateMs: (it["sellDateMs"] as? NSNumber)?.int64Value ?? 0
+                    )
+                }
+                flipStatus = "✅ \(flipItems.count) món: \(flipBuyCity) → \(flipSellCity)"
+            }
+        }.resume()
+    }
+
+    private var flipTabView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(flipBuyCities, id: \.self) { c in
+                        Button(c) { flipBuyCity = c }
+                    }
+                } label: {
+                    Text("🛒 Mua: \(flipBuyCity) ▾")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(obsidian)
+                        .cornerRadius(7)
+                }
+                Menu {
+                    ForEach(flipSellCities, id: \.self) { c in
+                        Button(c) { flipSellCity = c }
+                    }
+                } label: {
+                    Text("💰 Bán: \(flipSellCity) ▾")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(obsidian)
+                        .cornerRadius(7)
+                }
+            }
+            HStack(spacing: 6) {
+                Button(action: {
+                    flipSortNewest.toggle()
+                    if !flipItems.isEmpty { fetchFlip() }
+                }) {
+                    Text(flipSortNewest ? "⏱️ Mới update" : "💰 Giá cao → thấp")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(goldLight)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(obsidian)
+                        .cornerRadius(7)
+                }
+                Button(action: fetchFlip) {
+                    Text("🔍 Quét Flip")
+                        .font(.system(size: 11.8, weight: .bold))
+                        .foregroundColor(obsidian)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 32)
+                        .background(gold)
+                        .cornerRadius(7)
+                }
+            }
+            Text(flipStatus)
+                .font(.system(size: 11.5))
+                .foregroundColor(.gray)
+
+            ForEach(flipItems) { it in
+                HStack(spacing: 8) {
+                    if let url = ItemRepository.iconURL(for: it.id) {
+                        AsyncImage(url: url) { img in
+                            img.resizable().scaledToFit()
+                        } placeholder: {
+                            RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.25))
+                        }
+                        .frame(width: 28, height: 28)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(it.label)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(goldLight)
+                            .lineLimit(1)
+                        Text("🛒 \(it.buyCity): Bán \(fmt(it.buySellPrice))\(it.buyBuyPrice > 0 ? " | Mua \(fmt(it.buyBuyPrice))" : "") (\(it.buySource) \(formatShortAge(it.buyDateMs)))")
+                            .font(.system(size: 10.8))
+                            .foregroundColor(.white.opacity(0.85))
+                        Text("💰 \(it.sellCity): Mua \(it.sellBuyPrice > 0 ? fmt(it.sellBuyPrice) : "--")\(it.sellSellPrice > 0 ? " | Bán \(fmt(it.sellSellPrice))" : "") (\(it.sellSource) \(formatShortAge(it.sellDateMs)))")
+                            .font(.system(size: 10.8))
+                            .foregroundColor(.white.opacity(0.85))
+                        let sign = it.profit >= 0 ? "+" : ""
+                        Text("Lãi: \(sign)\(fmt(it.profit)) (\(sign)\(String(format: "%.1f", it.roi))%)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(it.profit >= 0 ? Color.green : Color.red)
+                    }
+                }
+                .padding(7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(obsidian.opacity(0.75))
+                .cornerRadius(8)
+            }
         }
     }
 
@@ -967,8 +1150,19 @@ struct ContentView: View {
             }
             return ("\(hdrCity) · GATHER", lines, 2)
         case 3:
+            var lines = ["🛒 \(flipBuyCity) → 💰 \(flipSellCity) (\(flipSortNewest ? "Mới update" : "Giá cao → thấp"))"]
+            if flipItems.isEmpty {
+                lines.append("👉 Bấm 🔍 Quét Flip trong app để xem giá 2 thành phố.")
+            } else {
+                for it in flipItems.prefix(6) {
+                    let sign = it.profit >= 0 ? "+" : ""
+                    lines.append("• \(it.label): \(fmt(it.buySellPrice)) → \(it.sellBuyPrice > 0 ? fmt(it.sellBuyPrice) : fmt(it.sellSellPrice)) (\(sign)\(fmt(it.profit)))")
+                }
+            }
+            return ("\(hdrCity) · FLIP", lines, 3)
+        case 4:
             let mapLines = s.mapSummaryText.components(separatedBy: "\n")
-            return ("\(hdrCity) · MAP", mapLines, 3)
+            return ("\(hdrCity) · MAP", mapLines, 4)
         default:
             let roster = s.partyRoster ?? []
             let checks = s.checkLog ?? []
@@ -997,7 +1191,7 @@ struct ContentView: View {
                     }
                 }
             }
-            return ("\(hdrCity) · CHECK", lines, 4)
+            return ("\(hdrCity) · CHECK", lines, 5)
         }
     }
 }

@@ -18,7 +18,7 @@ final class PiPOverlayController: NSObject, ObservableObject, AVPictureInPicture
     private var pipController: AVPictureInPictureController?
     private var renderTimer: Timer?
     private var textProvider: (() -> (String, [String], Int))?
-    private let shortTabNames = ["DPS", "Farm", "Gath", "Map", "Check"]
+    private let shortTabNames = ["DPS", "Farm", "Gath", "Flip", "Map", "Check"]
     private let iconLock = NSLock()
     private var iconCache: [String: UIImage] = [:]
     private var iconInFlight: Set<String> = []
