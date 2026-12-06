@@ -24,6 +24,15 @@ class PhotonMarketParser(
     )
 
     private val fragmentStore = ConcurrentHashMap<Int, FragmentBuffer>()
+    @Volatile private var lastDiagLogMs = 0L
+
+    private fun logDiagThrottled(msg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastDiagLogMs >= 4000L) {
+            lastDiagLogMs = now
+            ScanStats.log(msg)
+        }
+    }
 
     private val locationIdToCity = mapOf(
         "0007" to "Thetford",
@@ -133,6 +142,12 @@ class PhotonMarketParser(
             Protocol18Decoder.DecodedMessage(it.msgType, it.code, it.params)
         }
         if (decoded != null) {
+            if (decoded.msgType == 3) {
+                val op = (decoded.params[253] as? Number)?.toInt() ?: decoded.code
+                if (op in 75..90) {
+                    logDiagThrottled("📦 P18 Resp op=$op keys=${decoded.params.keys}")
+                }
+            }
             SessionTracker.handleDecodedMessage(decoded, onMarketPrice = onPriceFound)
         }
     }
@@ -227,6 +242,15 @@ class PhotonMarketParser(
         val allKeys = HashSet<String>().apply {
             addAll(offersByKey.keys)
             addAll(requestsByKey.keys)
+        }
+        if (allKeys.isEmpty()) {
+            val idx = text.indexOf("UnitPriceSilver")
+            if (idx != -1) {
+                val from = (idx - 35).coerceAtLeast(0)
+                val to = (idx + 55).coerceAtMost(text.length)
+                val snippet = text.substring(from, to).map { if (it.code in 32..126) it else '.' }.joinToString("")
+                logDiagThrottled("🔍 Chợ(${msg.size}B, city=${ScanStats.currentCity}): $snippet")
+            }
         }
         for (key in allKeys) {
             val parts = key.split('|')
