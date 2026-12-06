@@ -771,7 +771,8 @@ class FloatingOverlayController(
 
     private fun updateUi() {
         val uploaded = ScanStats.pricesUploaded.get()
-        txtHeaderTitle?.text = "🟢 ${ScanStats.currentCity} · ☁️ ${fmt(uploaded)} giá"
+        val captured = ScanStats.pricesCaptured.get()
+        txtHeaderTitle?.text = "🟢 ${ScanStats.currentCity} · 💎${fmt(captured)} ☁️${fmt(uploaded)}"
         bubbleView?.text = when (activeTab) {
             0 -> "🟢 JS: $uploaded"
             1 -> "🏰 ${fmt(SessionTracker.getTotalFame())}"

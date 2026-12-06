@@ -60,7 +60,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.22.2"
-          body: "Signed Release APK v2.22.2 - Dua muc Flip cho 2 thanh pho len truc tiep UI bang noi (Android, iOS/PiP, PC Web)"
+          name: "JS Albion Online Scan v2.22.3"
+          body: "Signed Release APK v2.22.3 - Sua loi quet & gui gia cho tren Android 9.0 (MTU 1500, Photon cmdType 11, retry gui gia, hien ca gia bat va gia day)"
           files: JS-Albion-Online-Scan.apk
           make_latest: true

@@ -125,7 +125,7 @@ class AlbionVpnService : VpnService() {
 
         val builder = Builder()
             .setSession("JS Albion Online Scan")
-            .setMtu(1400)
+            .setMtu(1500)
             .addAddress("10.111.0.2", 32)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("8.8.8.8")

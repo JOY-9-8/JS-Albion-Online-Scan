@@ -105,9 +105,11 @@ class PriceUploader(
                 ScanStats.markSyncSuccess(snapshot.size)
                 ScanStats.log("Đã đồng bộ ${snapshot.size} mức giá lên Bot JOY.")
             } else {
-                ScanStats.log("Lỗi đồng bộ HTTP $code (kiểm tra lại URL / Mã bảo mật).")
+                for (item in snapshot) enqueue(item)
+                ScanStats.log("Lỗi đồng bộ HTTP $code (đang thử lại).")
             }
         } catch (e: Exception) {
+            for (item in snapshot) enqueue(item)
             ScanStats.log("Lỗi kết nối server: ${e.message ?: "network error"}")
         }
     }

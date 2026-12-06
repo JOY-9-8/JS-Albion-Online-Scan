@@ -73,7 +73,7 @@ class PhotonMarketParser(
             val bodyLen = cmdLength - 12
 
             when (cmdType) {
-                6 -> { // SendReliable
+                6, 11 -> { // SendReliable / SendReliableUnsequenced
                     val msg = ByteArray(bodyLen)
                     buf.get(msg)
                     processDecodedAndMarket(msg)
