@@ -56,11 +56,17 @@ jobs:
           name: JS-Albion-Online-Scan-APK
           path: JS-Albion-Online-Scan.apk
 
+      - name: Extract Version Name
+        id: version
+        run: |
+          VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v2.22.5"
-          body: "Signed Release APK v2.22.5 - Them log chan doan goi tin cho tren Android 9"
+          name: "JS Albion Online Scan v${{ steps.version.outputs.name }}"
+          body: "Signed Release APK v${{ steps.version.outputs.name }} - Sửa lỗi JSON chợ và chống crash khi load chợ nhanh"
           files: JS-Albion-Online-Scan.apk
           make_latest: true
