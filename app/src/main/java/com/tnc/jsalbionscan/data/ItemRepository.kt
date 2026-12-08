@@ -211,7 +211,7 @@ object ItemRepository {
                 // Nếu vẫn chưa có giá hoặc cần bổ sung từ dữ liệu Tool JOY
                 val curAfter = priceCache[uniqueName]
                 if (curAfter == null || curAfter.price <= 0L) {
-                    val joyUrl = "https://joy-6apy.onrender.com/api/albion-price?item_id=$encodedId"
+                    val joyUrl = "https://js-albion-online-scan.onrender.com/api/albion-price?item_id=$encodedId"
                     val jConn = (URL(joyUrl).openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         connectTimeout = 5000

@@ -45,7 +45,7 @@ class PhotonMarketParser(
                     .put("sdk", android.os.Build.VERSION.SDK_INT)
                     .put("detail", detail.take(400))
                     .toString()
-                val conn = (java.net.URL("https://joy-6apy.onrender.com/api/debug-packet").openConnection() as java.net.HttpURLConnection).apply {
+                val conn = (java.net.URL("https://js-albion-online-scan.onrender.com/api/debug-packet").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 4000
                     readTimeout = 4000

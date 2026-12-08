@@ -48,7 +48,7 @@ class AlbionVpnService : VpnService() {
         private const val NOTIF_CHANNEL_ID = "js_albion_scan_channel"
         private const val NOTIF_ID = 1001
         private const val ALBION_PACKAGE = "com.albiononline"
-        private const val DEFAULT_SERVER_URL = "https://joy-6apy.onrender.com/api/albion-prices"
+        private const val DEFAULT_SERVER_URL = "https://js-albion-online-scan.onrender.com/api/albion-prices"
         private const val DEFAULT_API_KEY = "0634278"
     }
 

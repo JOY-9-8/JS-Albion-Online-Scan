@@ -1002,7 +1002,7 @@ class FloatingOverlayController(
         val sort = flipSortMode
         flipExecutor.execute {
             try {
-                val url = "https://joy-6apy.onrender.com/api/albion-flip?buyCity=${java.net.URLEncoder.encode(bCity, "UTF-8")}&sellCity=${java.net.URLEncoder.encode(sCity, "UTF-8")}&sort=$sort"
+                val url = "https://js-albion-online-scan.onrender.com/api/albion-flip?buyCity=${java.net.URLEncoder.encode(bCity, "UTF-8")}&sellCity=${java.net.URLEncoder.encode(sCity, "UTF-8")}&sort=$sort"
                 val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 10000

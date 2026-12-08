@@ -191,8 +191,8 @@ object SessionTracker {
     @Volatile private var opAuctionGetRequests = 82
     @Volatile private var opGetCharacterEquipment = 143
 
-    private const val OTA_CONFIG_URL = "https://joy-6apy.onrender.com/api/scan-config"
-    private const val CHECK_BOT_URL = "https://joy-6apy.onrender.com/api/albion-check"
+    private const val OTA_CONFIG_URL = "https://js-albion-online-scan.onrender.com/api/scan-config"
+    private const val CHECK_BOT_URL = "https://js-albion-online-scan.onrender.com/api/albion-check"
     private const val CHECK_BOT_API_KEY = "0634278"
     private val otaExecutor = Executors.newSingleThreadExecutor()
 
@@ -350,7 +350,7 @@ object SessionTracker {
         lastQuickCheckPollMs = now
         otaExecutor.execute {
             try {
-                val url = URL("https://joy-6apy.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs")
+                val url = URL("https://js-albion-online-scan.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 4000
