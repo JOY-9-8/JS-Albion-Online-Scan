@@ -3,7 +3,7 @@ const { Readable } = require('stream');
 
 const PORT = Number(process.env.PORT || 3000);
 const REPO = process.env.GITHUB_REPO || 'JOY-9-8/JS-Albion-Online-Scan';
-const JOY_BOT_URL = (process.env.JOY_BOT_URL || 'https://joy-6apy.onrender.com').trim().replace(/\/+$/, '');
+const JOY_BOT_URL = (process.env.JOY_BOT_URL || 'https://discord-js-fhcu.onrender.com').trim().replace(/\/+$/, '');
 let cachedRelease = { fetchedAt: 0, data: null };
 
 async function fetchLatestRelease() {

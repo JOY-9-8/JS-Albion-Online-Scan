@@ -22,7 +22,7 @@ object AuthManager {
         val message: String = ""
     )
 
-    private const val BASE_URL = "https://js-albion-online-scan.onrender.com/api/albion-auth"
+    private const val BASE_URL = "https://js-albion-online-scan-8vfd.onrender.com/api/albion-auth"
     private const val API_KEY = "0634278"
     private const val PREFS_NAME = "js_albion_auth_prefs"
     private const val KEY_USER = "auth_username"
