@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const DISCORD_API = 'https://discord.com/api/v10';
 
 const GLOBAL_CUSTOMER_COMMANDS = [
@@ -156,6 +157,14 @@ class MultiTenantDiscordBot {
 
   enqueueGuildRegistration(guildId) {
     if (!guildId || this.registeredGuilds.has(guildId)) return;
+    const cmds = (this.ownerGuildId && guildId === this.ownerGuildId)
+      ? [...GLOBAL_CUSTOMER_COMMANDS, ...OWNER_ADMIN_COMMANDS]
+      : GLOBAL_CUSTOMER_COMMANDS;
+    const hash = crypto.createHash('sha1').update(JSON.stringify(cmds)).digest('hex').slice(0, 12);
+    if (this.store.getBotGuildHash(guildId) === hash) {
+      this.registeredGuilds.add(guildId);
+      return;
+    }
     if (!this.pendingGuildQueue.includes(guildId)) {
       this.pendingGuildQueue.push(guildId);
     }
@@ -175,10 +184,9 @@ class MultiTenantDiscordBot {
         } catch (err) {
           this.lastError = `Guild ${gid}: ${err.message}`;
           console.warn(`[DiscordBot] Lỗi nạp lệnh cho Guild ${gid}:`, err.message);
-          // Retry once after 30s if rate-limited or transient
-          setTimeout(() => this.enqueueGuildRegistration(gid), 30_000);
+          setTimeout(() => this.enqueueGuildRegistration(gid), 60_000);
         }
-        await new Promise(r => setTimeout(r, 1500));
+        await new Promise(r => setTimeout(r, 3000));
       }
     } finally {
       this.queueRunning = false;
@@ -194,11 +202,13 @@ class MultiTenantDiscordBot {
     const cmds = (this.ownerGuildId && guildId === this.ownerGuildId)
       ? [...GLOBAL_CUSTOMER_COMMANDS, ...OWNER_ADMIN_COMMANDS]
       : GLOBAL_CUSTOMER_COMMANDS;
+    const hash = crypto.createHash('sha1').update(JSON.stringify(cmds)).digest('hex').slice(0, 12);
     await this.apiFetch(`/applications/${this.appId}/guilds/${guildId}/commands`, {
       method: 'PUT',
       body: JSON.stringify(cmds)
     });
     this.registeredGuilds.add(guildId);
+    this.store.setBotGuildHash(guildId, hash);
     console.log(`[DiscordBot] Đã nạp tức thì ${cmds.length} lệnh / cho Server ${guildId}.`);
   }
 
