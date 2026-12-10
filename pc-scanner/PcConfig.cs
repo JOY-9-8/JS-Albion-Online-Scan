@@ -102,11 +102,10 @@ public static class PcI18n
             ["tab_dashboard"] = "Dashboard",
             ["tab_guide"] = "Guide & About",
             ["waiting_data"] = "Waiting for Albion packets...",
-            ["guide_text"] = """
-📖 HOW TO USE JS TOOL & SETUP DISCORD
+            ["guide_text"] = @"📖 HOW TO USE JS TOOL & SETUP DISCORD
 
 1. Quick Start (PC & Mobile):
-- Register/Login on the web portal or inside the app (1 VIP account supports up to 2 devices).
+- Register/Login on the web portal or inside the app (1 VIP account supports up to 3 devices).
 - On PC: Ensure Npcap is installed (with WinPcap API-compatible mode), then launch Albion Online.
 - Inspect notifications appear cleanly like a Messenger alert with Equipment Icons (no game overlay).
 
@@ -114,7 +113,7 @@ public static class PcI18n
 - Invite the official JS TOOL Bot to your Guild Discord server.
 - Run /setup-scout in Discord (select your #scout channel and optionally lock your in-game Guild name).
 - Run /getidguild in Discord to get your Server ID if you want to activate Guild Bot Pro.
-- Copy the Room ID and Room Secret from the bot into JS TOOL Settings, toggle ON "Send Inspect to Discord", and click Save.
+- Copy the Room ID and Room Secret from the bot into JS TOOL Settings, toggle ON ""Send Inspect to Discord"", and click Save.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ℹ️ ABOUT JS TOOL
@@ -130,8 +129,7 @@ Based on the same operating principles as Albion Online Statistics Analysis, you
 https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/
 
 Summary of SBI's response:
-"This analysis tool is permitted as long as it preserves its original nature, is not modified, and complies with our Terms of Service (ToS). You can use it with peace of mind. However, please read Support's rules carefully to ensure the tool always operates as described. Any feature exceeding allowed limits will be considered a violation."
-"""
+""This analysis tool is permitted as long as it preserves its original nature, is not modified, and complies with our Terms of Service (ToS). You can use it with peace of mind. However, please read Support's rules carefully to ensure the tool always operates as described. Any feature exceeding allowed limits will be considered a violation."""
         },
         ["vi"] = new()
         {
@@ -153,11 +151,10 @@ Summary of SBI's response:
             ["tab_dashboard"] = "Bảng điều khiển",
             ["tab_guide"] = "Hướng dẫn & Giới thiệu",
             ["waiting_data"] = "Đang chờ gói tin Albion...",
-            ["guide_text"] = """
-📖 HƯỚNG DẪN SỬ DỤNG JS TOOL & CÀI ĐẶT DISCORD
+            ["guide_text"] = @"📖 HƯỚNG DẪN SỬ DỤNG JS TOOL & CÀI ĐẶT DISCORD
 
 1. Bắt đầu nhanh (PC & Điện thoại):
-- Đăng ký / Đăng nhập tài khoản (1 tài khoản VIP dùng tối đa 2 thiết bị: PC + Mobile).
+- Đăng ký / Đăng nhập tài khoản (1 tài khoản VIP dùng tối đa 3 thiết bị: PC + Mobile).
 - Trên PC: Cài Npcap (tích WinPcap API-compatible Mode), sau đó mở Albion Online.
 - Thông báo Inspect hiện gọn ở góc dưới như tin nhắn Messenger kèm Icon trang bị (không vẽ UI đè lên game).
 
@@ -181,8 +178,7 @@ Về nguyên tắc hoạt động tương tự Albion Online Statistics Analysis
 https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/
 
 Tóm tắt phản hồi từ phía SBI:
-"Công cụ phân tích này được phép sử dụng, miễn là nó giữ nguyên bản chất gốc, không bị chỉnh sửa và tuân thủ Điều khoản dịch vụ (ToS) của chúng tôi. Bạn hoàn toàn có thể yên tâm sử dụng. Tuy nhiên, hãy đọc kỹ các quy định từ đội ngũ hỗ trợ để đảm bảo công cụ luôn hoạt động đúng như mô tả. Nếu phát hiện bất kỳ tính năng nào vượt quá giới hạn cho phép, phần mềm đó sẽ bị coi là vi phạm."
-"""
+""Công cụ phân tích này được phép sử dụng, miễn là nó giữ nguyên bản chất gốc, không bị chỉnh sửa và tuân thủ Điều khoản dịch vụ (ToS) của chúng tôi. Bạn hoàn toàn có thể yên tâm sử dụng. Tuy nhiên, hãy đọc kỹ các quy định từ đội ngũ hỗ trợ để đảm bảo công cụ luôn hoạt động đúng như mô tả. Nếu phát hiện bất kỳ tính năng nào vượt quá giới hạn cho phép, phần mềm đó sẽ bị coi là vi phạm."""
         },
         ["zh"] = new()
         {
@@ -204,11 +200,10 @@ Tóm tắt phản hồi từ phía SBI:
             ["tab_dashboard"] = "控制面板",
             ["tab_guide"] = "使用指南 & 关于",
             ["waiting_data"] = "正在等待阿尔比恩数据包...",
-            ["guide_text"] = """
-📖 JS TOOL 使用指南 & DISCORD 配置
+            ["guide_text"] = @"📖 JS TOOL 使用指南 & DISCORD 配置
 
 1. 快速开始（PC & 手机）：
-- 注册/登录账号（1 个 VIP 账号最多支持 2 台设备）。
+- 注册/登录账号（1 个 VIP 账号最多支持 3 台设备）。
 - PC 端：确保已安装 Npcap（勾选 WinPcap 兼容模式），然后启动阿尔比恩 OL。
 - 装备检查通知将以 Messenger 气泡形式显示在屏幕右下角并展示装备图标（无游戏内覆盖 UI）。
 
@@ -232,8 +227,7 @@ JS TOOL 是否合规且安全？
 https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/
 
 SBI 官方回复摘要：
-“只要该分析工具保持原有本质、未被篡改并遵守我们的服务条款（ToS），即允许使用，您可以放心使用。但请仔细阅读支持团队的规定，确保工具始终按描述运行。一旦发现任何超出允许范围的功能，该软件将被视为违规。”
-"""
+“只要该分析工具保持原有本质、未被篡改并遵守我们的服务条款（ToS），即允许使用，您可以放心使用。但请仔细阅读支持团队的规定，确保工具始终按描述运行。一旦发现任何超出允许范围的功能，该软件将被视为违规。”"
         }
     };
 

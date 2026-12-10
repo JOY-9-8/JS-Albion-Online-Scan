@@ -837,7 +837,7 @@ class MainActivity : AppCompatActivity() {
                 val roster = SessionTracker.getPartyRoster(12)
                 if (roster.isNotEmpty()) {
                     appendLine("👥 Party (${roster.size}):")
-                    for (p in roster) appendLine("• ${p.roleLabel} ${p.name} · ${p.itemPower} IP")
+                    for (p in roster) appendLine("• ${p.role} ${p.name} · ${p.itemPower} IP")
                     appendLine()
                 }
                 val checks = SessionTracker.getActiveCheckLog(10)
