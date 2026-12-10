@@ -1,0 +1,50 @@
+<Window x:Class="JSAlbionPcScanner.MiniOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="JS Albion Mini HUD"
+        Width="330" Height="270"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown">
+    <Border CornerRadius="10" Background="#DD0B1120" BorderBrush="#D4AF37" BorderThickness="1.2" Padding="10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                <TextBlock x:Name="TxtHeader" Text="⚔️ JS ALBION HUD" Foreground="#F3D77D" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                    <TextBlock x:Name="TxtZone" Text="" Foreground="#94A3B8" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <Button x:Name="BtnLock" Content="🔓" Click="BtnLock_Click" Padding="4,1" FontSize="10" ToolTip="Lock / Click-through"/>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Quick Alert Banner (Guild / Inspect) -->
+            <Border x:Name="AlertBanner" Grid.Row="1" Visibility="Collapsed" Background="#7C2D12" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="6,4" Margin="0,0,0,6">
+                <TextBlock x:Name="TxtAlert" Text="" Foreground="#FEF08A" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </Border>
+
+            <!-- Tabs -->
+            <UniformGrid Grid.Row="2" Columns="4" Margin="0,0,0,6">
+                <Button x:Name="TabInspect" Content="Inspect" Click="Tab_Click" Tag="0" Padding="4,3" FontSize="10.5"/>
+                <Button x:Name="TabStats" Content="Fame/Gath" Click="Tab_Click" Tag="1" Padding="4,3" FontSize="10.5"/>
+                <Button x:Name="TabDps" Content="DPS" Click="Tab_Click" Tag="2" Padding="4,3" FontSize="10.5"/>
+                <Button x:Name="TabLoot" Content="Loot" Click="Tab_Click" Tag="3" Padding="4,3" FontSize="10.5"/>
+            </UniformGrid>
+
+            <!-- Content -->
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="TxtBody" Text="Waiting..." Foreground="#E2E8F0" FontSize="11.5" TextWrapping="Wrap" LineHeight="17"/>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

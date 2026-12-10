@@ -51,7 +51,8 @@ object SessionTracker {
     data class GatherItemStats(
         val uniqueName: String,
         val displayName: String,
-        var quantity: Long = 0L
+        var quantity: Long = 0L,
+        var isFishing: Boolean = false
     )
 
     data class CombatMemberStats(
@@ -60,8 +61,12 @@ object SessionTracker {
         var isParty: Boolean = false,
         var damage: Long = 0L,
         var healing: Long = 0L,
+        var activeCombatMs: Long = 1_000L,
         var lastActionMs: Long = System.currentTimeMillis()
-    )
+    ) {
+        fun getDps(): Long = (damage * 1_000L) / activeCombatMs.coerceAtLeast(1_000L)
+        fun getHps(): Long = (healing * 1_000L) / activeCombatMs.coerceAtLeast(1_000L)
+    }
 
     data class FarmRunEntry(
         val id: String,
@@ -226,17 +231,25 @@ object SessionTracker {
     @Volatile var selfGuild: String = ""
     @Volatile var selfAlliance: String = ""
     @Volatile var checkBotEnabled: Boolean = false
+    @Volatile var squadRoomId: String = ""
+    @Volatile var squadRoomSecret: String = ""
+    @Volatile var minIpFilter: Int = 0
+    @Volatile var minSilverFilter: Long = 0L
+    @Volatile var ignoreSameGuildFilter: Boolean = true
     @Volatile private var selfPosX: Double = 0.0
     @Volatile private var selfPosY: Double = 0.0
     @Volatile private var hasSelfPos: Boolean = false
     private val checkBotSentMs = ConcurrentHashMap<String, Long>()
     @Volatile var lastGatherActionMs: Long = 0L
     @Volatile var lastFishingFinishedMs: Long = 0L
+    @Volatile private var lastKnownTotalFame: Long = 0L
 
     val redFame = AtomicLong(0L)
     val yellowFame = AtomicLong(0L)
     val gatherFame = AtomicLong(0L)
     val gatherCount = AtomicLong(0L)
+    val fishingCount = AtomicLong(0L)
+    val fishingFame = AtomicLong(0L)
     val silverGained = AtomicLong(0L)
     val lootLog = CopyOnWriteArrayList<LootEntry>()
     val chestLog = CopyOnWriteArrayList<ChestEntry>()
@@ -345,12 +358,19 @@ object SessionTracker {
     }
 
     fun pollRemoteQuickChecksIfNeeded() {
+        val rId = squadRoomId.trim()
+        val rSec = squadRoomSecret.trim()
+        if (rId.isEmpty() || rSec.isEmpty()) return
         val now = System.currentTimeMillis()
         if (now - lastQuickCheckPollMs < 3_000L) return
         lastQuickCheckPollMs = now
         otaExecutor.execute {
             try {
-                val url = URL("https://js-albion-online-scan-8vfd.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs")
+                val encRoom = java.net.URLEncoder.encode(rId, "UTF-8")
+                val encSec = java.net.URLEncoder.encode(rSec, "UTF-8")
+                val encGuild = java.net.URLEncoder.encode(selfGuild, "UTF-8")
+                val encAlly = java.net.URLEncoder.encode(selfAlliance, "UTF-8")
+                val url = URL("https://js-albion-online-scan-8vfd.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs&roomId=$encRoom&roomSecret=$encSec&selfGuild=$encGuild&selfAlliance=$encAlly")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 4000
@@ -452,6 +472,8 @@ object SessionTracker {
         yellowFame.set(0L)
         gatherFame.set(0L)
         gatherCount.set(0L)
+        fishingCount.set(0L)
+        fishingFame.set(0L)
         silverGained.set(0L)
         gatherItems.clear()
         lootLog.clear()
@@ -597,6 +619,7 @@ object SessionTracker {
             } else {
                 prev.damage += m.damage
                 prev.healing += m.healing
+                prev.activeCombatMs = maxOf(prev.activeCombatMs, m.activeCombatMs)
             }
         }
         return merged.values.sortedByDescending { it.damage + it.healing }.take(limit)
@@ -615,6 +638,7 @@ object SessionTracker {
             } else {
                 prev.damage += m.damage
                 prev.healing += m.healing
+                prev.activeCombatMs = maxOf(prev.activeCombatMs, m.activeCombatMs)
             }
         }
         return merged.values.sortedByDescending { it.damage + it.healing }.take(limit)
@@ -702,7 +726,7 @@ object SessionTracker {
         }
     }
 
-    private fun recordGatheredItem(itemIndex: Int, quantity: Long) {
+    private fun recordGatheredItem(itemIndex: Int, quantity: Long, isFishing: Boolean = false) {
         if (itemIndex <= 0 || quantity <= 0L) return
         val entry = ItemRepository.getEntry(itemIndex)
         val uniqueName = entry?.uniqueName ?: "ITEM_$itemIndex"
@@ -710,8 +734,12 @@ object SessionTracker {
 
         lastGatherActionMs = System.currentTimeMillis()
         gatherCount.addAndGet(quantity)
-        val stats = gatherItems.computeIfAbsent(uniqueName) { GatherItemStats(uniqueName, displayName) }
+        if (isFishing) fishingCount.addAndGet(quantity)
+        val stats = gatherItems.computeIfAbsent(uniqueName) {
+            GatherItemStats(uniqueName, displayName, isFishing = isFishing)
+        }
         stats.quantity += quantity
+        if (isFishing) stats.isFishing = true
 
         val cachedUnit = ItemRepository.getCachedPrice(uniqueName)
         DailyStatsRepository.addGather(quantity, cachedUnit * quantity)
@@ -751,7 +779,7 @@ object SessionTracker {
         // Nếu gói FishingFinished mang sẵn itemId ở param[2] hoặc param[3]
         val fishItemId = (p[2] as? Number)?.toInt() ?: (p[3] as? Number)?.toInt()
         if (fishItemId != null && fishItemId > 0 && ItemRepository.getEntry(fishItemId) != null) {
-            recordGatheredItem(fishItemId, 1L)
+            recordGatheredItem(fishItemId, 1L, isFishing = true)
         }
     }
 
@@ -763,11 +791,13 @@ object SessionTracker {
         }
 
         // 1) Bắt nhanh Loot cá nhân (Quick Loot trên mobile hoặc kéo từ xác/rương vào túi)
+        var handledAsLoot = false
         if (objOrItemId > 0L) {
             val sourceFromLoot = lootContainerItems.remove(objOrItemId)
             val containerObjId = lootContainerObjectIds.remove(objOrItemId)
             val discovered = discoveredItems[objOrItemId]
             if (sourceFromLoot != null && discovered != null) {
+                handledAsLoot = true
                 val uniqueName = ItemRepository.getUniqueName(discovered.itemIndex).orEmpty()
                 val displayName = ItemRepository.getDisplayName(discovered.itemIndex)
                 recordChestItem(containerObjId, "obj_$objOrItemId", uniqueName, discovered.quantity)
@@ -782,14 +812,31 @@ object SessionTracker {
             }
         }
 
-        // 2) Bắt cá/rong biển vừa câu vào túi trong vòng 4 giây sau FishingFinished
-        if (System.currentTimeMillis() - lastFishingFinishedMs > 4_000L) return
+        // 2) Bắt cá/rong biển/rương câu/tome vừa câu vào túi trong vòng 5 giây sau FishingFinished
+        if (handledAsLoot || System.currentTimeMillis() - lastFishingFinishedMs > 5_000L) return
+        val discoveredFish = if (objOrItemId > 0L) discoveredItems[objOrItemId] else null
+        if (discoveredFish != null) {
+            val uid = ItemRepository.getUniqueName(discoveredFish.itemIndex) ?: ""
+            if (isFishingCatchUniqueName(uid)) {
+                recordGatheredItem(discoveredFish.itemIndex, discoveredFish.quantity.toLong().coerceIn(1L, 20L), isFishing = true)
+                return
+            }
+        }
         val itemId = (p[1] as? Number)?.toInt() ?: (p[2] as? Number)?.toInt() ?: return
         val qty = ((p[2] as? Number)?.toLong() ?: (p[3] as? Number)?.toLong() ?: 1L).coerceIn(1L, 20L)
         val uid = ItemRepository.getUniqueName(itemId) ?: return
-        if (uid.contains("_FISH_") || uid.contains("_SEAWEED")) {
-            recordGatheredItem(itemId, qty)
+        if (isFishingCatchUniqueName(uid)) {
+            recordGatheredItem(itemId, qty, isFishing = true)
         }
+    }
+
+    private fun isFishingCatchUniqueName(uid: String): Boolean {
+        return uid.contains("_FISH_") ||
+            uid.contains("_SEAWEED") ||
+            uid.contains("TREASURE") ||
+            uid.contains("FISHING") ||
+            uid.contains("_JOURNAL_FISHING") ||
+            uid.contains("_TOME_")
     }
 
     private fun handleJoinResponse(p: Map<Int, Any?>) {
@@ -1331,6 +1378,13 @@ object SessionTracker {
     }
 
     private fun sendCheckToDiscordAsync(entry: CheckEntry) {
+        val rId = squadRoomId.trim()
+        val rSec = squadRoomSecret.trim()
+        if (rId.isEmpty() || rSec.isEmpty()) return
+        val estVal = entry.getEstimatedGearValue()
+        if (minIpFilter > 0 && entry.itemPower < minIpFilter && (minSilverFilter <= 0L || estVal < minSilverFilter)) return
+        if (minSilverFilter > 0L && estVal < minSilverFilter && minIpFilter <= 0) return
+
         val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
         val direction = currentCompassDirection()
         val reporter = selfName
@@ -1339,11 +1393,15 @@ object SessionTracker {
                 val uidArr = org.json.JSONArray()
                 for (u in entry.equipmentUniqueNames) uidArr.put(u)
                 val payload = JSONObject().apply {
+                    put("roomId", rId)
+                    put("roomSecret", rSec)
+                    put("selfGuild", selfGuild)
+                    put("selfAlliance", selfAlliance)
                     put("playerName", entry.playerName)
                     put("guildName", entry.guildName)
                     put("allianceName", entry.allianceName)
                     put("itemPower", entry.itemPower)
-                    put("estValue", entry.getEstimatedGearValue())
+                    put("estValue", estVal)
                     put("zoneName", zoneName)
                     put("direction", direction)
                     put("reporter", reporter)
@@ -1490,23 +1548,31 @@ object SessionTracker {
         // Loại trừ tự gây sát thương cho chính mình (chuẩn Triky313 CombatController)
         if (affectedId == causerId && delta < 0.0) return
 
-        val realPlayerName = playerNames[causerId] ?: return
+        val realPlayerName = playerNames[causerId]
+            ?: if (causerId == selfObjectId && selfName.isNotBlank()) selfName else return
         val amount = abs(delta).toLong()
         if (amount <= 0L || amount > 500_000L) return
+
+        val inParty = isPartyMember(causerId, realPlayerName)
+        // Bỏ qua tick hồi máu tự nhiên / thức ăn nhỏ lẻ ngoài combat
+        if (delta > 0.0 && affectedId == causerId && amount < 35L && !inParty) return
 
         val now = System.currentTimeMillis()
         if (combatStartMs == 0L) combatStartMs = now
         if (lastCombatEventMs > 0L) {
             val gap = now - lastCombatEventMs
-            activeCombatMs += if (gap <= 8_000L) gap else 1_000L
+            activeCombatMs += if (gap <= 6_000L) gap else 1_000L
         } else {
             activeCombatMs = 1_000L
         }
         lastCombatEventMs = now
 
-        val inParty = isPartyMember(causerId, realPlayerName)
         val entry = combatStats.computeIfAbsent(causerId) {
-            CombatMemberStats(causerId, realPlayerName, isParty = inParty)
+            CombatMemberStats(causerId, realPlayerName, isParty = inParty, activeCombatMs = 1_000L, lastActionMs = now)
+        }
+        if (entry.damage + entry.healing > 0L) {
+            val memberGap = (now - entry.lastActionMs).coerceAtLeast(0L)
+            entry.activeCombatMs += if (memberGap <= 6_000L) memberGap else 1_000L
         }
         entry.name = realPlayerName
         entry.isParty = inParty
@@ -1517,21 +1583,40 @@ object SessionTracker {
     }
 
     private fun handleUpdateFame(p: Map<Int, Any?>) {
-        val rawZoneFame = (p[2] as? Number)?.toLong() ?: 0L
-        val isPremium = (p[5] as? Boolean) == true
-        val rawSatchel = (p[10] as? Number)?.toLong() ?: 0L
+        val rawTotalFame = (p[1] as? Number)?.toLong() ?: 0L
+        val newTotalFame = if (rawTotalFame > 0L) rawTotalFame / 10_000L else 0L
 
-        var gain = rawZoneFame / 10_000L
-        if (isPremium) gain = (gain * 15L) / 10L
-        gain += rawSatchel / 10_000L
+        var gain = 0L
+        if (newTotalFame > 0L && lastKnownTotalFame > 0L) {
+            val diff = newTotalFame - lastKnownTotalFame
+            if (diff in 1L..5_000_000L) {
+                gain = diff
+            }
+        }
+        if (newTotalFame > 0L) {
+            lastKnownTotalFame = newTotalFame
+        }
+
+        if (gain <= 0L) {
+            val rawZoneFame = (p[2] as? Number)?.toLong() ?: 0L
+            val isPremium = (p[5] as? Boolean) == true
+            val rawSatchel = (p[10] as? Number)?.toLong() ?: 0L
+            gain = rawZoneFame / 10_000L
+            if (isPremium) gain = (gain * 15L) / 10L
+            gain += rawSatchel / 10_000L
+        }
 
         if (gain > 0L) {
+            val now = System.currentTimeMillis()
             redFame.addAndGet(gain)
             currentFarmRun?.let { it.fame += gain }
             DailyStatsRepository.addRedFame(gain)
-            if (System.currentTimeMillis() - lastGatherActionMs <= 3_500L) {
+            if (now - lastGatherActionMs <= 5_000L) {
                 gatherFame.addAndGet(gain)
                 DailyStatsRepository.addGatherFame(gain)
+            }
+            if (now - lastFishingFinishedMs <= 5_000L) {
+                fishingFame.addAndGet(gain)
             }
             ScanStats.notifyListeners()
         }

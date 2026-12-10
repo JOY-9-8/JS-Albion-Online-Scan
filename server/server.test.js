@@ -1,0 +1,179 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PassThrough } = require('stream');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'js-albion-test-'));
+process.env.DATA_DIR = tmpDir;
+
+const { createAppServer } = require('./index');
+
+function createTestApp() {
+  return createAppServer({ adminUsername: 'bi0634278', adminPassword: 'test-admin-pw' });
+}
+
+function invokeHttp(server, method, url, { headers = {}, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = new PassThrough();
+    req.method = method;
+    req.url = url;
+    req.headers = { host: 'localhost', ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) };
+
+    const chunks = [];
+    const res = {
+      statusCode: 200,
+      headers: {},
+      writeHead(status, hdrs = {}) {
+        this.statusCode = status;
+        Object.assign(this.headers, hdrs);
+      },
+      setHeader(k, v) { this.headers[k.toLowerCase()] = v; },
+      write(chunk) { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))); },
+      end(chunk) {
+        if (chunk) this.write(chunk);
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(text); } catch {}
+        resolve({ status: this.statusCode, headers: this.headers, text, json });
+      }
+    };
+
+    server.emit('request', req, res);
+    if (body !== null) {
+      req.end(typeof body === 'string' ? body : JSON.stringify(body));
+    } else {
+      req.end();
+    }
+  });
+}
+
+test('VIP 30-day key redemption and max 2 devices limit', async () => {
+  const { server } = createTestApp();
+
+  // 1. Register on Device 1
+  let r = await invokeHttp(server, 'POST', '/api/albion-auth/register', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'player1', password: 'secret123', deviceId: 'dev-1', deviceName: 'Phone 1', platform: 'android' }
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.ok, true);
+  assert.ok(r.json.token);
+  assert.equal(r.json.devices.length, 1);
+
+  // 2. Login on Device 2 (allowed)
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'player1', password: 'secret123', deviceId: 'dev-2', deviceName: 'PC Home', platform: 'windows' }
+  });
+  assert.equal(r.status, 200);
+  const login2 = r.json;
+  assert.equal(login2.devices.length, 2);
+
+  // 3. Login on Device 3 (blocked with 409 DEVICE_LIMIT_REACHED)
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'player1', password: 'secret123', deviceId: 'dev-3', deviceName: 'Tablet', platform: 'ios' }
+  });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.code, 'DEVICE_LIMIT_REACHED');
+
+  // 4. Unlink Device 1, then Device 3 can login
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/unlink-device', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'player1', password: 'secret123', targetDeviceId: 'dev-1' }
+  });
+  assert.equal(r.status, 200);
+
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'player1', password: 'secret123', deviceId: 'dev-3', deviceName: 'Tablet', platform: 'ios' }
+  });
+  assert.equal(r.status, 200);
+
+  // 5. Admin generates 30-day key -> user redeems it
+  r = await invokeHttp(server, 'POST', '/api/admin/keys/generate', {
+    headers: { 'Content-Type': 'application/json', 'x-admin-username': 'bi0634278', 'x-admin-password': 'test-admin-pw' },
+    body: { days: 30, count: 1 }
+  });
+  assert.equal(r.status, 200);
+  const keyCode = r.json.keys[0].code;
+
+  const beforeExp = login2.expiresAtMs;
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/redeem-key', {
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login2.token}` },
+    body: { keyCode }
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.active, true);
+  assert.ok(r.json.expiresAtMs >= beforeExp + 29 * 86400_000);
+});
+
+test('2-layer Squad Room isolates Guild A inspect feed from Guild B', async () => {
+  const { server } = createTestApp();
+
+  // Create room bound to Guild A
+  let r = await invokeHttp(server, 'POST', '/api/rooms/create', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { name: 'Guild A Scout', ownerUsername: 'leaderA', boundGuild: 'Guild A', minIp: 1000 }
+  });
+  assert.equal(r.status, 201);
+  const { room } = r.json;
+
+  // Guild A scout submits enemy inspect
+  r = await invokeHttp(server, 'POST', '/api/albion-check', {
+    headers: { 'Content-Type': 'application/json' },
+    body: {
+      roomId: room.roomId,
+      roomSecret: room.roomSecret,
+      selfGuild: 'Guild A',
+      playerName: 'EnemyGanker',
+      guildName: 'Guild B',
+      itemPower: 1450,
+      estValue: 2500000,
+      zoneName: 'Morgana Rest',
+      reporter: 'ScoutA',
+      equipmentUniqueNames: ['T8_MAIN_DAGGER']
+    }
+  });
+  assert.equal(r.status, 200);
+
+  // Guild A member reads feed -> sees EnemyGanker
+  r = await invokeHttp(server, 'GET', `/api/albion-check/recent?roomId=${room.roomId}&roomSecret=${room.roomSecret}&selfGuild=Guild%20A`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.items.length, 1);
+  assert.equal(r.json.items[0].playerName, 'EnemyGanker');
+
+  // Guild B spy tries to read feed EVEN WITH stolen roomId + roomSecret -> blocked 403 GUILD_MISMATCH
+  r = await invokeHttp(server, 'GET', `/api/albion-check/recent?roomId=${room.roomId}&roomSecret=${room.roomSecret}&selfGuild=Guild%20B`);
+  assert.equal(r.status, 403);
+  assert.equal(r.json.code, 'GUILD_MISMATCH');
+
+  // Rotate secret -> old secret fails even for Guild A
+  r = await invokeHttp(server, 'POST', '/api/rooms/rotate', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { roomId: room.roomId, username: 'leaderA' }
+  });
+  assert.equal(r.status, 200);
+
+  r = await invokeHttp(server, 'GET', `/api/albion-check/recent?roomId=${room.roomId}&roomSecret=${room.roomSecret}&selfGuild=Guild%20A`);
+  assert.equal(r.status, 403);
+});
+
+test('Admin web dashboard and auth guard', async () => {
+  const { server } = createTestApp();
+
+  let r = await invokeHttp(server, 'GET', '/admin');
+  assert.equal(r.status, 200);
+  assert.ok(r.text.includes('JS Albion Scan'));
+
+  r = await invokeHttp(server, 'GET', '/api/admin/overview');
+  assert.equal(r.status, 401);
+
+  r = await invokeHttp(server, 'GET', '/api/admin/overview', {
+    headers: { 'x-admin-username': 'bi0634278', 'x-admin-password': 'test-admin-pw' }
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.ok, true);
+});

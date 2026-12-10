@@ -1,0 +1,332 @@
+const DISCORD_API = 'https://discord.com/api/v10';
+
+const GLOBAL_CUSTOMER_COMMANDS = [
+  {
+    name: 'setup-scout',
+    description: 'Cài đặt kênh nhận Inspect Scout & tạo phòng Squad riêng cho Guild',
+    default_member_permissions: '8', // Administrator
+    options: [
+      {
+        name: 'channel',
+        description: 'Kênh Discord nhận thông báo Inspect',
+        type: 7, // CHANNEL
+        channel_types: [0, 5], // GuildText, GuildAnnouncement
+        required: true
+      },
+      {
+        name: 'guild_name',
+        description: 'Tên Guild in-game để khóa bảo mật 2 lớp (khuyên dùng)',
+        type: 3, // STRING
+        required: false
+      },
+      {
+        name: 'ping_role',
+        description: 'Role cần ping khi gặp mục tiêu IP cao (>=1500 IP)',
+        type: 8, // ROLE
+        required: false
+      }
+    ]
+  },
+  {
+    name: 'scout-filter',
+    description: 'Cài đặt ngưỡng lọc IP & Silver tối thiểu để gửi lên kênh Scout',
+    default_member_permissions: '8',
+    options: [
+      { name: 'min_ip', description: 'IP tối thiểu (ví dụ 1200, 0 = tắt)', type: 4, required: true },
+      { name: 'min_silver', description: 'Giá trị đồ tối thiểu (ví dụ 500000)', type: 4, required: false },
+      { name: 'ignore_same_guild', description: 'Bỏ qua người cùng Guild (true/false)', type: 5, required: false }
+    ]
+  },
+  {
+    name: 'room-info',
+    description: 'Xem mã Phòng & Room Secret hiện tại của Guild (chỉ mình bạn thấy)',
+    default_member_permissions: '8'
+  },
+  {
+    name: 'room-rotate',
+    description: 'Đổi mã Room Secret mới ngay lập tức để đá thành viên cũ / chống spy',
+    default_member_permissions: '8'
+  },
+  {
+    name: 'vip-status',
+    description: 'Kiểm tra trạng thái gói Bot Pro của Discord Server này'
+  }
+];
+
+const OWNER_ADMIN_COMMANDS = [
+  {
+    name: 'admin-genkey',
+    description: '[OWNER] Tạo Key VIP cho khách hàng',
+    default_member_permissions: '8',
+    options: [
+      { name: 'days', description: 'Số ngày VIP (mặc định 30)', type: 4, required: false },
+      { name: 'count', description: 'Số lượng key (1-20)', type: 4, required: false }
+    ]
+  },
+  {
+    name: 'admin-guild-vip',
+    description: '[OWNER] Kích hoạt hoặc gia hạn Bot Pro cho một Discord Server',
+    default_member_permissions: '8',
+    options: [
+      { name: 'guild_id', description: 'Discord Guild ID của khách', type: 3, required: true },
+      { name: 'days', description: 'Số ngày cộng thêm (ví dụ 30)', type: 4, required: true },
+      { name: 'guild_name', description: 'Tên gợi nhớ', type: 3, required: false }
+    ]
+  }
+];
+
+class MultiTenantDiscordBot {
+  constructor({ store, authService, roomService }) {
+    this.store = store;
+    this.authService = authService;
+    this.roomService = roomService;
+    this.token = (process.env.DISCORD_BOT_TOKEN || '').trim();
+    this.appId = (process.env.DISCORD_APP_ID || '').trim();
+    this.ownerGuildId = (process.env.OWNER_DISCORD_GUILD_ID || '').trim();
+    this.ws = null;
+    this.heartbeatTimer = null;
+    this.seq = null;
+  }
+
+  async start() {
+    if (!this.token) {
+      console.log('[DiscordBot] DISCORD_BOT_TOKEN chưa cấu hình -> Bỏ qua Gateway Bot (vẫn hỗ trợ Webhook).');
+      return;
+    }
+    try {
+      await this.registerCommands();
+      this.connectGateway();
+    } catch (err) {
+      console.error('[DiscordBot] Lỗi khởi động:', err.message);
+    }
+  }
+
+  async apiFetch(path, options = {}) {
+    const resp = await fetch(`${DISCORD_API}${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bot ${this.token}`,
+        ...(options.headers || {})
+      },
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      throw new Error(`Discord API ${path} HTTP ${resp.status}: ${txt}`);
+    }
+    if (resp.status === 204) return null;
+    return resp.json();
+  }
+
+  async registerCommands() {
+    if (!this.appId) {
+      const me = await this.apiFetch('/users/@me');
+      this.appId = me.id;
+    }
+    // 1. Global customer-only commands (safe, clean, no owner/TNC commands!)
+    await this.apiFetch(`/applications/${this.appId}/commands`, {
+      method: 'PUT',
+      body: JSON.stringify(GLOBAL_CUSTOMER_COMMANDS)
+    });
+    console.log(`[DiscordBot] Đã đăng ký ${GLOBAL_CUSTOMER_COMMANDS.length} Global Commands cho khách hàng.`);
+
+    // 2. Owner-only commands scoped strictly to OWNER_DISCORD_GUILD_ID
+    if (this.ownerGuildId) {
+      await this.apiFetch(`/applications/${this.appId}/guilds/${this.ownerGuildId}/commands`, {
+        method: 'PUT',
+        body: JSON.stringify(OWNER_ADMIN_COMMANDS)
+      });
+      console.log(`[DiscordBot] Đã đăng ký ${OWNER_ADMIN_COMMANDS.length} Owner Commands riêng tại Guild ${this.ownerGuildId}.`);
+    }
+  }
+
+  connectGateway() {
+    if (typeof WebSocket === 'undefined') {
+      console.warn('[DiscordBot] Node runtime thiếu WebSocket toàn cục.');
+      return;
+    }
+    const ws = new WebSocket('wss://gateway.discord.gg/?v=10&encoding=json');
+    this.ws = ws;
+
+    ws.addEventListener('message', async evt => {
+      try {
+        const msg = JSON.parse(typeof evt.data === 'string' ? evt.data : evt.data.toString());
+        if (msg.s !== null && msg.s !== undefined) this.seq = msg.s;
+
+        if (msg.op === 10) {
+          // Hello -> start heartbeat & identify
+          const interval = msg.d.heartbeat_interval || 41250;
+          clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ op: 1, d: this.seq }));
+            }
+          }, interval);
+          ws.send(JSON.stringify({
+            op: 2,
+            d: {
+              token: this.token,
+              intents: 1 << 0, // GUILDS only (slash commands don't need message content)
+              properties: { os: process.platform, browser: 'js-albion-scan', device: 'js-albion-scan' }
+            }
+          }));
+        } else if (msg.op === 0 && msg.t === 'INTERACTION_CREATE') {
+          await this.handleInteraction(msg.d);
+        }
+      } catch (err) {
+        console.error('[DiscordBot] Gateway message error:', err.message);
+      }
+    });
+
+    ws.addEventListener('close', () => {
+      clearInterval(this.heartbeatTimer);
+      setTimeout(() => this.connectGateway(), 5000);
+    });
+  }
+
+  async replyInteraction(interaction, content, ephemeral = true) {
+    await this.apiFetch(`/interactions/${interaction.id}/${interaction.token}/callback`, {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 4,
+        data: {
+          content,
+          flags: ephemeral ? 64 : 0
+        }
+      })
+    });
+  }
+
+  getOption(interaction, name) {
+    const opts = interaction.data?.options || [];
+    return opts.find(o => o.name === name)?.value;
+  }
+
+  async handleInteraction(interaction) {
+    if (interaction.type !== 2) return;
+    const cmd = interaction.data?.name;
+    const guildId = interaction.guild_id;
+
+    if (cmd === 'setup-scout') {
+      if (!guildId) return this.replyInteraction(interaction, 'Lệnh này chỉ dùng trong Discord Server.');
+      const channelId = this.getOption(interaction, 'channel');
+      const guildName = String(this.getOption(interaction, 'guild_name') || '').trim();
+      const pingRoleId = String(this.getOption(interaction, 'ping_role') || '').trim();
+
+      let room = this.store.findRoomByDiscordGuild(guildId);
+      if (!room) {
+        room = this.roomService.createRoom({
+          name: guildName ? `Guild ${guildName}` : `Discord ${guildId}`,
+          ownerUsername: interaction.member?.user?.username || 'discord-admin',
+          boundGuild: guildName
+        });
+      }
+      room.discordGuildId = guildId;
+      room.scoutChannelId = channelId;
+      if (guildName) room.boundGuild = guildName;
+      if (pingRoleId) room.pingRoleId = pingRoleId;
+      this.store.setRoom(room);
+
+      const sub = this.store.getGuildSub(guildId);
+      const vipActive = process.env.FREE_BOT_MODE === 'true' ||
+        (sub && sub.active && Number(sub.expiresAtMs || 0) > Date.now());
+      const vipNote = vipActive
+        ? '✅ Gói Bot Pro đang hoạt động.'
+        : '⚠️ Server này chưa kích hoạt gói **Bot Pro** (liên hệ Admin để kích hoạt, hoặc dùng Webhook miễn phí trong Tool).';
+
+      return this.replyInteraction(
+        interaction,
+        `✅ **Đã cài đặt kênh Scout:** <#${channelId}>\n` +
+        `🔐 **Room ID:** \`${room.roomId}\`\n` +
+        `🔑 **Room Secret:** \`${room.roomSecret}\`\n` +
+        `🏰 **Khóa Guild in-game:** ${room.boundGuild ? `\`${room.boundGuild}\`` : '_Không khóa_'}\n\n` +
+        `👉 Thành viên nhập **Room ID + Room Secret** vào Settings của Tool để đồng bộ Inspect!\n${vipNote}`,
+        true
+      );
+    }
+
+    if (cmd === 'scout-filter') {
+      const room = this.store.findRoomByDiscordGuild(guildId);
+      if (!room) return this.replyInteraction(interaction, 'Chưa chạy `/setup-scout`.', true);
+      room.minIp = Number(this.getOption(interaction, 'min_ip') ?? room.minIp) || 0;
+      const minSilver = this.getOption(interaction, 'min_silver');
+      if (minSilver !== undefined) room.minEstValue = Number(minSilver) || 0;
+      const ignoreSame = this.getOption(interaction, 'ignore_same_guild');
+      if (ignoreSame !== undefined) room.ignoreSameGuild = Boolean(ignoreSame);
+      this.store.setRoom(room);
+      return this.replyInteraction(
+        interaction,
+        `✅ Đã cập nhật bộ lọc: Min IP = **${room.minIp}**, Min Silver = **${room.minEstValue.toLocaleString()}**, Bỏ qua cùng Guild = **${room.ignoreSameGuild ? 'BẬT' : 'TẮT'}**.`,
+        true
+      );
+    }
+
+    if (cmd === 'room-info') {
+      const room = this.store.findRoomByDiscordGuild(guildId);
+      if (!room) return this.replyInteraction(interaction, 'Chưa cài đặt `/setup-scout`.', true);
+      return this.replyInteraction(
+        interaction,
+        `🔐 **Room ID:** \`${room.roomId}\`\n🔑 **Room Secret:** \`${room.roomSecret}\`\n🏰 **Guild khóa:** ${room.boundGuild || '_Không_'}\n📢 **Kênh:** <#${room.scoutChannelId}>`,
+        true
+      );
+    }
+
+    if (cmd === 'room-rotate') {
+      const room = this.store.findRoomByDiscordGuild(guildId);
+      if (!room) return this.replyInteraction(interaction, 'Chưa cài đặt `/setup-scout`.', true);
+      const res = this.roomService.rotateSecret(room.roomId, null, guildId);
+      if (!res.ok) return this.replyInteraction(interaction, `❌ ${res.error}`, true);
+      return this.replyInteraction(
+        interaction,
+        `🔄 Đã đổi mã mới! Mã cũ đã bị vô hiệu hóa.\n🔑 **Room Secret mới:** \`${res.room.roomSecret}\``,
+        true
+      );
+    }
+
+    if (cmd === 'vip-status') {
+      const sub = this.store.getGuildSub(guildId);
+      if (process.env.FREE_BOT_MODE === 'true') {
+        return this.replyInteraction(interaction, '✅ Bot Pro đang ở chế độ mở rộng miễn phí.', true);
+      }
+      if (!sub || !sub.active || Number(sub.expiresAtMs || 0) <= Date.now()) {
+        return this.replyInteraction(interaction, '❌ Server này chưa có gói Bot Pro hoặc đã hết hạn.', true);
+      }
+      const days = Math.max(1, Math.ceil((sub.expiresAtMs - Date.now()) / 86400_000));
+      return this.replyInteraction(interaction, `✅ Bot Pro còn **${days} ngày** (Hết hạn: <t:${Math.floor(sub.expiresAtMs / 1000)}:R>).`, true);
+    }
+
+    // --- Owner-only commands ---
+    if (cmd === 'admin-genkey') {
+      if (guildId !== this.ownerGuildId) return this.replyInteraction(interaction, 'Không có quyền.', true);
+      const days = Number(this.getOption(interaction, 'days') || 30);
+      const count = Number(this.getOption(interaction, 'count') || 1);
+      const keys = this.authService.generateKeys({ count, days, createdBy: `discord:${interaction.member?.user?.username || 'owner'}` });
+      return this.replyInteraction(
+        interaction,
+        `🎟️ **Đã tạo ${keys.length} Key (${days} ngày):**\n` + keys.map(k => `\`${k.code}\``).join('\n'),
+        true
+      );
+    }
+
+    if (cmd === 'admin-guild-vip') {
+      if (guildId !== this.ownerGuildId) return this.replyInteraction(interaction, 'Không có quyền.', true);
+      const targetGuild = String(this.getOption(interaction, 'guild_id') || '').trim();
+      const days = Number(this.getOption(interaction, 'days') || 30);
+      const gName = String(this.getOption(interaction, 'guild_name') || targetGuild).trim();
+      const existing = this.store.getGuildSub(targetGuild);
+      const base = Math.max(Date.now(), Number(existing?.expiresAtMs || 0));
+      const sub = {
+        discordGuildId: targetGuild,
+        guildName: gName,
+        active: true,
+        expiresAtMs: base + days * 86400_000,
+        createdAtMs: existing?.createdAtMs || Date.now()
+      };
+      this.store.setGuildSub(sub);
+      return this.replyInteraction(interaction, `✅ Đã cộng **+${days} ngày Bot Pro** cho Guild \`${targetGuild}\` (${gName}).`, true);
+    }
+  }
+}
+
+module.exports = { MultiTenantDiscordBot, GLOBAL_CUSTOMER_COMMANDS, OWNER_ADMIN_COMMANDS };

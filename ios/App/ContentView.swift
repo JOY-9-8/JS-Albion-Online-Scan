@@ -38,6 +38,7 @@ struct ContentView: View {
     @StateObject private var vpn = VpnManager()
     @StateObject private var pip = PiPOverlayController()
 
+    @AppStorage("app_language") private var appLanguage: String = "vi"
     @State private var activeTab: Int = 0
     @State private var selectedDayIndex: Int = 0
     @State private var compactMode: Bool = false
@@ -59,7 +60,13 @@ struct ContentView: View {
     private let goldLight = Color(red: 0.953, green: 0.843, blue: 0.490)
     private let borderSlate = Color(red: 0.141, green: 0.196, blue: 0.302)
 
-    private let tabs = ["⚔️DPS", "🏰Farm", "⛏️Gath", "🔥Flip", "🗺️Map", "🔍Check"]
+    private var tabs: [String] {
+        switch appLanguage {
+        case "en": return ["⚔️DPS", "🏰Farm", "⛏️Gath", "🔥Flip", "🗺️Map", "🔍Check"]
+        case "zh": return ["⚔️伤害", "🏰刷图", "⛏️采集", "🔥倒卖", "🗺️地图", "🔍检查"]
+        default: return ["⚔️DPS", "🏰Farm", "⛏️Gath", "🔥Flip", "🗺️Map", "🔍Check"]
+        }
+    }
 
     private func fmt(_ v: Int64) -> String {
         let f = NumberFormatter()
@@ -78,6 +85,12 @@ struct ContentView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         headerCard
+                        Picker("Language", selection: $appLanguage) {
+                            Text("Tiếng Việt").tag("vi")
+                            Text("English").tag("en")
+                            Text("中文").tag("zh")
+                        }
+                        .pickerStyle(.segmented)
                         modeCard
                         actionRow
                         if !pip.pipStatusNote.isEmpty {

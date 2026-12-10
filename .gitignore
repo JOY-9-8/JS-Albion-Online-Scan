@@ -5,3 +5,5 @@ app/build/
 *.iml
 local.properties
 *.apk
+server/data/
+pc-scanner/publish/

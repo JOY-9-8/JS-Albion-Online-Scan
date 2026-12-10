@@ -141,6 +141,11 @@ class FloatingOverlayController(
             uiScale = OverlayPrefs.getScale(context)
             uiAlpha = OverlayPrefs.getAlpha(context)
             crosshairEnabled = OverlayPrefs.isCrosshairEnabled(context)
+            SessionTracker.squadRoomId = OverlayPrefs.getRoomId(context)
+            SessionTracker.squadRoomSecret = OverlayPrefs.getRoomSecret(context)
+            SessionTracker.minIpFilter = OverlayPrefs.getMinIpFilter(context)
+            SessionTracker.minSilverFilter = OverlayPrefs.getMinSilverFilter(context)
+            SessionTracker.ignoreSameGuildFilter = OverlayPrefs.isIgnoreSameGuild(context)
             createOverlayView()
             crosshairOverlay.setVisible(crosshairEnabled)
             ScanStats.addListener(statsListener)
@@ -641,6 +646,146 @@ class FloatingOverlayController(
         crosshairRow.addView(crosshairLbl)
         crosshairRow.addView(crosshairBtn)
         card.addView(crosshairRow)
+
+        // 4. Chọn Ngôn ngữ (VI / EN / ZH)
+        val langLbl = TextView(context).apply {
+            text = AppStrings.t(context, "language")
+            setTextColor(Color.parseColor("#F8FAFC"))
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11.5f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        val langRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(5) }
+        }
+        val langBtns = ArrayList<Pair<String, TextView>>()
+        fun refreshLangButtons() {
+            val cur = OverlayPrefs.getLanguage(context)
+            for ((code, b) in langBtns) {
+                val sel = code == cur
+                b.setTextColor(if (sel) Color.parseColor("#090D16") else Color.parseColor("#CBD5E1"))
+                b.background = if (sel) roundedBg("#D4AF37", 7) else roundedBg("#1E293B", 7, "#334155")
+            }
+            langLbl.text = AppStrings.t(context, "language")
+            btnCopyDps?.text = AppStrings.t(context, "copy_dps")
+            val tabKeys = listOf("tab_dps", "tab_farm", "tab_gath", "tab_flip", "tab_map", "tab_check")
+            tabViews.forEachIndexed { i, tv -> if (i < tabKeys.size) tv.text = AppStrings.t(context, tabKeys[i]) }
+        }
+        for ((code, label) in listOf("vi" to "Tiếng Việt", "en" to "English", "zh" to "中文")) {
+            val b = TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    rightMargin = dp(4)
+                }
+                setOnClickListener {
+                    OverlayPrefs.setLanguage(context, code)
+                    refreshLangButtons()
+                    updateUi()
+                }
+            }
+            langBtns.add(code to b)
+            langRow.addView(b)
+        }
+        refreshLangButtons()
+        card.addView(langLbl)
+        card.addView(langRow)
+
+        // 5. Phòng Squad / Guild (2 lớp) & Bộ lọc IP
+        val roomLbl = TextView(context).apply {
+            text = AppStrings.t(context, "squad_room")
+            setTextColor(Color.parseColor("#F3D77D"))
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 11.5f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        val roomRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+        val edtRoomId = android.widget.EditText(context).apply {
+            hint = AppStrings.t(context, "room_id")
+            setText(OverlayPrefs.getRoomId(context))
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            textSize = 11f
+            background = roundedBg("#0F172A", 6, "#334155")
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) }
+        }
+        val edtRoomSecret = android.widget.EditText(context).apply {
+            hint = AppStrings.t(context, "room_secret")
+            setText(OverlayPrefs.getRoomSecret(context))
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            textSize = 11f
+            background = roundedBg("#0F172A", 6, "#334155")
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
+        }
+        roomRow.addView(edtRoomId)
+        roomRow.addView(edtRoomSecret)
+
+        val filterRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(5) }
+        }
+        val edtMinIp = android.widget.EditText(context).apply {
+            hint = AppStrings.t(context, "min_ip")
+            setText(OverlayPrefs.getMinIpFilter(context).toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            textSize = 11f
+            background = roundedBg("#0F172A", 6, "#334155")
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+        }
+        val btnSaveRoom = TextView(context).apply {
+            text = AppStrings.t(context, "save")
+            gravity = Gravity.CENTER
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#090D16"))
+            background = roundedBg("#10B981", 7)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                val rId = edtRoomId.text.toString().trim().uppercase()
+                val rSec = edtRoomSecret.text.toString().trim()
+                val mIp = edtMinIp.text.toString().trim().toIntOrNull() ?: 0
+                OverlayPrefs.setRoomCredentials(context, rId, rSec)
+                OverlayPrefs.setMinIpFilter(context, mIp)
+                SessionTracker.squadRoomId = rId
+                SessionTracker.squadRoomSecret = rSec
+                SessionTracker.minIpFilter = mIp
+                Toast.makeText(context, AppStrings.t(context, "saved"), Toast.LENGTH_SHORT).show()
+            }
+        }
+        filterRow.addView(edtMinIp)
+        filterRow.addView(btnSaveRoom)
+        card.addView(roomLbl)
+        card.addView(roomRow)
+        card.addView(filterRow)
 
         return card
     }
@@ -1328,13 +1473,19 @@ class FloatingOverlayController(
     private fun renderGatherTab() {
         val qty = SessionTracker.gatherCount.get()
         val gFame = SessionTracker.gatherFame.get()
+        val fishQty = SessionTracker.fishingCount.get()
+        val fishFame = SessionTracker.fishingFame.get()
         val profit = SessionTracker.getGatherProfit()
         val profitH = SessionTracker.getGatherProfitPerHour()
         val topItems = SessionTracker.getTopGatheredItems(20)
 
+        val fishLine = if (fishQty > 0L || fishFame > 0L) {
+            "\n🎣 Câu cá: ${fmt(fishQty)} · Fame cá: ${fmt(fishFame)}"
+        } else ""
+
         txtBody?.visibility = View.VISIBLE
         txtBody?.text = "⛏️ Đã thu hoạch: ${fmt(qty)}\n" +
-            "⭐ Fame Gather: ${fmt(gFame)}\n" +
+            "⭐ Fame Gather: ${fmt(gFame)}$fishLine\n" +
             "💵 Profit Gather: ${fmt(profit)} Silver\n" +
             "📈 Profit / giờ: ${fmt(profitH)} Silver/h"
 
@@ -1440,55 +1591,82 @@ class FloatingOverlayController(
         for (it in allLoot) {
             grouped.getOrPut(it.looter.ifBlank { "Tôi" }) { ArrayList() }.add(it)
         }
+        val sortedLooters = grouped.entries.sortedWith(
+            compareByDescending<Map.Entry<String, MutableList<SessionTracker.LootEntry>>> { entry ->
+                entry.value.any { it.isSelf }
+            }.thenByDescending { entry ->
+                entry.value.sumOf { e ->
+                    val p = if (e.uniqueName.isNotBlank()) ItemRepository.getCachedPrice(e.uniqueName) else 0L
+                    p * e.quantity
+                }
+            }
+        )
+
         val totalAllQty = allLoot.sumOf { it.quantity }
-        container.addView(createSectionHeader("🎒 Loot (Tổng: ${fmt(totalAllQty.toLong())} món):", addTopSpace = true))
-        val iconSz = sdp(26).coerceIn(dp(22), dp(32))
-        for ((looterName, entries) in grouped) {
+        val totalAllSilver = allLoot.sumOf { e ->
+            val p = if (e.uniqueName.isNotBlank()) ItemRepository.getCachedPrice(e.uniqueName) else 0L
+            p * e.quantity
+        }
+        val totalSilverStr = if (totalAllSilver > 0L) " · ~${fmt(totalAllSilver)}" else ""
+        container.addView(createSectionHeader("🎒 Loot (${fmt(totalAllQty.toLong())} món$totalSilverStr):", addTopSpace = true))
+
+        val iconSz = sdp(20).coerceIn(dp(18), dp(24))
+        for ((looterName, entries) in sortedLooters) {
+            val isSelfLooter = entries.any { it.isSelf }
             val looterTotal = entries.sumOf { it.quantity }
+            val merged = LinkedHashMap<String, Triple<String, String, Int>>() // key -> (uniqueName, displayName, qty)
+            for (e in entries) {
+                val key = e.uniqueName.ifBlank { e.itemName }
+                val prev = merged[key]
+                if (prev == null) {
+                    merged[key] = Triple(e.uniqueName, e.itemName, e.quantity)
+                } else {
+                    merged[key] = Triple(prev.first, prev.second, prev.third + e.quantity)
+                }
+            }
+            val sortedItems = merged.values.sortedByDescending { (uid, _, qty) ->
+                val unit = if (uid.isNotBlank()) ItemRepository.getCachedPrice(uid) else 0L
+                unit * qty
+            }
+            val looterSilver = sortedItems.sumOf { (uid, _, qty) ->
+                val unit = if (uid.isNotBlank()) ItemRepository.getCachedPrice(uid) else 0L
+                unit * qty
+            }
+
             val box = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(7), dp(5), dp(7), dp(5))
-                background = roundedBg("#990F172A", 7, "#1E293B")
+                background = roundedBg("#990F172A", 7, if (isSelfLooter) "#14532D" else "#1E293B")
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(4) }
             }
+            val looterValTag = if (looterSilver > 0L) " · ~${fmt(looterSilver)}" else ""
             val headTv = TextView(context).apply {
-                text = "$looterName (Tổng: ${fmt(looterTotal.toLong())} món):"
-                setTextColor(Color.parseColor("#F3D77D"))
+                text = "${if (isSelfLooter) "🟢 " else "🟡 "}$looterName (${fmt(looterTotal.toLong())} món$looterValTag)"
+                setTextColor(Color.parseColor(if (isSelfLooter) "#4ADE80" else "#F3D77D"))
                 typeface = Typeface.DEFAULT_BOLD
                 textSize = sp(10.5f)
             }
             box.addView(headTv)
-            val hScroll = HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(4) }
-            }
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val mergedItems = LinkedHashMap<String, Int>()
-            for (e in entries) {
-                val key = e.uniqueName.ifBlank { e.itemName }
-                mergedItems[key] = (mergedItems[key] ?: 0) + e.quantity
-            }
-            for ((uid, qty) in mergedItems) {
-                val tile = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
+
+            val maxShow = 6
+            val topItems = sortedItems.take(maxShow)
+            for ((uid, displayName, qty) in topItems) {
+                val unit = if (uid.isNotBlank()) ItemRepository.getCachedPrice(uid) else 0L
+                val itemTotal = unit * qty
+                val lineRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { rightMargin = dp(6) }
+                    ).apply { topMargin = dp(3) }
                 }
                 val iv = ImageView(context).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    layoutParams = LinearLayout.LayoutParams(iconSz, iconSz)
+                    layoutParams = LinearLayout.LayoutParams(iconSz, iconSz).apply { rightMargin = dp(6) }
                 }
                 val bmp = if (uid.contains("_")) ItemIconLoader.getOrLoad(context, uid) {
                     mainHandler.post {
@@ -1497,19 +1675,29 @@ class FloatingOverlayController(
                     }
                 } else null
                 if (bmp != null) iv.setImageBitmap(bmp) else iv.background = roundedBg("#1E293B", 4, "#334155")
-                val qtyTv = TextView(context).apply {
-                    text = "x$qty"
-                    setTextColor(Color.parseColor("#4ADE80"))
-                    textSize = sp(9.2f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
+
+                val shortName = if (displayName.length > 22) displayName.take(20) + "…" else displayName
+                val valStr = if (itemTotal > 0L) " · ~${fmt(itemTotal)}" else ""
+                val itemTv = TextView(context).apply {
+                    text = "$shortName x$qty$valStr"
+                    setTextColor(Color.parseColor(if (itemTotal >= 50_000L) "#FBBF24" else "#E2E8F0"))
+                    textSize = sp(9.8f)
+                    maxLines = 1
                 }
-                tile.addView(iv)
-                tile.addView(qtyTv)
-                row.addView(tile)
+                lineRow.addView(iv)
+                lineRow.addView(itemTv)
+                box.addView(lineRow)
             }
-            hScroll.addView(row)
-            box.addView(hScroll)
+            if (sortedItems.size > maxShow) {
+                val extraCount = sortedItems.drop(maxShow).sumOf { it.third }
+                val extraTv = TextView(context).apply {
+                    text = "+${fmt(extraCount.toLong())} món nhỏ khác..."
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    textSize = sp(9.2f)
+                    setPadding(dp(26), dp(2), 0, 0)
+                }
+                box.addView(extraTv)
+            }
             container.addView(box)
         }
     }
@@ -1594,8 +1782,8 @@ class FloatingOverlayController(
         if (party.isNotEmpty()) {
             sb.appendLine("👥 Party của tôi:")
             party.forEachIndexed { idx, m ->
-                val dps = m.damage / combatSec
-                val hps = m.healing / combatSec
+                val dps = m.getDps()
+                val hps = m.getHps()
                 val pct = (m.damage * 100L) / allDmg
                 val healTag = if (m.healing > 0L) " | 💚${fmt(m.healing)} (${fmt(hps)}/s)" else ""
                 sb.appendLine("${idx + 1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")
@@ -1606,8 +1794,8 @@ class FloatingOverlayController(
             if (sb.isNotEmpty()) sb.appendLine()
             sb.appendLine("👤 Ngoài Party (trong map):")
             others.forEachIndexed { idx, m ->
-                val dps = m.damage / combatSec
-                val hps = m.healing / combatSec
+                val dps = m.getDps()
+                val hps = m.getHps()
                 val pct = (m.damage * 100L) / allDmg
                 val healTag = if (m.healing > 0L) " | 💚${fmt(m.healing)} (${fmt(hps)}/s)" else ""
                 sb.appendLine("${idx + 1}. ${m.name}: ⚔️${fmt(m.damage)} (${fmt(dps)}/s · $pct%)$healTag")

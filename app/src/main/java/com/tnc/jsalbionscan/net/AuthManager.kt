@@ -33,6 +33,7 @@ object AuthManager {
     private const val KEY_REMEMBER = "auth_remember_me"
     private const val KEY_SAVED_USER = "auth_saved_user"
     private const val KEY_SAVED_PASS = "auth_saved_pass"
+    private const val KEY_TOKEN = "auth_jwt_token"
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -111,6 +112,11 @@ object AuthManager {
                     readTimeout = 8000
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("x-api-key", API_KEY)
+                    val savedToken = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(KEY_TOKEN, "").orEmpty()
+                    if (savedToken.isNotEmpty()) {
+                        setRequestProperty("Authorization", "Bearer $savedToken")
+                    }
                 }
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -154,6 +160,8 @@ object AuthManager {
             put("username", username.trim())
             put("password", password)
             put("deviceId", getDeviceId(context))
+            put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
+            put("platform", "android")
         }
         postAuth(context, "/register", body, onResult)
     }
@@ -168,8 +176,34 @@ object AuthManager {
             put("username", username.trim())
             put("password", password)
             put("deviceId", getDeviceId(context))
+            put("deviceName", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
+            put("platform", "android")
         }
         postAuth(context, "/login", body, onResult)
+    }
+
+    fun redeemKey(context: Context, keyCode: String, onResult: (Boolean, String) -> Unit) {
+        val st = init(context)
+        val body = JSONObject().apply {
+            put("username", st.username)
+            put("keyCode", keyCode.trim().uppercase())
+        }
+        postAuth(context, "/redeem-key", body, onResult)
+    }
+
+    fun unlinkDevice(
+        context: Context,
+        username: String,
+        password: String,
+        targetDeviceId: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val body = JSONObject().apply {
+            put("username", username.trim())
+            put("password", password)
+            put("targetDeviceId", targetDeviceId.trim())
+        }
+        postAuth(context, "/unlink-device", body, onResult)
     }
 
     fun verifySession(context: Context, onResult: (Boolean, String) -> Unit) {
@@ -201,6 +235,11 @@ object AuthManager {
                     readTimeout = 8000
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("x-api-key", API_KEY)
+                    val savedToken = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(KEY_TOKEN, "").orEmpty()
+                    if (savedToken.isNotEmpty()) {
+                        setRequestProperty("Authorization", "Bearer $savedToken")
+                    }
                 }
                 conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -217,6 +256,11 @@ object AuthManager {
                     val exp = json.optLong("expiresAtMs", 0L)
                     val rem = json.optString("remainingText", formatRemaining(exp, System.currentTimeMillis()))
                     val msg = json.optString("message", "")
+                    val token = json.optString("token", "")
+                    if (token.isNotEmpty()) {
+                        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit().putString(KEY_TOKEN, token).apply()
+                    }
 
                     saveState(appCtx, user, active, banned, isTrial, exp)
                     currentState = AuthState(

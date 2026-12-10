@@ -1,9 +1,15 @@
 const http = require('http');
 const { Readable } = require('stream');
+const { JsonStore } = require('./store');
+const { AuthService, sanitizeUserResponse } = require('./auth');
+const { RoomService } = require('./rooms');
+const { MultiTenantDiscordBot } = require('./discord-bot');
+const { getAdminHtml } = require('./admin-html');
 
 const PORT = Number(process.env.PORT || 3000);
 const REPO = process.env.GITHUB_REPO || 'JOY-9-8/JS-Albion-Online-Scan';
-const JOY_BOT_URL = (process.env.JOY_BOT_URL || 'https://discord-js-fhcu.onrender.com').trim().replace(/\/+$/, '');
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bi0634278';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Loc0634278@';
 let cachedRelease = { fetchedAt: 0, data: null };
 
 async function fetchLatestRelease() {
@@ -30,151 +36,324 @@ async function fetchLatestRelease() {
   return data;
 }
 
-const server = http.createServer(async (req, res) => {
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, x-api-key'
-    });
-    res.end();
-    return;
-  }
-
-  if (req.url === '/' || req.url === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({
-      status: 'ok',
-      service: 'JS-Albion-Online-Scan-Server',
-      uptimeSeconds: Math.floor(process.uptime())
-    }));
-    return;
-  }
-
-  if (req.method === 'GET' && req.url === '/api/scan-config') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({
-      ok: true,
-      eventCodes: {
-        healthUpdate: 6,
-        newCharacter: 29,
-        updateMoney: 81,
-        updateFame: 82,
-        updateReSpecPoints: 84,
-        partyJoined: 230,
-        partyPlayerJoined: 232,
-        otherGrabbedLoot: 278
-      },
-      opCodes: {
-        join: 2,
-        changeCluster: 41,
-        auctionGetOffers: 81,
-        auctionGetRequests: 82
-      }
-    }));
-    return;
-  }
-
-  const selfBase = (process.env.RENDER_EXTERNAL_URL || `http://${req.headers.host || 'localhost'}`).replace(/\/+$/, '');
-
-  if (req.method === 'GET' && req.url === '/api/app-update/latest') {
-    try {
-      const rel = await fetchLatestRelease();
-      const name = String(rel?.name || '');
-      const m = name.match(/v?(\d+\.\d+\.\d+)/);
-      const latestVersion = m ? m[1] : '';
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({
-        ok: true,
-        latestVersion,
-        name,
-        downloadUrl: `${selfBase}/api/app-update/download?asset=JS-Albion-Online-Scan.apk`
-      }));
-    } catch (err) {
-      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
-    }
-    return;
-  }
-
-  if (req.method === 'GET' && req.url.startsWith('/api/app-update/download')) {
-    try {
-      const parsedUrl = new URL(req.url, 'http://localhost');
-      const assetName = String(parsedUrl.searchParams.get('asset') || 'JS-Albion-Online-Scan.apk').trim();
-      const allowed = new Set(['JS-Albion-Online-Scan.apk', 'JS-Albion-Online-Scan.ipa', 'JS-Albion-PC-Scanner.exe']);
-      if (!allowed.has(assetName)) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: 'Tên file không hợp lệ.' }));
-        return;
-      }
-      const rel = await fetchLatestRelease();
-      const asset = (rel?.assets || []).find(a => a?.name === assetName);
-      if (!asset?.url) {
-        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: `Không tìm thấy ${assetName}` }));
-        return;
-      }
-      const ghToken = (process.env.GITHUB_RELEASE_TOKEN || process.env.GITHUB_TOKEN || '').trim();
-      const headers = { Accept: 'application/octet-stream', 'User-Agent': 'Albion-Scan-OTA' };
-      if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
-
-      const assetResp = await fetch(asset.url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
-      const loc = assetResp.headers.get('location');
-      if (loc) {
-        res.writeHead(302, { Location: loc });
-        res.end();
-        return;
-      }
-      if (!assetResp.ok || !assetResp.body) {
-        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: `HTTP ${assetResp.status}` }));
-        return;
-      }
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${assetName}"`
-      });
-      Readable.fromWeb(assetResp.body).pipe(res);
-    } catch (err) {
-      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
-    }
-    return;
-  }
-
-  // Forward /api/albion-* and /api/debug-packet to JOY Bot Server so data stays 100% synced
-  if (req.url.startsWith('/api/albion-') || req.url.startsWith('/api/debug-packet')) {
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', c => chunks.push(c));
-    req.on('end', async () => {
+    let total = 0;
+    req.on('data', c => {
+      total += c.length;
+      if (total > 1024 * 1024) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
       try {
-        const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
-        const headers = {};
-        if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
-        if (req.headers['x-api-key']) headers['x-api-key'] = req.headers['x-api-key'];
-        const upstream = await fetch(`${JOY_BOT_URL}${req.url}`, {
-          method: req.method,
-          headers,
-          body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
-          signal: AbortSignal.timeout(15_000)
-        });
-        const respBuf = Buffer.from(await upstream.arrayBuffer());
-        res.writeHead(upstream.status, {
-          'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8'
-        });
-        res.end(respBuf);
-      } catch (err) {
-        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: err.message }));
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        resolve({});
       }
     });
-    return;
-  }
+    req.on('error', reject);
+  });
+}
 
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Not Found');
-});
+function sendJson(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`🌐 JS-Albion-Online-Scan Server listening on ${PORT}`);
-});
+function createAppServer(options = {}) {
+  const store = options.store || new JsonStore();
+  const authService = new AuthService(store);
+  const roomService = new RoomService(store);
+  const adminUsername = options.adminUsername || ADMIN_USERNAME;
+  const adminPassword = options.adminPassword || ADMIN_PASSWORD;
+
+  const server = http.createServer(async (req, res) => {
+    const parsedUrl = new URL(req.url, 'http://localhost');
+    const pathname = parsedUrl.pathname;
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-admin-password'
+      });
+      res.end();
+      return;
+    }
+
+    if (pathname === '/' || pathname === '/health') {
+      return sendJson(res, 200, {
+        status: 'ok',
+        service: 'JS-Albion-Online-Scan-Server',
+        uptimeSeconds: Math.floor(process.uptime())
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/admin') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(getAdminHtml());
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/scan-config') {
+      return sendJson(res, 200, {
+        ok: true,
+        eventCodes: {
+          healthUpdate: 6,
+          newCharacter: 29,
+          updateMoney: 81,
+          updateFame: 82,
+          updateReSpecPoints: 84,
+          partyJoined: 230,
+          partyPlayerJoined: 232,
+          otherGrabbedLoot: 278,
+          fishingFinished: 357
+        },
+        opCodes: {
+          join: 2,
+          changeCluster: 41,
+          auctionGetOffers: 81,
+          auctionGetRequests: 82
+        }
+      });
+    }
+
+    const selfBase = (process.env.RENDER_EXTERNAL_URL || `http://${req.headers.host || 'localhost'}`).replace(/\/+$/, '');
+
+    if (req.method === 'GET' && pathname === '/api/app-update/latest') {
+      try {
+        const rel = await fetchLatestRelease();
+        const name = String(rel?.name || '');
+        const m = name.match(/v?(\d+\.\d+\.\d+)/);
+        const latestVersion = m ? m[1] : '';
+        return sendJson(res, 200, {
+          ok: true,
+          latestVersion,
+          name,
+          downloadUrl: `${selfBase}/api/app-update/download?asset=JS-Albion-Online-Scan.apk`,
+          pcDownloadUrl: `${selfBase}/api/app-update/download?asset=JS-Albion-PC-Scanner.exe`
+        });
+      } catch (err) {
+        return sendJson(res, 502, { ok: false, error: err.message });
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/api/app-update/download') {
+      try {
+        const assetName = String(parsedUrl.searchParams.get('asset') || 'JS-Albion-Online-Scan.apk').trim();
+        const allowed = new Set(['JS-Albion-Online-Scan.apk', 'JS-Albion-Online-Scan.ipa', 'JS-Albion-PC-Scanner.exe']);
+        if (!allowed.has(assetName)) {
+          return sendJson(res, 400, { ok: false, error: 'Tên file không hợp lệ.' });
+        }
+        const rel = await fetchLatestRelease();
+        const asset = (rel?.assets || []).find(a => a?.name === assetName);
+        if (!asset?.url) {
+          return sendJson(res, 404, { ok: false, error: `Không tìm thấy ${assetName}` });
+        }
+        const ghToken = (process.env.GITHUB_RELEASE_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+        const headers = { Accept: 'application/octet-stream', 'User-Agent': 'Albion-Scan-OTA' };
+        if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+
+        const assetResp = await fetch(asset.url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+        const loc = assetResp.headers.get('location');
+        if (loc) {
+          res.writeHead(302, { Location: loc });
+          res.end();
+          return;
+        }
+        if (!assetResp.ok || !assetResp.body) {
+          return sendJson(res, 502, { ok: false, error: `HTTP ${assetResp.status}` });
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${assetName}"`
+        });
+        Readable.fromWeb(assetResp.body).pipe(res);
+      } catch (err) {
+        return sendJson(res, 502, { ok: false, error: err.message });
+      }
+      return;
+    }
+
+    // --- Auth & VIP 30-day / 2-Device Endpoints ---
+    if (req.method === 'POST' && pathname.startsWith('/api/albion-auth/')) {
+      const body = await readJsonBody(req);
+      const bearerAuth = authService.authenticateRequest(req);
+      const action = pathname.slice('/api/albion-auth/'.length);
+
+      if (action === 'register') {
+        const r = authService.register(body);
+        return sendJson(res, r.status, r.body);
+      }
+      if (action === 'login') {
+        const r = authService.login(body);
+        return sendJson(res, r.status, r.body);
+      }
+      if (action === 'verify' || action === 'heartbeat') {
+        const r = authService.verify({ ...body, bearerAuth });
+        return sendJson(res, r.status, r.body);
+      }
+      if (action === 'unlink-device') {
+        const r = authService.unlinkDevice({ ...body, bearerAuth });
+        return sendJson(res, r.status, r.body);
+      }
+      if (action === 'redeem-key') {
+        const r = authService.redeemKey({ ...body, bearerAuth });
+        return sendJson(res, r.status, r.body);
+      }
+      if (action === 'forgot') {
+        const r = authService.forgotPassword(body);
+        return sendJson(res, r.status, r.body);
+      }
+      return sendJson(res, 404, { ok: false, error: 'Auth endpoint không tồn tại.' });
+    }
+
+    // --- 2-Layer Squad / Guild Rooms ---
+    if (req.method === 'POST' && pathname === '/api/rooms/create') {
+      const body = await readJsonBody(req);
+      const bearerAuth = authService.authenticateRequest(req);
+      const ownerUsername = bearerAuth?.user?.username || body.ownerUsername || 'guest';
+      const room = roomService.createRoom({ ...body, ownerUsername });
+      return sendJson(res, 201, { ok: true, room });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/rooms/join') {
+      const body = await readJsonBody(req);
+      const access = roomService.validateAccess(body.roomId, body.roomSecret, body.selfGuild, body.selfAlliance);
+      if (!access.ok) return sendJson(res, access.status, { ok: false, code: access.code, error: access.error });
+      return sendJson(res, 200, {
+        ok: true,
+        roomId: access.room.roomId,
+        name: access.room.name,
+        boundGuild: access.room.boundGuild,
+        boundAlliance: access.room.boundAlliance
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/rooms/rotate') {
+      const body = await readJsonBody(req);
+      const bearerAuth = authService.authenticateRequest(req);
+      const r = roomService.rotateSecret(body.roomId, bearerAuth?.user?.username || body.username);
+      if (!r.ok) return sendJson(res, r.status, { ok: false, error: r.error });
+      return sendJson(res, 200, { ok: true, roomId: r.room.roomId, roomSecret: r.room.roomSecret });
+    }
+
+    // --- Isolated Inspect Check & Feed ---
+    if (req.method === 'POST' && pathname === '/api/albion-check') {
+      const body = await readJsonBody(req);
+      const r = roomService.submitInspect(body);
+      return sendJson(res, r.status, r.body);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/albion-check/recent') {
+      const r = roomService.getRecentInspects({
+        roomId: parsedUrl.searchParams.get('roomId') || req.headers['x-room-id'],
+        roomSecret: parsedUrl.searchParams.get('roomSecret') || req.headers['x-room-secret'],
+        selfGuild: parsedUrl.searchParams.get('selfGuild') || req.headers['x-self-guild'] || '',
+        selfAlliance: parsedUrl.searchParams.get('selfAlliance') || req.headers['x-self-alliance'] || '',
+        since: parsedUrl.searchParams.get('since') || 0
+      });
+      return sendJson(res, r.status, r.body);
+    }
+
+    // --- Admin API ---
+    if (pathname.startsWith('/api/admin/')) {
+      const suppliedUser = String(req.headers['x-admin-username'] || '');
+      const suppliedPwd = String(req.headers['x-admin-password'] || '');
+      if (suppliedUser !== adminUsername || suppliedPwd !== adminPassword) {
+        return sendJson(res, 401, { ok: false, error: 'Sai tài khoản hoặc mật khẩu Admin.' });
+      }
+      const now = Date.now();
+      if (req.method === 'GET' && pathname === '/api/admin/overview') {
+        const users = store.listUsers().map(u => sanitizeUserResponse(u));
+        const keys = store.listKeys();
+        const rooms = store.listRooms();
+        const guildSubs = store.listGuildSubs();
+        return sendJson(res, 200, {
+          ok: true,
+          stats: {
+            totalUsers: users.length,
+            activeVipUsers: users.filter(u => u.active).length,
+            onlineUsers: store.listUsers().filter(u => now - Number(u.lastHeartbeatMs || 0) <= 5 * 60_000).length,
+            totalRooms: rooms.length,
+            unusedKeys: keys.filter(k => !k.redeemedBy).length
+          },
+          users,
+          keys,
+          rooms,
+          guildSubs
+        });
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/keys/generate') {
+        const body = await readJsonBody(req);
+        const keys = authService.generateKeys({ count: body.count, days: body.days, createdBy: 'web-admin' });
+        return sendJson(res, 200, { ok: true, keys });
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/users/extend') {
+        const body = await readJsonBody(req);
+        const u = store.getUser(body.username);
+        if (!u) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy user.' });
+        const days = Number(body.days || 30);
+        u.expiresAtMs = Math.max(now, Number(u.expiresAtMs || 0)) + days * 86400_000;
+        u.isTrial = false;
+        store.setUser(u);
+        return sendJson(res, 200, sanitizeUserResponse(u));
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/users/reset-devices') {
+        const body = await readJsonBody(req);
+        const u = store.getUser(body.username);
+        if (!u) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy user.' });
+        u.devices = [];
+        store.setUser(u);
+        return sendJson(res, 200, sanitizeUserResponse(u));
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/users/ban') {
+        const body = await readJsonBody(req);
+        const u = store.getUser(body.username);
+        if (!u) return sendJson(res, 404, { ok: false, error: 'Không tìm thấy user.' });
+        u.banned = Boolean(body.banned);
+        store.setUser(u);
+        return sendJson(res, 200, sanitizeUserResponse(u));
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/guilds/extend') {
+        const body = await readJsonBody(req);
+        const gid = String(body.discordGuildId || '').trim();
+        if (!gid) return sendJson(res, 400, { ok: false, error: 'Thiếu discordGuildId.' });
+        const existing = store.getGuildSub(gid);
+        const days = Number(body.days || 30);
+        const sub = {
+          discordGuildId: gid,
+          guildName: String(body.guildName || existing?.guildName || gid),
+          active: true,
+          expiresAtMs: Math.max(now, Number(existing?.expiresAtMs || 0)) + days * 86400_000,
+          createdAtMs: existing?.createdAtMs || now
+        };
+        store.setGuildSub(sub);
+        return sendJson(res, 200, { ok: true, sub });
+      }
+      return sendJson(res, 404, { ok: false, error: 'Admin endpoint không tồn tại.' });
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  });
+
+  return { server, store, authService, roomService };
+}
+
+if (require.main === module) {
+  const { server, store, authService, roomService } = createAppServer();
+  const bot = new MultiTenantDiscordBot({ store, authService, roomService });
+  bot.start().catch(() => {});
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`🌐 JS-Albion-Online-Scan Server listening on ${PORT}`);
+  });
+}
+
+module.exports = { createAppServer };

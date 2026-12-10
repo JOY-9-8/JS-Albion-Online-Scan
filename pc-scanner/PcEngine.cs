@@ -81,6 +81,8 @@ public sealed class DailyRecordDto
     [JsonPropertyName("date")] public string Date { get; set; } = "";
     [JsonPropertyName("gatherCount")] public long GatherCount { get; set; }
     [JsonPropertyName("gatherFame")] public long GatherFame { get; set; }
+    [JsonPropertyName("fishingCount")] public long FishingCount { get; set; }
+    [JsonPropertyName("fishingFame")] public long FishingFame { get; set; }
     [JsonPropertyName("gatherProfit")] public long GatherProfit { get; set; }
     [JsonPropertyName("redFame")] public long RedFame { get; set; }
     [JsonPropertyName("yellowFame")] public long YellowFame { get; set; }
@@ -136,6 +138,8 @@ public sealed class LiveSnapshotDto
 
     [JsonPropertyName("gatherCount")] public long GatherCount { get; set; }
     [JsonPropertyName("gatherFame")] public long GatherFame { get; set; }
+    [JsonPropertyName("fishingCount")] public long FishingCount { get; set; }
+    [JsonPropertyName("fishingFame")] public long FishingFame { get; set; }
     [JsonPropertyName("gatherProfit")] public long GatherProfit { get; set; }
     [JsonPropertyName("gatherProfitPerHour")] public long GatherProfitPerHour { get; set; }
     [JsonPropertyName("topGathered")] public List<GatherItemDto> TopGathered { get; set; } = new();
@@ -181,7 +185,7 @@ public sealed class PcEngine
     private sealed record DiscoveredItem(int ItemIndex, int Quantity, long EstMarketValue);
     private sealed class LootContainer(long objId, List<long> slots) { public long ObjectId = objId; public List<long> Slots = slots; }
     private sealed class GatherStats(string uid, string name) { public string UniqueName = uid; public string DisplayName = name; public long Quantity; }
-    private sealed class CombatStats(long id, string name, bool isParty) { public long Id = id; public string Name = name; public bool IsParty = isParty; public long Damage; public long Healing; }
+    private sealed class CombatStats(long id, string name, bool isParty) { public long Id = id; public string Name = name; public bool IsParty = isParty; public long Damage; public long Healing; public long ActiveCombatMs = 1000; public long LastActionMs; }
     private sealed class FragBuf(int total, int count) { public int TotalLength = total; public int FragCount = count; public Dictionary<int, byte[]> Chunks = new(); public long CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
 
     private sealed record CachedPrice(long Price, long UpdatedAtMs, bool IsFromMarket);
@@ -199,7 +203,26 @@ public sealed class PcEngine
     }
 
     private const string ServerUrl = "https://joy-6apy.onrender.com/api/albion-prices";
-    private const string CheckBotUrl = "https://joy-6apy.onrender.com/api/albion-check";
+    private string _serverBaseUrl = "https://js-albion-online-scan-8vfd.onrender.com";
+    private string _roomId = "";
+    private string _roomSecret = "";
+    private int _minIpFilter;
+    private long _minSilverFilter;
+    private bool _ignoreSameGuild = true;
+
+    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild)
+    {
+        lock (_lock)
+        {
+            if (!string.IsNullOrWhiteSpace(serverUrl)) _serverBaseUrl = serverUrl.TrimEnd('/');
+            _roomId = roomId.Trim().ToUpperInvariant();
+            _roomSecret = roomSecret.Trim();
+            _minIpFilter = Math.Max(0, minIp);
+            _minSilverFilter = Math.Max(0, minSilver);
+            _ignoreSameGuild = ignoreSameGuild;
+            _checkBotEnabled = _roomId.Length > 0 && _roomSecret.Length > 0;
+        }
+    }
     private const string ApiKey = "0634278";
     private const long ApiPriceTtlMs = 30L * 60L * 1000L;
     private const long MarketPriceTtlMs = 24L * 60L * 60L * 1000L;
@@ -257,6 +280,7 @@ public sealed class PcEngine
     private readonly Dictionary<string, long> _checkBotSentMs = new();
     private long _lastGatherMs;
     private long _lastFishMs;
+    private long _lastKnownTotalFame;
 
     private string _currentCity = "Đang nhận diện...";
     private string _currentClusterId = "";
@@ -266,7 +290,7 @@ public sealed class PcEngine
     private string _lastLog = "PC Hotspot Scanner sẵn sàng! Hãy kết nối iPhone/iPad vào Wi-Fi Hotspot và mở Albion Online.";
 
     private long _packetsScanned, _pricesCaptured, _pricesUploaded;
-    private long _redFame, _yellowFame, _gatherFame, _gatherCount, _silverGained;
+    private long _redFame, _yellowFame, _gatherFame, _gatherCount, _fishingCount, _fishingFame, _silverGained;
     private long _chestGreen, _chestBlue, _chestPurple, _chestGold;
 
     private readonly Dictionary<string, GatherStats> _gatherItems = new();
@@ -732,13 +756,14 @@ public sealed class PcEngine
         });
     }
 
-    private void RecordGatheredLocked(int itemIndex, long qty)
+    private void RecordGatheredLocked(int itemIndex, long qty, bool isFishing = false)
     {
         if (itemIndex <= 0 || qty <= 0) return;
         string uid = _items.TryGetValue(itemIndex, out var e) ? e.UniqueName : $"ITEM_{itemIndex}";
         string name = GetDisplayName(itemIndex);
         _lastGatherMs = NowMs();
         _gatherCount += qty;
+        if (isFishing) _fishingCount += qty;
         if (!_gatherItems.TryGetValue(uid, out var st)) _gatherItems[uid] = st = new GatherStats(uid, name);
         st.Quantity += qty;
 
@@ -771,9 +796,13 @@ public sealed class PcEngine
             long now = NowMs();
             _lastFishMs = _lastGatherMs = now;
             var fid = ToInt(p.GetValueOrDefault(2)) ?? ToInt(p.GetValueOrDefault(3));
-            if (fid is > 0 && _items.ContainsKey(fid.Value)) RecordGatheredLocked(fid.Value, 1);
+            if (fid is > 0 && _items.ContainsKey(fid.Value)) RecordGatheredLocked(fid.Value, 1, isFishing: true);
         }
     }
+
+    private static bool IsFishingCatchUniqueName(string uid) =>
+        uid.Contains("_FISH_") || uid.Contains("_SEAWEED") || uid.Contains("TREASURE") ||
+        uid.Contains("FISHING") || uid.Contains("_JOURNAL_FISHING") || uid.Contains("_TOME_");
 
     private void HandleInventoryPutItem(Dictionary<int, object?> p)
     {
@@ -782,20 +811,27 @@ public sealed class PcEngine
         lock (_lock)
         {
             if (targetGuid.Length > 0 && _selfInventoryGuid.Length == 0) _selfInventoryGuid = targetGuid;
+            bool handledAsLoot = false;
             if (objId > 0 && _lootContainerItems.Remove(objId, out var src) && _discoveredItems.TryGetValue(objId, out var item))
             {
+                handledAsLoot = true;
                 _lootContainerObjIds.Remove(objId, out var cObjId);
                 string uid = _items.TryGetValue(item.ItemIndex, out var e) ? e.UniqueName : "";
                 RecordChestItemLocked(cObjId > 0 ? cObjId : null, $"obj_{objId}", uid, item.Quantity);
                 AddLootLocked(_selfName.Length > 0 ? _selfName : "Tôi", GetDisplayName(item.ItemIndex), uid, item.Quantity, src, true);
             }
-            if (NowMs() - _lastFishMs <= 4000)
+            if (!handledAsLoot && NowMs() - _lastFishMs <= 5000)
             {
+                if (objId > 0 && _discoveredItems.TryGetValue(objId, out var disc) && _items.TryGetValue(disc.ItemIndex, out var de) && IsFishingCatchUniqueName(de.UniqueName))
+                {
+                    RecordGatheredLocked(disc.ItemIndex, Math.Clamp(disc.Quantity, 1, 20), isFishing: true);
+                    return;
+                }
                 var iid = ToInt(p.GetValueOrDefault(1)) ?? ToInt(p.GetValueOrDefault(2));
-                if (iid is > 0 && _items.TryGetValue(iid.Value, out var e) && (e.UniqueName.Contains("_FISH_") || e.UniqueName.Contains("_SEAWEED")))
+                if (iid is > 0 && _items.TryGetValue(iid.Value, out var e) && IsFishingCatchUniqueName(e.UniqueName))
                 {
                     long qty = Math.Clamp(ToLong(p.GetValueOrDefault(2)) ?? ToLong(p.GetValueOrDefault(3)) ?? 1, 1, 20);
-                    RecordGatheredLocked(iid.Value, qty);
+                    RecordGatheredLocked(iid.Value, qty, isFishing: true);
                 }
             }
         }
@@ -1337,8 +1373,29 @@ public sealed class PcEngine
 
     private void SendCheckToDiscordAsync(CheckEntryDto entry, string zoneName, string direction, string reporter)
     {
+        string rId, rSec, sUrl, sGuild, sAlly;
+        int minIp;
+        long minSilver;
+        lock (_lock)
+        {
+            rId = _roomId;
+            rSec = _roomSecret;
+            sUrl = _serverBaseUrl;
+            sGuild = _selfGuild;
+            sAlly = _selfAlliance;
+            minIp = _minIpFilter;
+            minSilver = _minSilverFilter;
+        }
+        if (rId.Length == 0 || rSec.Length == 0) return;
+        if (minIp > 0 && entry.ItemPower < minIp && (minSilver <= 0 || entry.EstimatedGearValue < minSilver)) return;
+        if (minSilver > 0 && entry.EstimatedGearValue < minSilver && minIp <= 0) return;
+
         var payload = new
         {
+            roomId = rId,
+            roomSecret = rSec,
+            selfGuild = sGuild,
+            selfAlliance = sAlly,
             playerName = entry.PlayerName,
             guildName = entry.GuildName,
             allianceName = entry.AllianceName,
@@ -1353,7 +1410,7 @@ public sealed class PcEngine
         {
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Post, CheckBotUrl)
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"{sUrl}/api/albion-check")
                 {
                     Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
                 };
@@ -1486,13 +1543,20 @@ public sealed class PcEngine
         if (amt <= 0 || amt > 500_000) return;
         lock (_lock)
         {
-            if (!_playerNames.TryGetValue(causer.Value, out var realName)) return;
+            if (!_playerNames.TryGetValue(causer.Value, out var realName))
+            {
+                if (causer.Value == _selfObjectId && _selfName.Length > 0) realName = _selfName;
+                else return;
+            }
+            bool inParty = IsPartyLocked(causer.Value, realName);
+            if (delta > 0 && affected.HasValue && affected.Value == causer.Value && amt < 35 && !inParty) return;
+
             long now = NowMs();
             if (_combatStartMs == 0) _combatStartMs = now;
             if (_lastCombatEventMs > 0)
             {
                 long gap = now - _lastCombatEventMs;
-                _activeCombatMs += gap <= 8000 ? gap : 1000;
+                _activeCombatMs += gap <= 6000 ? gap : 1000;
             }
             else
             {
@@ -1500,9 +1564,15 @@ public sealed class PcEngine
             }
             _lastCombatEventMs = now;
             if (!_combatStats.TryGetValue(causer.Value, out var st))
-                _combatStats[causer.Value] = st = new CombatStats(causer.Value, realName, IsPartyLocked(causer.Value, realName));
+                _combatStats[causer.Value] = st = new CombatStats(causer.Value, realName, inParty) { ActiveCombatMs = 1000, LastActionMs = now };
+            else if (st.Damage + st.Healing > 0)
+            {
+                long mGap = Math.Max(0, now - st.LastActionMs);
+                st.ActiveCombatMs += mGap <= 6000 ? mGap : 1000;
+            }
             st.Name = realName;
-            st.IsParty = IsPartyLocked(causer.Value, realName);
+            st.IsParty = inParty;
+            st.LastActionMs = now;
             if (delta < 0) st.Damage += amt; else st.Healing += amt;
         }
     }
@@ -1588,20 +1658,37 @@ public sealed class PcEngine
 
     private void HandleUpdateFame(Dictionary<int, object?> p)
     {
-        long rawZ = ToLong(p.GetValueOrDefault(2)) ?? 0;
-        bool prem = p.GetValueOrDefault(5) is bool b && b;
-        long rawS = ToLong(p.GetValueOrDefault(10)) ?? 0;
-        long gain = rawZ / 10000;
-        if (prem) gain = (gain * 15) / 10;
-        gain += rawS / 10000;
-        if (gain <= 0) return;
+        long rawTotal = ToLong(p.GetValueOrDefault(1)) ?? 0;
+        long newTotal = rawTotal > 0 ? rawTotal / 10000 : 0;
+        long gain = 0;
+
         lock (_lock)
         {
+            if (newTotal > 0 && _lastKnownTotalFame > 0)
+            {
+                long diff = newTotal - _lastKnownTotalFame;
+                if (diff is > 0 and <= 5_000_000) gain = diff;
+            }
+            if (newTotal > 0) _lastKnownTotalFame = newTotal;
+
+            if (gain <= 0)
+            {
+                long rawZ = ToLong(p.GetValueOrDefault(2)) ?? 0;
+                bool prem = p.GetValueOrDefault(5) is bool b && b;
+                long rawS = ToLong(p.GetValueOrDefault(10)) ?? 0;
+                gain = rawZ / 10000;
+                if (prem) gain = (gain * 15) / 10;
+                gain += rawS / 10000;
+            }
+            if (gain <= 0) return;
+
+            long now = NowMs();
             _redFame += gain;
             if (_currentFarmRun != null) _currentFarmRun.Fame += gain;
             var today = TodayRecordLocked();
             today.RedFame += gain;
-            if (NowMs() - _lastGatherMs <= 3500) { _gatherFame += gain; today.GatherFame += gain; }
+            if (now - _lastGatherMs <= 5000) { _gatherFame += gain; today.GatherFame += gain; }
+            if (now - _lastFishMs <= 5000) { _fishingFame += gain; }
             SaveDailyLocked();
         }
     }
@@ -1699,9 +1786,20 @@ public sealed class PcEngine
         try
         {
             long since;
-            string myName;
-            lock (_lock) { since = _lastQuickCheckCreatedAtMs; myName = _selfName; }
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://joy-6apy.onrender.com/api/albion-check/recent?since={since}");
+            string myName, rId, rSec, sUrl, sGuild, sAlly;
+            lock (_lock)
+            {
+                since = _lastQuickCheckCreatedAtMs;
+                myName = _selfName;
+                rId = _roomId;
+                rSec = _roomSecret;
+                sUrl = _serverBaseUrl;
+                sGuild = _selfGuild;
+                sAlly = _selfAlliance;
+            }
+            if (rId.Length == 0 || rSec.Length == 0) return;
+            var qs = $"since={since}&roomId={Uri.EscapeDataString(rId)}&roomSecret={Uri.EscapeDataString(rSec)}&selfGuild={Uri.EscapeDataString(sGuild)}&selfAlliance={Uri.EscapeDataString(sAlly)}";
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{sUrl}/api/albion-check/recent?{qs}");
             req.Headers.Add("x-api-key", ApiKey);
             var resp = await Http.SendAsync(req);
             if (!resp.IsSuccessStatusCode) return;
@@ -2239,27 +2337,27 @@ public sealed class PcEngine
             topG = topG.OrderByDescending(x => Math.Max(1, x.EstimatedValue)).Take(20).ToList();
 
             long allDmg = Math.Max(1, _combatStats.Values.Sum(x => x.Damage));
-            var partyMerged = new Dictionary<string, (long Id, string Name, long Dmg, long Heal)>(StringComparer.OrdinalIgnoreCase);
+            var partyMerged = new Dictionary<string, (long Id, string Name, long Dmg, long Heal, long ActiveMs)>(StringComparer.OrdinalIgnoreCase);
             foreach (var x in _combatStats.Values.Where(x => x.IsParty && (x.Damage > 0 || x.Healing > 0)))
             {
                 if (partyMerged.TryGetValue(x.Name, out var prev))
-                    partyMerged[x.Name] = (prev.Id, prev.Name, prev.Dmg + x.Damage, prev.Heal + x.Healing);
+                    partyMerged[x.Name] = (prev.Id, prev.Name, prev.Dmg + x.Damage, prev.Heal + x.Healing, Math.Max(prev.ActiveMs, x.ActiveCombatMs));
                 else
-                    partyMerged[x.Name] = (x.Id, x.Name, x.Damage, x.Healing);
+                    partyMerged[x.Name] = (x.Id, x.Name, x.Damage, x.Healing, Math.Max(1000, x.ActiveCombatMs));
             }
-            var otherMerged = new Dictionary<string, (long Id, string Name, long Dmg, long Heal)>(StringComparer.OrdinalIgnoreCase);
+            var otherMerged = new Dictionary<string, (long Id, string Name, long Dmg, long Heal, long ActiveMs)>(StringComparer.OrdinalIgnoreCase);
             foreach (var x in _combatStats.Values.Where(x => !x.IsParty && (x.Damage > 0 || x.Healing > 0)))
             {
                 if (partyMerged.ContainsKey(x.Name)) continue;
                 if (otherMerged.TryGetValue(x.Name, out var prev))
-                    otherMerged[x.Name] = (prev.Id, prev.Name, prev.Dmg + x.Damage, prev.Heal + x.Healing);
+                    otherMerged[x.Name] = (prev.Id, prev.Name, prev.Dmg + x.Damage, prev.Heal + x.Healing, Math.Max(prev.ActiveMs, x.ActiveCombatMs));
                 else
-                    otherMerged[x.Name] = (x.Id, x.Name, x.Damage, x.Healing);
+                    otherMerged[x.Name] = (x.Id, x.Name, x.Damage, x.Healing, Math.Max(1000, x.ActiveCombatMs));
             }
             var party = partyMerged.Values.OrderByDescending(x => x.Dmg + x.Heal).Take(10)
-                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = true, Damage = x.Dmg, Healing = x.Heal, Dps = x.Dmg / combatSec, Hps = x.Heal / combatSec, Pct = (int)((x.Dmg * 100) / allDmg), Role = GetPlayerRolePlainLocked(x.Name) }).ToList();
+                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = true, Damage = x.Dmg, Healing = x.Heal, Dps = (x.Dmg * 1000) / Math.Max(1000, x.ActiveMs), Hps = (x.Heal * 1000) / Math.Max(1000, x.ActiveMs), Pct = (int)((x.Dmg * 100) / allDmg), Role = GetPlayerRolePlainLocked(x.Name) }).ToList();
             var other = otherMerged.Values.OrderByDescending(x => x.Dmg + x.Heal).Take(10)
-                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = false, Damage = x.Dmg, Healing = x.Heal, Dps = x.Dmg / combatSec, Hps = x.Heal / combatSec, Pct = (int)((x.Dmg * 100) / allDmg), Role = GetPlayerRolePlainLocked(x.Name) }).ToList();
+                .Select(x => new CombatMemberDto { Id = x.Id, Name = x.Name, IsParty = false, Damage = x.Dmg, Healing = x.Heal, Dps = (x.Dmg * 1000) / Math.Max(1000, x.ActiveMs), Hps = (x.Heal * 1000) / Math.Max(1000, x.ActiveMs), Pct = (int)((x.Dmg * 100) / allDmg), Role = GetPlayerRolePlainLocked(x.Name) }).ToList();
 
             // Tự gỡ rương chưa mở (PENDING) sau 10 giây kể từ lúc rời phạm vi
             var expiredChests = _chestLog.Where(c => c.Quality == "PENDING" && c.LeftRangeAtMs > 0 && now - c.LeftRangeAtMs >= 10_000).ToList();
@@ -2296,6 +2394,8 @@ public sealed class PcEngine
                 LastLog = _lastLog,
                 GatherCount = _gatherCount,
                 GatherFame = _gatherFame,
+                FishingCount = _fishingCount,
+                FishingFame = _fishingFame,
                 GatherProfit = gProfit,
                 GatherProfitPerHour = (gProfit * 3600) / elapsedSec,
                 TopGathered = topG,

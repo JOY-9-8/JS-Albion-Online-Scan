@@ -10,6 +10,12 @@ object OverlayPrefs {
     private const val KEY_SCALE = "ui_scale"
     private const val KEY_ALPHA = "ui_alpha"
     private const val KEY_CROSSHAIR = "crosshair_nesw"
+    private const val KEY_LANG = "app_language"
+    private const val KEY_ROOM_ID = "squad_room_id"
+    private const val KEY_ROOM_SECRET = "squad_room_secret"
+    private const val KEY_MIN_IP = "filter_min_ip"
+    private const val KEY_MIN_SILVER = "filter_min_silver"
+    private const val KEY_IGNORE_SAME_GUILD = "filter_ignore_same_guild"
 
     fun getScale(context: Context): Float {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,5 +53,59 @@ object OverlayPrefs {
             .edit()
             .putBoolean(KEY_CROSSHAIR, enabled)
             .apply()
+    }
+
+    fun getLanguage(context: Context): String {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LANG, "vi") ?: "vi"
+    }
+
+    fun setLanguage(context: Context, lang: String) {
+        val norm = when (lang.lowercase()) {
+            "en", "zh", "vi" -> lang.lowercase()
+            else -> "vi"
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LANG, norm)
+            .apply()
+    }
+
+    fun getRoomId(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ROOM_ID, "").orEmpty()
+
+    fun getRoomSecret(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ROOM_SECRET, "").orEmpty()
+
+    fun setRoomCredentials(context: Context, roomId: String, roomSecret: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ROOM_ID, roomId.trim().uppercase())
+            .putString(KEY_ROOM_SECRET, roomSecret.trim())
+            .apply()
+    }
+
+    fun getMinIpFilter(context: Context): Int =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_MIN_IP, 0)
+
+    fun setMinIpFilter(context: Context, minIp: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_MIN_IP, minIp.coerceAtLeast(0)).apply()
+    }
+
+    fun getMinSilverFilter(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_MIN_SILVER, 0L)
+
+    fun setMinSilverFilter(context: Context, minSilver: Long) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_MIN_SILVER, minSilver.coerceAtLeast(0L)).apply()
+    }
+
+    fun isIgnoreSameGuild(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_IGNORE_SAME_GUILD, true)
+
+    fun setIgnoreSameGuild(context: Context, ignore: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_IGNORE_SAME_GUILD, ignore).apply()
     }
 }

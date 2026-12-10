@@ -14,93 +14,11 @@ using SharpPcap;
 
 namespace JSAlbionPcScanner;
 
-internal static class Program
+internal static class HotspotHttpServer
 {
-    private const int Port = 8787;
+    public const int Port = 8787;
 
-    private static async Task Main()
-    {
-        Console.OutputEncoding = Encoding.UTF8;
-        Console.Title = "JS Albion Online Scan — PC Hotspot Scanner";
-        Console.WriteLine("==========================================================");
-        Console.WriteLine("   JS ALBION ONLINE SCAN · PC HOTSPOT SCANNER (iOS/PC)   ");
-        Console.WriteLine("==========================================================");
-
-        var engine = new PcEngine();
-        engine.Initialize();
-        Console.WriteLine("[OK] Da nap 12,255 vat pham + 1,427 map Open World & Ava Road.");
-
-        var openDevices = new List<ILiveDevice>();
-        try
-        {
-            var devices = CaptureDeviceList.Instance;
-            if (devices.Count == 0)
-            {
-                Console.WriteLine("[LOI] Khong tim thay card mang nao! Hay cai Npcap (https://npcap.com) roi chay lai.");
-            }
-            else
-            {
-                foreach (var dev in devices)
-                {
-                    try
-                    {
-                        dev.OnPacketArrival += (_, e) =>
-                        {
-                            try
-                            {
-                                var raw = e.GetPacket();
-                                var pkt = Packet.ParsePacket(raw.LinkLayerType, raw.Data);
-                                var udp = pkt.Extract<UdpPacket>();
-                                if (udp == null) return;
-                                int sp = udp.SourcePort, dp = udp.DestinationPort;
-                                if ((sp is >= 5055 and <= 5058) || (dp is >= 5055 and <= 5058))
-                                {
-                                    var payload = udp.PayloadData;
-                                    if (payload != null && payload.Length >= 12)
-                                        engine.FeedUdpPayload(payload);
-                                }
-                            }
-                            catch { }
-                        };
-                        dev.Open(DeviceModes.Promiscuous, 100);
-                        dev.Filter = "udp port 5055 or udp port 5056 or udp port 5058";
-                        dev.StartCapture();
-                        openDevices.Add(dev);
-                    }
-                    catch { }
-                }
-                Console.WriteLine($"[OK] Dang lang nghe thu dong UDP 5055-5058 tren {openDevices.Count} card mang (bao gom Mobile Hotspot).");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[LOI NPCAP] {ex.Message}");
-            Console.WriteLine("-> Hay cai Npcap (https://npcap.com/#download) tich 'Install Npcap in WinPcap API-compatible Mode' roi chay lai!");
-        }
-
-        var ips = GetLocalIPv4s();
-        Console.WriteLine();
-        Console.WriteLine("HUONG DAN KET NOI TREN IPHONE / IPAD:");
-        Console.WriteLine("  1. Bat 'Mobile Hotspot' tren Windows PC -> cho iPhone/iPad bat Wi-Fi do.");
-        Console.WriteLine("  2. Mo app JS Albion Scan tren iOS -> chon che do 'PC Hotspot' -> bam KET NOI PC.");
-        Console.WriteLine("  3. Dia chi IP PC cua ban (mac dinh Hotspot la 192.168.137.1:8787):");
-        foreach (var ip in ips)
-            Console.WriteLine($"     -> http://{ip}:{Port}");
-        Console.WriteLine();
-        Console.WriteLine("[OK] Dang chay may chu API cong 8787... (Bam Ctrl+C de thoat)");
-
-        var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        await RunHttpServerAsync(engine, cts.Token);
-
-        foreach (var dev in openDevices)
-        {
-            try { dev.StopCapture(); dev.Close(); } catch { }
-        }
-    }
-
-    private static List<string> GetLocalIPv4s()
+    public static List<string> GetLocalIPv4s()
     {
         var list = new List<string>();
         try
@@ -119,7 +37,7 @@ internal static class Program
         return list.OrderByDescending(ip => ip.StartsWith("192.168.137.")).Distinct().ToList();
     }
 
-    private static async Task RunHttpServerAsync(PcEngine engine, CancellationToken ct)
+    public static async Task RunHttpServerAsync(PcEngine engine, CancellationToken ct)
     {
         var listener = new TcpListener(IPAddress.Any, Port);
         listener.Start();
