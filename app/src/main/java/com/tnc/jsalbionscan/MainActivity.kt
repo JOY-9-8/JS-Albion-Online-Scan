@@ -385,7 +385,7 @@ class MainActivity : AppCompatActivity() {
         btnHomeCopyDps.setOnClickListener { copyDpsToClipboard() }
         btnHomeResetSession.setOnClickListener {
             if (activeLiveTab == 3) {
-                SessionTracker.clearAvaLinks()
+                MapRepository.clearAvaLinks()
             } else {
                 SessionTracker.resetSession()
             }
@@ -834,7 +834,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }.trimEnd()
             2 -> buildString {
-                val roster = SessionTracker.getPartyRosterList()
+                val roster = SessionTracker.getPartyRoster(12)
                 if (roster.isNotEmpty()) {
                     appendLine("👥 Party (${roster.size}):")
                     for (p in roster) appendLine("• ${p.roleLabel} ${p.name} · ${p.itemPower} IP")
@@ -849,10 +849,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }.trimEnd()
             else -> buildString {
-                val ava = SessionTracker.getActiveAvaLinks(12)
-                appendLine("🌀 Ava Roads (${ava.size}):")
-                if (ava.isEmpty()) appendLine("No Ava portals discovered yet.")
-                for (a in ava) appendLine("• ${a.fromName} ↔ ${a.toName} (${a.timeText})")
+                val cid = MapRepository.currentClusterId
+                val links = if (cid.isNotEmpty()) MapRepository.getDirectAvaConnections(cid) else emptyList()
+                val totalAva = MapRepository.getTotalActiveAvaLinks()
+                appendLine("📍 Zone: ${MapRepository.currentZoneName.ifEmpty { "-" }}")
+                appendLine("🌀 Ava Roads (Active: $totalAva · Direct: ${links.size}):")
+                if (links.isEmpty()) appendLine("No direct Ava portals here yet.")
+                for ((node, _) in links.take(10)) {
+                    appendLine("• ↔ ${node.name}")
+                }
             }.trimEnd()
         }
 

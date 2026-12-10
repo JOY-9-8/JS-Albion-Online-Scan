@@ -251,12 +251,9 @@ public partial class MainWindow : Window
         // Map & Ava Tab
         if (Panel4.Visibility == Visibility.Visible)
         {
-            var sb = new StringBuilder();
-            sb.AppendLine($"📍 Zone: {snap.CurrentZoneName} ({snap.CurrentZoneType})");
-            sb.AppendLine($"🌀 Ava Roads ({snap.AvaLinks.Count}):");
-            foreach (var a in snap.AvaLinks.Take(20))
-                sb.AppendLine($"• {a.FromName} ↔ {a.ToName} ({a.TimeText})");
-            TxtMapBody.Text = sb.ToString().TrimEnd();
+            TxtMapBody.Text = string.IsNullOrWhiteSpace(snap.MapSummaryText)
+                ? "Waiting for zone change..."
+                : snap.MapSummaryText;
         }
 
         if (_cfg.MessengerNotifyMode)
