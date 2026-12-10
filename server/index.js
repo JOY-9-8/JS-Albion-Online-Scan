@@ -94,6 +94,7 @@ function createAppServer(options = {}) {
         status: 'ok',
         service: 'JS-Albion-Online-Scan-Server',
         uptimeSeconds: Math.floor(process.uptime()),
+        storageMode: store.hasSupabase() ? 'supabase' : 'local_json',
         discordBot: botRef.current ? botRef.current.getStatus() : { configured: Boolean(process.env.DISCORD_BOT_TOKEN), connected: false }
       });
     }
@@ -356,9 +357,10 @@ function createAppServer(options = {}) {
   return { server, store, authService, roomService };
 }
 
-function startServer() {
+async function startServer() {
   const botRef = { current: null };
   const { server, store, authService, roomService } = createAppServer({ botRef });
+  await store.init();
   const bot = new MultiTenantDiscordBot({ store, authService, roomService });
   botRef.current = bot;
   bot.start().catch(() => {});

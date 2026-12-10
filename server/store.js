@@ -28,7 +28,92 @@ function createDefaultDb() {
 class JsonStore {
   constructor() {
     this.db = createDefaultDb();
+    this.supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    this.supabaseKey = (process.env.SUPABASE_SERVICE_KEY || '').trim();
+    this.supabaseTable = (process.env.SUPABASE_TABLE || 'js_albion_state').trim();
+    this.syncTimer = null;
     this.load();
+  }
+
+  hasSupabase() {
+    return Boolean(this.supabaseUrl && this.supabaseKey);
+  }
+
+  async init() {
+    if (!this.hasSupabase()) return;
+    try {
+      const resp = await fetch(`${this.supabaseUrl}/rest/v1/${this.supabaseTable}?select=id,data`, {
+        headers: {
+          apikey: this.supabaseKey,
+          Authorization: `Bearer ${this.supabaseKey}`
+        },
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!resp.ok) {
+        console.warn(`[Store] Supabase init HTTP ${resp.status}: ${await resp.text().catch(() => '')}`);
+        return;
+      }
+      const rows = await resp.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        for (const r of rows) {
+          if (r?.id && r?.data && Object.prototype.hasOwnProperty.call(this.db, r.id)) {
+            this.db[r.id] = r.data;
+          }
+        }
+        if (!this.db.meta?.tokenSecret) {
+          this.db.meta = { tokenSecret: crypto.randomBytes(32).toString('hex'), createdAtMs: Date.now() };
+        }
+        this.saveLocalOnly();
+        console.log(`[Store] Đã nạp dữ liệu từ Supabase (${Object.keys(this.db.users).length} users, ${Object.keys(this.db.keys).length} keys, ${Object.keys(this.db.rooms).length} rooms).`);
+      } else {
+        await this.flushToSupabase();
+        console.log('[Store] Khởi tạo dữ liệu ban đầu lên Supabase.');
+      }
+    } catch (err) {
+      console.warn('[Store] Không kết nối được Supabase lúc khởi động:', err.message);
+    }
+  }
+
+  async flushToSupabase() {
+    if (!this.hasSupabase()) return;
+    try {
+      const rows = ['meta', 'users', 'keys', 'rooms', 'guildSubs', 'botGuildHashes'].map(id => ({
+        id,
+        data: this.db[id] || {},
+        updated_at: new Date().toISOString()
+      }));
+      const resp = await fetch(`${this.supabaseUrl}/rest/v1/${this.supabaseTable}?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: this.supabaseKey,
+          Authorization: `Bearer ${this.supabaseKey}`,
+          Prefer: 'resolution=merge-duplicates'
+        },
+        body: JSON.stringify(rows),
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!resp.ok) {
+        console.warn(`[Store] Supabase sync HTTP ${resp.status}: ${await resp.text().catch(() => '')}`);
+      }
+    } catch (err) {
+      console.warn('[Store] Supabase sync error:', err.message);
+    }
+  }
+
+  scheduleSupabaseSync() {
+    if (!this.hasSupabase()) return;
+    clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      this.flushToSupabase().catch(() => {});
+    }, 500);
+  }
+
+  saveLocalOnly() {
+    ensureDataDir();
+    const tmp = `${DB_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.db, null, 2), 'utf8');
+    fs.renameSync(tmp, DB_PATH);
   }
 
   load() {
@@ -58,10 +143,8 @@ class JsonStore {
   }
 
   save() {
-    ensureDataDir();
-    const tmp = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.db, null, 2), 'utf8');
-    fs.renameSync(tmp, DB_PATH);
+    this.saveLocalOnly();
+    this.scheduleSupabaseSync();
   }
 
   getTokenSecret() {
