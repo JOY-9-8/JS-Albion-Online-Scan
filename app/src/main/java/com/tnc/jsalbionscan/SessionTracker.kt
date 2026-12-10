@@ -1426,6 +1426,11 @@ object SessionTracker {
                 if (conn.responseCode in 200..299) {
                     ScanStats.log("🤖 Đã gửi Check ${entry.playerName} lên Discord!")
                     ScanStats.notifyListeners()
+                } else {
+                    val errText = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val errMsg = try { JSONObject(errText).optString("error", "HTTP ${conn.responseCode}") } catch (_: Exception) { "HTTP ${conn.responseCode}" }
+                    ScanStats.log("⚠️ Check Discord lỗi: $errMsg")
+                    ScanStats.notifyListeners()
                 }
                 conn.disconnect()
             } catch (_: Exception) {
@@ -1489,7 +1494,7 @@ object SessionTracker {
         }
         ScanStats.notifyListeners()
 
-        if (checkBotEnabled && (finalIp > 0 || finalEst > 0L)) {
+        if (checkBotEnabled && (finalIp > 0 || finalEst > 0L || finalEquip.isNotEmpty())) {
             val now = System.currentTimeMillis()
             val lastSent = checkBotSentMs[keyGuid] ?: 0L
             if (now - lastSent >= 30_000L) {

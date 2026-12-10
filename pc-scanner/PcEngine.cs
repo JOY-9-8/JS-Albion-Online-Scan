@@ -1417,7 +1417,12 @@ public sealed class PcEngine
                 req.Headers.Add("x-api-key", ApiKey);
                 var resp = await Http.SendAsync(req);
                 if (resp.IsSuccessStatusCode)
-                    lock (_lock) { _lastLog = $"🤖 Đã gửi Check {entry.PlayerName} lên Discord!"; }
+                    lock (_lock) { _lastLog = $"🤖 Sent Inspect {entry.PlayerName} to Discord/Squad!"; }
+                else
+                {
+                    var errBody = await resp.Content.ReadAsStringAsync();
+                    lock (_lock) { _lastLog = $"⚠️ Discord/Squad HTTP {(int)resp.StatusCode}: {errBody}"; }
+                }
             }
             catch { }
         });

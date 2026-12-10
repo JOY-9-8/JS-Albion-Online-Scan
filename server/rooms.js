@@ -63,6 +63,7 @@ class RoomService {
     this.dedup = new Map();       // `${roomId}:${playerLower}` -> { ts, estValue }
     this.webhookQueue = [];
     this.webhookBusy = false;
+    this.lastDispatchInfo = '';
   }
 
   createRoom({ name, ownerUsername, boundGuild = '', boundAlliance = '', webhookUrl = '', minIp = 0, minEstValue = 0, ignoreSameGuild = true }) {
@@ -252,7 +253,7 @@ class RoomService {
 
         if (room.discordGuildId && room.scoutChannelId && process.env.DISCORD_BOT_TOKEN && guildVipActive) {
           try {
-            const resp = await fetch(`https://discord.com/api/v10/channels/${room.scoutChannelId}/messages`, {
+            let resp = await fetch(`https://discord.com/api/v10/channels/${room.scoutChannelId}/messages`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -264,10 +265,29 @@ class RoomService {
             if (resp.status === 429) {
               const retryAfter = Number(resp.headers.get('retry-after') || 2) * 1000;
               await new Promise(r => setTimeout(r, Math.min(10_000, retryAfter)));
+              resp = await fetch(`https://discord.com/api/v10/channels/${room.scoutChannelId}/messages`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
+                },
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(8_000)
+              });
+            }
+            if (!resp.ok) {
+              const txt = await resp.text().catch(() => '');
+              this.lastDispatchInfo = `Bot HTTP ${resp.status} -> ch ${room.scoutChannelId}: ${txt.slice(0, 140)}`;
+              console.warn('[DiscordBot]', this.lastDispatchInfo);
+            } else {
+              this.lastDispatchInfo = `OK Bot -> ch ${room.scoutChannelId} (${job.alert.playerName})`;
             }
           } catch (err) {
+            this.lastDispatchInfo = `Bot error: ${err.message}`;
             console.error('[DiscordBot] Dispatch error:', err.message);
           }
+        } else if (room.discordGuildId && !guildVipActive) {
+          this.lastDispatchInfo = `Skipped Discord: Guild ${room.discordGuildId} chua kich hoat Bot Pro`;
         } else if (room.webhookUrl && room.webhookUrl.startsWith('https://discord.com/api/webhooks/')) {
           try {
             const resp = await fetch(room.webhookUrl, {

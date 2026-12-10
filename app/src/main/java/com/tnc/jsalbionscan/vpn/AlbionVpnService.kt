@@ -68,6 +68,7 @@ class AlbionVpnService : VpnService() {
     private var tcpForwarder: TcpForwarder? = null
     private var executor = Executors.newFixedThreadPool(2)
     private var parserExecutor: ExecutorService? = null
+    private var quickCheckPoller: java.util.concurrent.ScheduledExecutorService? = null
     private var selector: Selector? = null
     private var tunOutStream: FileOutputStream? = null
     private val udpSessions = ConcurrentHashMap<String, UdpSession>()
@@ -202,6 +203,14 @@ class AlbionVpnService : VpnService() {
         }
 
         executor = Executors.newFixedThreadPool(2)
+        quickCheckPoller?.shutdownNow()
+        quickCheckPoller = Executors.newSingleThreadScheduledExecutor().also { sched ->
+            sched.scheduleAtFixedRate({
+                if (running) {
+                    SessionTracker.pollRemoteQuickChecksIfNeeded()
+                }
+            }, 3L, 3L, TimeUnit.SECONDS)
+        }
         parserExecutor = ThreadPoolExecutor(
             1,
             1,
@@ -221,6 +230,11 @@ class AlbionVpnService : VpnService() {
         running = false
         ScanStats.isRunning.set(false)
         SessionTracker.onInspectMessengerAlert = null
+        try {
+            quickCheckPoller?.shutdownNow()
+        } catch (_: Exception) {
+        }
+        quickCheckPoller = null
 
         try {
             tcpForwarder?.closeAll()

@@ -178,6 +178,7 @@ function createAppServer(options = {}) {
         uptimeSeconds: Math.floor(process.uptime()),
         storageMode: store.hasSupabase() ? 'supabase' : 'local_json',
         supabase: store.getSupabaseStatus(),
+        lastRoomDispatch: roomService.lastDispatchInfo,
         discordBot: botRef.current ? botRef.current.getStatus() : { configured: Boolean(process.env.DISCORD_BOT_TOKEN), connected: false }
       });
     }
