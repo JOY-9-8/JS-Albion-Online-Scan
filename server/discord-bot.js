@@ -112,6 +112,7 @@ class MultiTenantDiscordBot {
       botTag: this.botTag,
       ownerGuildId: this.ownerGuildId,
       registeredGuilds: Array.from(this.registeredGuilds),
+      pendingQueue: this.pendingGuildQueue.length,
       lastError: this.lastError
     };
   }
@@ -243,7 +244,14 @@ class MultiTenantDiscordBot {
           if (msg.d?.application?.id) this.appId = msg.d.application.id;
           const u = msg.d?.user;
           this.botTag = u ? `${u.username}#${u.discriminator || '0'}` : 'online';
-          console.log(`[DiscordBot] READY! Đã online với tên ${this.botTag} (appId=${this.appId})`);
+          const readyGuilds = Array.isArray(msg.d?.guilds) ? msg.d.guilds : [];
+          for (const g of readyGuilds) {
+            if (g?.id) this.enqueueGuildRegistration(g.id);
+          }
+          if (this.ownerGuildId) {
+            this.enqueueGuildRegistration(this.ownerGuildId);
+          }
+          console.log(`[DiscordBot] READY! Đã online với tên ${this.botTag} (appId=${this.appId}, guilds=${readyGuilds.length})`);
         } else if (msg.op === 0 && msg.t === 'GUILD_CREATE') {
           const gid = msg.d?.id;
           if (gid) {
