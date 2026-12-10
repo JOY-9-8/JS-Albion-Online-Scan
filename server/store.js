@@ -28,7 +28,7 @@ function createDefaultDb() {
 class JsonStore {
   constructor() {
     this.db = createDefaultDb();
-    this.supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    this.supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
     this.supabaseKey = (process.env.SUPABASE_SERVICE_KEY || '').trim();
     this.supabaseTable = (process.env.SUPABASE_TABLE || 'js_albion_state').trim();
     this.syncTimer = null;
