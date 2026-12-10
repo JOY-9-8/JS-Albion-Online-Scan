@@ -454,7 +454,7 @@ class MainActivity : AppCompatActivity() {
                             ).apply { topMargin = 8 }
                         }
                         val infoTv = TextView(this).apply {
-                            text = "💎 $name\n${fmt(amount)} VND"
+                            setText("💎 $name\n${fmt(amount)} VND")
                             setTextColor(Color.parseColor("#F8FAFC"))
                             textSize = 12.5f
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -549,7 +549,7 @@ class MainActivity : AppCompatActivity() {
                         box.addView(iv, LinearLayout.LayoutParams(420, 420))
                     }
                     val infoTv = TextView(this).apply {
-                        text = "MoMo: $momoPhone ($momoName)\nAmount: ${fmt(amount)} VND\nNote: $orderCode\n\n⏳ Waiting for payment..."
+                        setText("MoMo: $momoPhone ($momoName)\nAmount: ${fmt(amount)} VND\nNote: $orderCode\n\n⏳ Waiting for payment...")
                         textSize = 13.5f
                         setPadding(0, 16, 0, 8)
                     }
@@ -585,7 +585,7 @@ class MainActivity : AppCompatActivity() {
                                     polling = false
                                     val key = ord.optString("issuedKey", "VIP Activated")
                                     runOnUiThread {
-                                        infoTv.text = "✅ PAID!\n🔑 Key: $key\nVIP has been activated automatically!"
+                                        infoTv.setText("✅ PAID!\n🔑 Key: $key\nVIP has been activated automatically!")
                                         AuthManager.verifySession(this) { _, _ ->
                                             renderAuthState()
                                             refreshSettingsCard()
