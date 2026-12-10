@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _uiTimer;
     private string _activeNicName = "";
     private bool _suppressUiEvents = true;
+    private string _lastToastKey = "";
 
     public MainWindow()
     {
@@ -64,6 +65,7 @@ public partial class MainWindow : Window
         TxtMinSilver.Text = _cfg.MinSilverFilter.ToString();
         ChkIgnoreSameGuild.IsChecked = _cfg.IgnoreSameGuild;
         ChkOverlayVisible.IsChecked = _cfg.OverlayVisible;
+        ChkMessengerMode.IsChecked = _cfg.MessengerNotifyMode;
         ChkOverlayLock.IsChecked = _cfg.OverlayClickThrough;
         SldOpacity.Value = Math.Clamp(_cfg.OverlayOpacity, 0.35, 1.0);
         SldOverlayWidth.Value = Math.Clamp(_cfg.OverlayWidth, 240, 720);
@@ -179,6 +181,42 @@ public partial class MainWindow : Window
         TxtSubStatus.Text = $"v{AutoUpdater.CurrentVersion} · {snap.CurrentCity}";
         TxtLiveLog.Text = snap.LastLog;
         if (_overlay != null && _overlay.IsVisible) _overlay.RenderSnapshot(snap);
+
+        if (_cfg.MessengerNotifyMode)
+        {
+            if (snap.QuickCheckAlert != null && !string.IsNullOrWhiteSpace(snap.QuickCheckAlert.PlayerName))
+            {
+                var qa = snap.QuickCheckAlert;
+                string key = $"QA:{qa.PlayerName}:{qa.ItemPower}:{qa.ZoneName}";
+                if (key != _lastToastKey)
+                {
+                    _lastToastKey = key;
+                    string guild = string.IsNullOrWhiteSpace(qa.GuildName) ? "" : $" [{qa.GuildName}]";
+                    string eq = qa.EquipmentUniqueNames.Count > 0 ? string.Join(", ", qa.EquipmentUniqueNames.Take(4)) : "-";
+                    MessengerToastWindow.ShowToast(
+                        $"JS TOOL · Scout ({qa.Reporter})",
+                        $"{qa.PlayerName}{guild}",
+                        $"⚔️ {qa.ItemPower} IP · 💰 ~{qa.EstValue:N0} · {qa.ZoneName}",
+                        eq);
+                }
+            }
+            else if (snap.CheckLog.Count > 0)
+            {
+                var c = snap.CheckLog[0];
+                string key = $"CHK:{c.Guid}:{c.TimeText}:{c.ItemPower}";
+                if (key != _lastToastKey)
+                {
+                    _lastToastKey = key;
+                    string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
+                    string eq = c.EquipmentUniqueNames.Count > 0 ? string.Join(", ", c.EquipmentUniqueNames.Take(4)) : "-";
+                    MessengerToastWindow.ShowToast(
+                        "JS TOOL · Inspect",
+                        $"{c.PlayerName}{guild}",
+                        $"⚔️ {c.ItemPower} IP · 💰 ~{c.EstimatedGearValue:N0}",
+                        eq);
+                }
+            }
+        }
     }
 
     private async Task VerifyAuthOnStartAsync()
@@ -250,6 +288,22 @@ public partial class MainWindow : Window
         _cfg.OverlayVisible = ChkOverlayVisible.IsChecked == true;
         _cfg.Save();
         if (_cfg.OverlayVisible) _overlay.Show(); else _overlay.Hide();
+    }
+
+    private void ChkMessenger_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents) return;
+        _cfg.MessengerNotifyMode = ChkMessengerMode.IsChecked == true;
+        _cfg.Save();
+    }
+
+    private void BtnTestMessenger_Click(object sender, RoutedEventArgs e)
+    {
+        MessengerToastWindow.ShowToast(
+            "JS TOOL · Scout",
+            "EnemyGanker [Guild B]",
+            "⚔️ 1,480 IP · 💰 ~2,850,000 · Morgana's Rest (N)",
+            "T8_MAIN_DAGGER, T8_HEAD_LEATHER, T8_ARMOR_PLATE");
     }
 
     private void ChkLock_Changed(object sender, RoutedEventArgs e)

@@ -72,6 +72,7 @@
                     <StackPanel>
                         <TextBlock Text="🪟 Mini Overlay HUD" FontSize="14" FontWeight="Bold" Foreground="#F3D77D" Margin="0,0,0,8"/>
                         <CheckBox x:Name="ChkOverlayVisible" Content="Hiện Mini Overlay" IsChecked="True" Foreground="#F8FAFC" Margin="0,0,0,6" Checked="ChkOverlay_Changed" Unchecked="ChkOverlay_Changed"/>
+                        <CheckBox x:Name="ChkMessengerMode" Content="🔔 Thông báo kiểu Messenger (góc phải)" IsChecked="True" Foreground="#60A5FA" Margin="0,0,0,6" Checked="ChkMessenger_Changed" Unchecked="ChkMessenger_Changed"/>
                         <CheckBox x:Name="ChkOverlayLock" Content="Khóa chuột xuyên (Click-through)" Foreground="#F8FAFC" Margin="0,0,0,8" Checked="ChkLock_Changed" Unchecked="ChkLock_Changed"/>
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock Text="Độ mờ:" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -85,7 +86,10 @@
                             <TextBlock x:Name="LblOverlayHeight" Text="Chiều dài: 270px" Width="115" Foreground="#CBD5E1" VerticalAlignment="Center"/>
                             <Slider x:Name="SldOverlayHeight" Minimum="180" Maximum="650" Value="270" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="SldOverlaySize_ValueChanged"/>
                         </DockPanel>
-                        <Button x:Name="BtnResetOverlayPos" Content="Đặt lại vị trí góc" Click="BtnResetOverlayPos_Click"/>
+                        <WrapPanel>
+                            <Button x:Name="BtnResetOverlayPos" Content="Đặt lại vị trí góc" Click="BtnResetOverlayPos_Click" Margin="0,0,6,0"/>
+                            <Button x:Name="BtnTestMessenger" Content="🔔 Test Messenger" Click="BtnTestMessenger_Click" Background="#1D4ED8" BorderBrush="#3B82F6"/>
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
             </Grid>

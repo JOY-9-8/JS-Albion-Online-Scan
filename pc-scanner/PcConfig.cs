@@ -29,6 +29,7 @@ public sealed class PcConfig
     public bool IgnoreSameGuild { get; set; } = true;
 
     public bool OverlayVisible { get; set; } = true;
+    public bool MessengerNotifyMode { get; set; } = true;
     public bool OverlayClickThrough { get; set; } = false;
     public double OverlayOpacity { get; set; } = 0.90;
     public double OverlayX { get; set; } = 24;
