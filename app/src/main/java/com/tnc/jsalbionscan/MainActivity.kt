@@ -430,9 +430,9 @@ class MainActivity : AppCompatActivity() {
                     connectTimeout = 6000
                     readTimeout = 6000
                 }
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                val respText = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
-                val json = JSONObject(text)
+                val json = JSONObject(respText)
                 val arr = json.optJSONArray("plans") ?: return@execute
                 runOnUiThread {
                     layoutPlansContainer.removeAllViews()
@@ -460,7 +460,7 @@ class MainActivity : AppCompatActivity() {
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         }
                         val buyBtn = TextView(this).apply {
-                            text = "MoMo"
+                            setText("MoMo")
                             gravity = Gravity.CENTER
                             setTextColor(Color.WHITE)
                             typeface = Typeface.DEFAULT_BOLD
@@ -513,9 +513,9 @@ class MainActivity : AppCompatActivity() {
                 conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val respText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 conn.disconnect()
-                val json = JSONObject(text)
+                val json = JSONObject(respText)
                 if (code !in 200..299 || !json.optBoolean("ok", false)) {
                     val err = json.optString("error", "Order failed (HTTP $code)")
                     runOnUiThread { Toast.makeText(this, err, Toast.LENGTH_LONG).show() }
