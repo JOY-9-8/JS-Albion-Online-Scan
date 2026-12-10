@@ -11,9 +11,46 @@ const { getPortalHtml } = require('./portal-html');
 
 const PORT = Number(process.env.PORT || 3000);
 const REPO = process.env.GITHUB_REPO || 'JOY-9-8/JS-Albion-Online-Scan';
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bi0634278';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Loc0634278@';
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim();
+const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 let cachedRelease = { fetchedAt: 0, data: null };
+
+function timingSafeMatch(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function getClientIp(req) {
+  const xff = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || req.socket?.remoteAddress || 'unknown';
+}
+
+class RateLimiter {
+  constructor() {
+    this.buckets = new Map();
+  }
+
+  check(key, maxHits, windowMs, consume = true) {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const arr = (this.buckets.get(key) || []).filter(t => t > cutoff);
+    if (arr.length >= maxHits) {
+      this.buckets.set(key, arr);
+      return false;
+    }
+    if (consume) {
+      arr.push(now);
+      this.buckets.set(key, arr);
+    }
+    return true;
+  }
+
+  clear(key) {
+    this.buckets.delete(key);
+  }
+}
 
 async function fetchLatestRelease() {
   const now = Date.now();
@@ -112,10 +149,15 @@ function createAppServer(options = {}) {
   const roomService = new RoomService(store);
   const paymentService = new PaymentService(store);
   const botRef = options.botRef || { current: null };
-  const adminUsername = options.adminUsername || ADMIN_USERNAME;
-  const adminPassword = options.adminPassword || ADMIN_PASSWORD;
+  const adminUsername = options.adminUsername ?? ADMIN_USERNAME;
+  const adminPassword = options.adminPassword ?? ADMIN_PASSWORD;
+  const limiter = new RateLimiter();
 
   const server = http.createServer(async (req, res) => {
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const clientIp = getClientIp(req);
     const parsedUrl = new URL(req.url, 'http://localhost');
     const pathname = parsedUrl.pathname;
 
@@ -269,11 +311,18 @@ function createAppServer(options = {}) {
       const action = pathname.slice('/api/albion-auth/'.length);
 
       if (action === 'register') {
+        if (!limiter.check(`reg:${clientIp}`, 6, 10 * 60_000)) {
+          return sendJson(res, 429, { ok: false, error: 'Quá nhiều lượt đăng ký từ IP này. Vui lòng thử lại sau 10 phút.' });
+        }
         const r = authService.register(body);
         return sendJson(res, r.status, r.body);
       }
       if (action === 'login') {
+        if (!limiter.check(`login:${clientIp}`, 12, 5 * 60_000)) {
+          return sendJson(res, 429, { ok: false, error: 'Thử đăng nhập quá nhiều lần. Vui lòng đợi 5 phút.' });
+        }
         const r = authService.login(body);
+        if (r.status === 200) limiter.clear(`login:${clientIp}`);
         return sendJson(res, r.status, r.body);
       }
       if (action === 'verify' || action === 'heartbeat') {
@@ -295,12 +344,20 @@ function createAppServer(options = {}) {
       return sendJson(res, 404, { ok: false, error: 'Auth endpoint không tồn tại.' });
     }
 
-    // --- 2-Layer Squad / Guild Rooms ---
+    // --- 2-Layer Squad / Guild Rooms (Requires Active VIP) ---
     if (req.method === 'POST' && pathname === '/api/rooms/create') {
-      const body = await readJsonBody(req);
       const bearerAuth = authService.authenticateRequest(req);
-      const ownerUsername = bearerAuth?.user?.username || body.ownerUsername || 'guest';
-      const room = roomService.createRoom({ ...body, ownerUsername });
+      if (!bearerAuth?.user) {
+        return sendJson(res, 401, { ok: false, error: 'Vui lòng đăng nhập tài khoản VIP để tạo phòng.' });
+      }
+      if (bearerAuth.user.banned || Number(bearerAuth.user.expiresAtMs || 0) <= Date.now()) {
+        return sendJson(res, 403, { ok: false, error: 'Tài khoản cần có VIP đang hoạt động để tạo phòng.' });
+      }
+      if (!limiter.check(`room:${bearerAuth.user.username}`, 10, 10 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: 'Tạo phòng quá nhanh. Vui lòng thử lại sau.' });
+      }
+      const body = await readJsonBody(req);
+      const room = roomService.createRoom({ ...body, ownerUsername: bearerAuth.user.username });
       return sendJson(res, 201, { ok: true, room });
     }
 
@@ -349,6 +406,9 @@ function createAppServer(options = {}) {
     }
 
     if (req.method === 'POST' && pathname === '/api/payments/create-order') {
+      if (!limiter.check(`order:${clientIp}`, 10, 10 * 60_000)) {
+        return sendJson(res, 429, { ok: false, error: 'Tạo quá nhiều đơn hàng. Vui lòng thử lại sau.' });
+      }
       const body = await readJsonBody(req);
       const bearerAuth = authService.authenticateRequest(req);
       const username = bearerAuth?.user?.username || body.username || '';
@@ -374,11 +434,19 @@ function createAppServer(options = {}) {
 
     // --- Admin API ---
     if (pathname.startsWith('/api/admin/')) {
+      if (!adminUsername || !adminPassword) {
+        return sendJson(res, 503, { ok: false, error: 'Chưa cấu hình ADMIN_USERNAME / ADMIN_PASSWORD trên Server.' });
+      }
+      if (!limiter.check(`admin_fail:${clientIp}`, 5, 15 * 60_000, false)) {
+        return sendJson(res, 429, { ok: false, error: 'Nhập sai quá 5 lần. IP tạm khóa 15 phút.' });
+      }
       const suppliedUser = String(req.headers['x-admin-username'] || '');
       const suppliedPwd = String(req.headers['x-admin-password'] || '');
-      if (suppliedUser !== adminUsername || suppliedPwd !== adminPassword) {
+      if (!timingSafeMatch(suppliedUser, adminUsername) || !timingSafeMatch(suppliedPwd, adminPassword)) {
+        limiter.check(`admin_fail:${clientIp}`, 5, 15 * 60_000, true);
         return sendJson(res, 401, { ok: false, error: 'Sai tài khoản hoặc mật khẩu Admin.' });
       }
+      limiter.clear(`admin_fail:${clientIp}`);
       const now = Date.now();
       if (req.method === 'GET' && pathname === '/api/admin/overview') {
         const users = store.listUsers().map(u => sanitizeUserResponse(u));

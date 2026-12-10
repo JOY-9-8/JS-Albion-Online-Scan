@@ -114,10 +114,25 @@ test('VIP 30-day key redemption and max 2 devices limit', async () => {
 test('2-layer Squad Room isolates Guild A inspect feed from Guild B', async () => {
   const { server } = createTestApp();
 
-  // Create room bound to Guild A
+  // Unauthenticated room creation is rejected (401)
   let r = await invokeHttp(server, 'POST', '/api/rooms/create', {
     headers: { 'Content-Type': 'application/json' },
-    body: { name: 'Guild A Scout', ownerUsername: 'leaderA', boundGuild: 'Guild A', minIp: 1000 }
+    body: { name: 'Guild A Scout', boundGuild: 'Guild A', minIp: 1000 }
+  });
+  assert.equal(r.status, 401);
+
+  // Register active VIP leaderA
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/register', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'leaderA', password: 'secret123', skipDeviceBind: true }
+  });
+  assert.equal(r.status, 201);
+  const leaderToken = r.json.token;
+
+  // Create room bound to Guild A with VIP token
+  r = await invokeHttp(server, 'POST', '/api/rooms/create', {
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${leaderToken}` },
+    body: { name: 'Guild A Scout', boundGuild: 'Guild A', minIp: 1000 }
   });
   assert.equal(r.status, 201);
   const { room } = r.json;
@@ -177,6 +192,18 @@ test('Admin web dashboard and auth guard', async () => {
   });
   assert.equal(r.status, 200);
   assert.equal(r.json.ok, true);
+
+  // 5 failed admin attempts -> 6th returns 429
+  for (let i = 0; i < 5; i++) {
+    r = await invokeHttp(server, 'GET', '/api/admin/overview', {
+      headers: { 'x-admin-username': 'bi0634278', 'x-admin-password': 'wrong' }
+    });
+    assert.equal(r.status, 401);
+  }
+  r = await invokeHttp(server, 'GET', '/api/admin/overview', {
+    headers: { 'x-admin-username': 'bi0634278', 'x-admin-password': 'test-admin-pw' }
+  });
+  assert.equal(r.status, 429);
 });
 
 test('Customer Web Portal serves HTML and registers without consuming device slots', async () => {
