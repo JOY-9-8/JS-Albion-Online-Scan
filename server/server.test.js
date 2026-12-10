@@ -4,6 +4,7 @@ const { PassThrough } = require('stream');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'js-albion-test-'));
 process.env.DATA_DIR = tmpDir;
@@ -199,4 +200,44 @@ test('Customer Web Portal serves HTML and registers without consuming device slo
   });
   assert.equal(r.status, 200);
   assert.equal(r.json.username, 'webuser');
+});
+
+test('Discord HTTP Interactions Endpoint verifies Ed25519 and replies directly to /setup-scout', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ format: 'der', type: 'spki' });
+  const pubHex = spkiDer.subarray(spkiDer.length - 32).toString('hex');
+
+  const { server } = createAppServer({ adminUsername: 'bi0634278', adminPassword: 'test-admin-pw', discordPublicKey: pubHex });
+
+  const pingBody = JSON.stringify({ type: 1 });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const pingSig = crypto.sign(null, Buffer.from(`${ts}${pingBody}`, 'utf8'), privateKey).toString('hex');
+
+  let r = await invokeHttp(server, 'POST', '/api/discord/interactions', {
+    headers: { 'Content-Type': 'application/json', 'x-signature-ed25519': pingSig, 'x-signature-timestamp': ts },
+    body: pingBody
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.type, 1);
+
+  const cmdBody = JSON.stringify({
+    type: 2,
+    guild_id: '999888777',
+    member: { user: { username: 'leaderA' } },
+    data: {
+      name: 'setup-scout',
+      options: [
+        { name: 'channel', value: '111222333' },
+        { name: 'guild_name', value: 'Guild A' }
+      ]
+    }
+  });
+  const cmdSig = crypto.sign(null, Buffer.from(`${ts}${cmdBody}`, 'utf8'), privateKey).toString('hex');
+  r = await invokeHttp(server, 'POST', '/api/discord/interactions', {
+    headers: { 'Content-Type': 'application/json', 'x-signature-ed25519': cmdSig, 'x-signature-timestamp': ts },
+    body: cmdBody
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.type, 4);
+  assert.ok(r.json.data.content.includes('RM-'));
 });

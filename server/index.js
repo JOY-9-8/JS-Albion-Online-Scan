@@ -1,4 +1,5 @@
 const http = require('http');
+const crypto = require('crypto');
 const { Readable } = require('stream');
 const { JsonStore } = require('./store');
 const { AuthService, sanitizeUserResponse } = require('./auth');
@@ -35,6 +36,43 @@ async function fetchLatestRelease() {
   const data = await resp.json();
   cachedRelease = { fetchedAt: now, data };
   return data;
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', c => {
+      total += c.length;
+      if (total > 1024 * 1024) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function verifyDiscordEd25519(rawBody, signatureHex, timestamp, publicKeyHex) {
+  try {
+    if (!signatureHex || !timestamp || !publicKeyHex) return false;
+    const spkiDer = Buffer.concat([
+      Buffer.from('302a300506032b6570032100', 'hex'),
+      Buffer.from(String(publicKeyHex).trim(), 'hex')
+    ]);
+    const keyObj = crypto.createPublicKey({ key: spkiDer, format: 'der', type: 'spki' });
+    return crypto.verify(
+      null,
+      Buffer.from(`${timestamp}${rawBody}`, 'utf8'),
+      keyObj,
+      Buffer.from(String(signatureHex).trim(), 'hex')
+    );
+  } catch {
+    return false;
+  }
 }
 
 function readJsonBody(req) {
@@ -109,6 +147,36 @@ function createAppServer(options = {}) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(getAdminHtml());
       return;
+    }
+
+    // --- Discord HTTP Interactions Endpoint (Zero outbound API call -> immune to Render 429) ---
+    if (req.method === 'POST' && pathname === '/api/discord/interactions') {
+      const rawBody = await readRawBody(req);
+      const sig = req.headers['x-signature-ed25519'];
+      const ts = req.headers['x-signature-timestamp'];
+      const pubKey = options.discordPublicKey || process.env.DISCORD_PUBLIC_KEY || '';
+      if (!verifyDiscordEd25519(rawBody, sig, ts, pubKey)) {
+        res.writeHead(401, { 'Content-Type': 'text/plain' });
+        res.end('invalid request signature');
+        return;
+      }
+      let interaction = {};
+      try { interaction = JSON.parse(rawBody); } catch {}
+      if (interaction.type === 1) {
+        return sendJson(res, 200, { type: 1 });
+      }
+      const activeBot = botRef.current || new MultiTenantDiscordBot({ store, authService, roomService });
+      const reply = await activeBot.buildInteractionReply(interaction);
+      if (!reply) {
+        return sendJson(res, 200, { type: 4, data: { content: 'Lệnh không hợp lệ.', flags: 64 } });
+      }
+      return sendJson(res, 200, {
+        type: 4,
+        data: {
+          content: reply.content,
+          flags: reply.ephemeral ? 64 : 0
+        }
+      });
     }
 
     if (req.method === 'GET' && pathname === '/api/scan-config') {

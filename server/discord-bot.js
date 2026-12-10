@@ -315,12 +315,18 @@ class MultiTenantDiscordBot {
   }
 
   async handleInteraction(interaction) {
-    if (interaction.type !== 2) return;
+    const reply = await this.buildInteractionReply(interaction);
+    if (!reply) return;
+    await this.replyInteraction(interaction, reply.content, reply.ephemeral);
+  }
+
+  async buildInteractionReply(interaction) {
+    if (!interaction || interaction.type !== 2) return null;
     const cmd = interaction.data?.name;
     const guildId = interaction.guild_id;
 
     if (cmd === 'setup-scout') {
-      if (!guildId) return this.replyInteraction(interaction, 'Lệnh này chỉ dùng trong Discord Server.');
+      if (!guildId) return { content: 'Lệnh này chỉ dùng trong Discord Server.', ephemeral: true };
       const channelId = this.getOption(interaction, 'channel');
       const guildName = String(this.getOption(interaction, 'guild_name') || '').trim();
       const pingRoleId = String(this.getOption(interaction, 'ping_role') || '').trim();
@@ -346,82 +352,78 @@ class MultiTenantDiscordBot {
         ? '✅ Gói Bot Pro đang hoạt động.'
         : '⚠️ Server này chưa kích hoạt gói **Bot Pro** (liên hệ Admin để kích hoạt, hoặc dùng Webhook miễn phí trong Tool).';
 
-      return this.replyInteraction(
-        interaction,
-        `✅ **Đã cài đặt kênh Scout:** <#${channelId}>\n` +
-        `🔐 **Room ID:** \`${room.roomId}\`\n` +
-        `🔑 **Room Secret:** \`${room.roomSecret}\`\n` +
-        `🏰 **Khóa Guild in-game:** ${room.boundGuild ? `\`${room.boundGuild}\`` : '_Không khóa_'}\n\n` +
-        `👉 Thành viên nhập **Room ID + Room Secret** vào Settings của Tool để đồng bộ Inspect!\n${vipNote}`,
-        true
-      );
+      return {
+        content:
+          `✅ **Đã cài đặt kênh Scout:** <#${channelId}>\n` +
+          `🔐 **Room ID:** \`${room.roomId}\`\n` +
+          `🔑 **Room Secret:** \`${room.roomSecret}\`\n` +
+          `🏰 **Khóa Guild in-game:** ${room.boundGuild ? `\`${room.boundGuild}\`` : '_Không khóa_'}\n\n` +
+          `👉 Thành viên nhập **Room ID + Room Secret** vào Settings của Tool để đồng bộ Inspect!\n${vipNote}`,
+        ephemeral: true
+      };
     }
 
     if (cmd === 'scout-filter') {
       const room = this.store.findRoomByDiscordGuild(guildId);
-      if (!room) return this.replyInteraction(interaction, 'Chưa chạy `/setup-scout`.', true);
+      if (!room) return { content: 'Chưa chạy `/setup-scout`.', ephemeral: true };
       room.minIp = Number(this.getOption(interaction, 'min_ip') ?? room.minIp) || 0;
       const minSilver = this.getOption(interaction, 'min_silver');
       if (minSilver !== undefined) room.minEstValue = Number(minSilver) || 0;
       const ignoreSame = this.getOption(interaction, 'ignore_same_guild');
       if (ignoreSame !== undefined) room.ignoreSameGuild = Boolean(ignoreSame);
       this.store.setRoom(room);
-      return this.replyInteraction(
-        interaction,
-        `✅ Đã cập nhật bộ lọc: Min IP = **${room.minIp}**, Min Silver = **${room.minEstValue.toLocaleString()}**, Bỏ qua cùng Guild = **${room.ignoreSameGuild ? 'BẬT' : 'TẮT'}**.`,
-        true
-      );
+      return {
+        content: `✅ Đã cập nhật bộ lọc: Min IP = **${room.minIp}**, Min Silver = **${room.minEstValue.toLocaleString()}**, Bỏ qua cùng Guild = **${room.ignoreSameGuild ? 'BẬT' : 'TẮT'}**.`,
+        ephemeral: true
+      };
     }
 
     if (cmd === 'room-info') {
       const room = this.store.findRoomByDiscordGuild(guildId);
-      if (!room) return this.replyInteraction(interaction, 'Chưa cài đặt `/setup-scout`.', true);
-      return this.replyInteraction(
-        interaction,
-        `🔐 **Room ID:** \`${room.roomId}\`\n🔑 **Room Secret:** \`${room.roomSecret}\`\n🏰 **Guild khóa:** ${room.boundGuild || '_Không_'}\n📢 **Kênh:** <#${room.scoutChannelId}>`,
-        true
-      );
+      if (!room) return { content: 'Chưa cài đặt `/setup-scout`.', ephemeral: true };
+      return {
+        content: `🔐 **Room ID:** \`${room.roomId}\`\n🔑 **Room Secret:** \`${room.roomSecret}\`\n🏰 **Guild khóa:** ${room.boundGuild || '_Không_'}\n📢 **Kênh:** <#${room.scoutChannelId}>`,
+        ephemeral: true
+      };
     }
 
     if (cmd === 'room-rotate') {
       const room = this.store.findRoomByDiscordGuild(guildId);
-      if (!room) return this.replyInteraction(interaction, 'Chưa cài đặt `/setup-scout`.', true);
+      if (!room) return { content: 'Chưa cài đặt `/setup-scout`.', ephemeral: true };
       const res = this.roomService.rotateSecret(room.roomId, null, guildId);
-      if (!res.ok) return this.replyInteraction(interaction, `❌ ${res.error}`, true);
-      return this.replyInteraction(
-        interaction,
-        `🔄 Đã đổi mã mới! Mã cũ đã bị vô hiệu hóa.\n🔑 **Room Secret mới:** \`${res.room.roomSecret}\``,
-        true
-      );
+      if (!res.ok) return { content: `❌ ${res.error}`, ephemeral: true };
+      return {
+        content: `🔄 Đã đổi mã mới! Mã cũ đã bị vô hiệu hóa.\n🔑 **Room Secret mới:** \`${res.room.roomSecret}\``,
+        ephemeral: true
+      };
     }
 
     if (cmd === 'vip-status') {
       const sub = this.store.getGuildSub(guildId);
       if (process.env.FREE_BOT_MODE === 'true') {
-        return this.replyInteraction(interaction, '✅ Bot Pro đang ở chế độ mở rộng miễn phí.', true);
+        return { content: '✅ Bot Pro đang ở chế độ mở rộng miễn phí.', ephemeral: true };
       }
       if (!sub || !sub.active || Number(sub.expiresAtMs || 0) <= Date.now()) {
-        return this.replyInteraction(interaction, '❌ Server này chưa có gói Bot Pro hoặc đã hết hạn.', true);
+        return { content: '❌ Server này chưa có gói Bot Pro hoặc đã hết hạn.', ephemeral: true };
       }
       const days = Math.max(1, Math.ceil((sub.expiresAtMs - Date.now()) / 86400_000));
-      return this.replyInteraction(interaction, `✅ Bot Pro còn **${days} ngày** (Hết hạn: <t:${Math.floor(sub.expiresAtMs / 1000)}:R>).`, true);
+      return { content: `✅ Bot Pro còn **${days} ngày** (Hết hạn: <t:${Math.floor(sub.expiresAtMs / 1000)}:R>).`, ephemeral: true };
     }
 
     // --- Owner-only commands ---
     if (cmd === 'admin-genkey') {
-      if (guildId !== this.ownerGuildId) return this.replyInteraction(interaction, 'Không có quyền.', true);
+      if (guildId !== this.ownerGuildId) return { content: 'Không có quyền.', ephemeral: true };
       const days = Number(this.getOption(interaction, 'days') || 30);
       const count = Number(this.getOption(interaction, 'count') || 1);
       const keys = this.authService.generateKeys({ count, days, createdBy: `discord:${interaction.member?.user?.username || 'owner'}` });
-      return this.replyInteraction(
-        interaction,
-        `🎟️ **Đã tạo ${keys.length} Key (${days} ngày):**\n` + keys.map(k => `\`${k.code}\``).join('\n'),
-        true
-      );
+      return {
+        content: `🎟️ **Đã tạo ${keys.length} Key (${days} ngày):**\n` + keys.map(k => `\`${k.code}\``).join('\n'),
+        ephemeral: true
+      };
     }
 
     if (cmd === 'admin-guild-vip') {
-      if (guildId !== this.ownerGuildId) return this.replyInteraction(interaction, 'Không có quyền.', true);
+      if (guildId !== this.ownerGuildId) return { content: 'Không có quyền.', ephemeral: true };
       const targetGuild = String(this.getOption(interaction, 'guild_id') || '').trim();
       const days = Number(this.getOption(interaction, 'days') || 30);
       const gName = String(this.getOption(interaction, 'guild_name') || targetGuild).trim();
@@ -435,8 +437,12 @@ class MultiTenantDiscordBot {
         createdAtMs: existing?.createdAtMs || Date.now()
       };
       this.store.setGuildSub(sub);
-      return this.replyInteraction(interaction, `✅ Đã cộng **+${days} ngày Bot Pro** cho Guild \`${targetGuild}\` (${gName}).`, true);
+      return {
+        content: `✅ Đã cộng **+${days} ngày Bot Pro** cho Guild \`${targetGuild}\` (${gName}).`,
+        ephemeral: true
+      };
     }
+    return null;
   }
 }
 
