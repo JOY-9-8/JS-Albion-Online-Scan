@@ -404,10 +404,10 @@ class MultiTenantDiscordBot {
         return { content: '✅ Bot Pro đang ở chế độ mở rộng miễn phí.', ephemeral: true };
       }
       if (!sub || !sub.active || Number(sub.expiresAtMs || 0) <= Date.now()) {
-        return { content: '❌ Server này chưa có gói Bot Pro hoặc đã hết hạn.', ephemeral: true };
+        return { content: `❌ Server này (\`${guildId}\`) chưa có gói Bot Pro hoặc đã hết hạn.`, ephemeral: true };
       }
       const days = Math.max(1, Math.ceil((sub.expiresAtMs - Date.now()) / 86400_000));
-      return { content: `✅ Bot Pro còn **${days} ngày** (Hết hạn: <t:${Math.floor(sub.expiresAtMs / 1000)}:R>).`, ephemeral: true };
+      return { content: `✅ Bot Pro (\`${guildId}\`) còn **${days} ngày** (Hết hạn: <t:${Math.floor(sub.expiresAtMs / 1000)}:R>).`, ephemeral: true };
     }
 
     // --- Owner-only commands ---
