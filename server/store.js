@@ -20,7 +20,8 @@ function createDefaultDb() {
     users: {},      // usernameLower -> user object
     keys: {},       // keyCode -> key object
     rooms: {},      // roomId -> room object
-    guildSubs: {}   // discordGuildId -> subscription object
+    guildSubs: {},  // discordGuildId -> subscription object
+    botGuildHashes: {} // discordGuildId -> registered command hash
   };
 }
 
@@ -44,7 +45,8 @@ class JsonStore {
         users: parsed.users || {},
         keys: parsed.keys || {},
         rooms: parsed.rooms || {},
-        guildSubs: parsed.guildSubs || {}
+        guildSubs: parsed.guildSubs || {},
+        botGuildHashes: parsed.botGuildHashes || {}
       };
       if (!this.db.meta.tokenSecret) {
         this.db.meta.tokenSecret = crypto.randomBytes(32).toString('hex');
@@ -129,6 +131,16 @@ class JsonStore {
 
   listGuildSubs() {
     return Object.values(this.db.guildSubs);
+  }
+
+  getBotGuildHash(guildId) {
+    return (this.db.botGuildHashes && this.db.botGuildHashes[String(guildId)]) || '';
+  }
+
+  setBotGuildHash(guildId, hash) {
+    if (!this.db.botGuildHashes) this.db.botGuildHashes = {};
+    this.db.botGuildHashes[String(guildId)] = hash;
+    this.save();
   }
 }
 
