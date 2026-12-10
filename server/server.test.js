@@ -241,3 +241,50 @@ test('Discord HTTP Interactions Endpoint verifies Ed25519 and replies directly t
   assert.equal(r.json.type, 4);
   assert.ok(r.json.data.content.includes('RM-'));
 });
+
+test('MoMo payment order creation and auto-webhook VIP activation', async () => {
+  const { server, store } = createTestApp();
+
+  // Admin configures MoMo phone & name
+  let r = await invokeHttp(server, 'POST', '/api/admin/payment-config', {
+    headers: { 'Content-Type': 'application/json', 'x-admin-username': 'bi0634278', 'x-admin-password': 'test-admin-pw' },
+    body: { momoPhone: '0901234567', momoName: 'NGUYEN VAN A', vip30Price: 99000 }
+  });
+  assert.equal(r.status, 200);
+  const webhookSecret = store.getPaymentConfig().webhookSecret;
+
+  // Customer registers
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/register', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'buyer1', password: 'secret123', skipDeviceBind: true }
+  });
+  assert.equal(r.status, 201);
+  const token = r.json.token;
+
+  // Customer creates VIP 30-day MoMo order
+  r = await invokeHttp(server, 'POST', '/api/payments/create-order', {
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: { planId: 'vip30' }
+  });
+  assert.equal(r.status, 201);
+  const orderCode = r.json.order.orderCode;
+  assert.equal(r.json.order.amount, 99000);
+  assert.equal(r.json.order.status, 'pending');
+
+  // Auto-webhook receives MoMo notification text -> auto-activates VIP 30 days
+  r = await invokeHttp(server, 'POST', `/api/payments/webhook?secret=${webhookSecret}`, {
+    headers: { 'Content-Type': 'application/json' },
+    body: { text: `Ban vua nhan duoc 99,000d tu NGUYEN VAN B. Noi dung: ${orderCode}`, amount: 99000 }
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.order.status, 'paid');
+
+  // Verify customer VIP is now active (>= 30 days)
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/verify', {
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: {}
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.active, true);
+  assert.ok(r.json.expiresAtMs > Date.now() + 29 * 86400_000);
+});

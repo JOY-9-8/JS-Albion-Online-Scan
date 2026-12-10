@@ -4,6 +4,7 @@ const { Readable } = require('stream');
 const { JsonStore } = require('./store');
 const { AuthService, sanitizeUserResponse } = require('./auth');
 const { RoomService } = require('./rooms');
+const { PaymentService } = require('./payments');
 const { MultiTenantDiscordBot } = require('./discord-bot');
 const { getAdminHtml } = require('./admin-html');
 const { getPortalHtml } = require('./portal-html');
@@ -109,6 +110,7 @@ function createAppServer(options = {}) {
   const store = options.store || new JsonStore();
   const authService = new AuthService(store);
   const roomService = new RoomService(store);
+  const paymentService = new PaymentService(store);
   const botRef = options.botRef || { current: null };
   const adminUsername = options.adminUsername || ADMIN_USERNAME;
   const adminPassword = options.adminPassword || ADMIN_PASSWORD;
@@ -340,6 +342,35 @@ function createAppServer(options = {}) {
       return sendJson(res, r.status, r.body);
     }
 
+    // --- MoMo Payments & Auto-Webhook ---
+    if (req.method === 'GET' && pathname === '/api/payments/plans') {
+      return sendJson(res, 200, { ok: true, ...paymentService.getPublicInfo() });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/payments/create-order') {
+      const body = await readJsonBody(req);
+      const bearerAuth = authService.authenticateRequest(req);
+      const username = bearerAuth?.user?.username || body.username || '';
+      const r = paymentService.createOrder({
+        username,
+        planId: body.planId,
+        discordGuildId: body.discordGuildId
+      });
+      return sendJson(res, r.status, r.body);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/payments/order') {
+      const r = paymentService.getOrderStatus(parsedUrl.searchParams.get('code'));
+      return sendJson(res, r.status, r.body);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/payments/webhook') {
+      const body = await readJsonBody(req);
+      const secret = req.headers['x-webhook-secret'] || parsedUrl.searchParams.get('secret') || body.secret || '';
+      const r = paymentService.handleAutoWebhook(body, secret);
+      return sendJson(res, r.status, r.body);
+    }
+
     // --- Admin API ---
     if (pathname.startsWith('/api/admin/')) {
       const suppliedUser = String(req.headers['x-admin-username'] || '');
@@ -353,6 +384,8 @@ function createAppServer(options = {}) {
         const keys = store.listKeys();
         const rooms = store.listRooms();
         const guildSubs = store.listGuildSubs();
+        const orders = store.listOrders();
+        const paymentConfig = store.getPaymentConfig();
         return sendJson(res, 200, {
           ok: true,
           stats: {
@@ -360,13 +393,37 @@ function createAppServer(options = {}) {
             activeVipUsers: users.filter(u => u.active).length,
             onlineUsers: store.listUsers().filter(u => now - Number(u.lastHeartbeatMs || 0) <= 5 * 60_000).length,
             totalRooms: rooms.length,
-            unusedKeys: keys.filter(k => !k.redeemedBy).length
+            unusedKeys: keys.filter(k => !k.redeemedBy).length,
+            pendingOrders: orders.filter(o => o.status === 'pending').length
           },
           users,
           keys,
           rooms,
-          guildSubs
+          guildSubs,
+          orders,
+          paymentConfig
         });
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/payment-config') {
+        const body = await readJsonBody(req);
+        store.setPaymentConfig({
+          momoPhone: String(body.momoPhone || '').trim(),
+          momoName: String(body.momoName || '').trim(),
+          vip30Price: Number(body.vip30Price || 99000),
+          vip90Price: Number(body.vip90Price || 249000),
+          guild30Price: Number(body.guild30Price || 199000)
+        });
+        return sendJson(res, 200, { ok: true, paymentConfig: store.getPaymentConfig() });
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/orders/approve') {
+        const body = await readJsonBody(req);
+        const r = paymentService.approveOrder(body.orderCode, 'web-admin');
+        return sendJson(res, r.status, r.body);
+      }
+      if (req.method === 'POST' && pathname === '/api/admin/orders/cancel') {
+        const body = await readJsonBody(req);
+        const r = paymentService.cancelOrder(body.orderCode);
+        return sendJson(res, r.status, r.body);
       }
       if (req.method === 'POST' && pathname === '/api/admin/keys/generate') {
         const body = await readJsonBody(req);

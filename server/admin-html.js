@@ -54,6 +54,30 @@ function getAdminHtml() {
       <div class="card"><div class="stat-num" id="stOnline">0</div><div class="stat-label">Online (5 phút qua)</div></div>
       <div class="card"><div class="stat-num" id="stRooms">0</div><div class="stat-label">Phòng Squad/Guild</div></div>
       <div class="card"><div class="stat-num" id="stKeys">0</div><div class="stat-label">Key chưa dùng</div></div>
+      <div class="card"><div class="stat-num" id="stPending">0</div><div class="stat-label">Đơn MoMo chờ duyệt</div></div>
+    </div>
+
+    <div class="card">
+      <h2>💳 Cấu hình Thanh toán MoMo &amp; Giá gói</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="momoPhone" placeholder="SĐT ví MoMo nhận tiền" />
+        <input type="text" id="momoName" placeholder="Tên chủ ví MoMo" />
+        <input type="number" id="vip30Price" placeholder="Giá VIP 30d" style="width:120px" />
+        <input type="number" id="vip90Price" placeholder="Giá VIP 90d" style="width:120px" />
+        <input type="number" id="guild30Price" placeholder="Giá Bot Pro 30d" style="width:130px" />
+        <button class="gold" onclick="savePaymentConfig()">💾 Lưu cấu hình MoMo</button>
+      </div>
+      <div style="font-size:12px;color:var(--muted)">
+        Auto-Webhook URL (SePay / Casso / App đọc thông báo MoMo): <code id="webhookUrlOut" style="color:var(--green)">-</code>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🧾 Đơn hàng MoMo</h2>
+      <table>
+        <thead><tr><th>Mã đơn</th><th>Tài khoản / Guild</th><th>Gói</th><th>Số tiền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <tbody id="ordersTbody"></tbody>
+      </table>
     </div>
 
     <div class="card">
@@ -153,9 +177,59 @@ async function refreshAll() {
   document.getElementById('stOnline').textContent = cachedData.stats.onlineUsers;
   document.getElementById('stRooms').textContent = cachedData.stats.totalRooms;
   document.getElementById('stKeys').textContent = cachedData.stats.unusedKeys;
+  document.getElementById('stPending').textContent = cachedData.stats.pendingOrders || 0;
+  const pc = cachedData.paymentConfig || {};
+  document.getElementById('momoPhone').value = pc.momoPhone || '';
+  document.getElementById('momoName').value = pc.momoName || '';
+  document.getElementById('vip30Price').value = pc.vip30Price || 99000;
+  document.getElementById('vip90Price').value = pc.vip90Price || 249000;
+  document.getElementById('guild30Price').value = pc.guild30Price || 199000;
+  document.getElementById('webhookUrlOut').textContent = location.origin + '/api/payments/webhook?secret=' + (pc.webhookSecret || '');
+  renderOrders();
   renderUsers();
   renderGuilds();
   renderRooms();
+}
+
+function renderOrders() {
+  const tbody = document.getElementById('ordersTbody');
+  tbody.innerHTML = '';
+  (cachedData.orders || []).slice(0, 30).forEach(o => {
+    const badge = o.status === 'paid'
+      ? '<span class="badge badge-ok">ĐÃ THANH TOÁN</span>'
+      : o.status === 'cancelled'
+        ? '<span class="badge badge-bad">ĐÃ HỦY</span>'
+        : '<span class="badge" style="background:rgba(245,158,11,.15);color:var(--gold)">CHỜ DUYỆT</span>';
+    const target = o.type === 'guild' ? ('Guild: ' + o.discordGuildId) : o.username;
+    const actions = o.status === 'pending'
+      ? \`<button class="green" onclick="approveOrder('\${o.orderCode}')">Duyệt (+VIP)</button> <button class="red" onclick="cancelOrder('\${o.orderCode}')">Hủy</button>\`
+      : (o.approvedBy || '-');
+    const tr = document.createElement('tr');
+    tr.innerHTML = \`<td><code>\${o.orderCode}</code></td><td><b>\${target}</b></td><td>\${o.planName}</td><td>\${Number(o.amount).toLocaleString('vi-VN')}đ</td><td>\${badge}</td><td class="row">\${actions}</td>\`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function savePaymentConfig() {
+  await api('/api/admin/payment-config', 'POST', {
+    momoPhone: document.getElementById('momoPhone').value.trim(),
+    momoName: document.getElementById('momoName').value.trim(),
+    vip30Price: Number(document.getElementById('vip30Price').value || 99000),
+    vip90Price: Number(document.getElementById('vip90Price').value || 249000),
+    guild30Price: Number(document.getElementById('guild30Price').value || 199000)
+  });
+  alert('Đã lưu cấu hình MoMo!');
+  await refreshAll();
+}
+
+async function approveOrder(orderCode) {
+  await api('/api/admin/orders/approve', 'POST', { orderCode });
+  await refreshAll();
+}
+
+async function cancelOrder(orderCode) {
+  await api('/api/admin/orders/cancel', 'POST', { orderCode });
+  await refreshAll();
 }
 
 function renderUsers() {

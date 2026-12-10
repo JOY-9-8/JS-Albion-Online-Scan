@@ -21,7 +21,16 @@ function createDefaultDb() {
     keys: {},       // keyCode -> key object
     rooms: {},      // roomId -> room object
     guildSubs: {},  // discordGuildId -> subscription object
-    botGuildHashes: {} // discordGuildId -> registered command hash
+    botGuildHashes: {}, // discordGuildId -> registered command hash
+    orders: {},     // orderCode -> payment order object
+    paymentConfig: {
+      momoPhone: process.env.MOMO_PHONE || '',
+      momoName: process.env.MOMO_NAME || '',
+      vip30Price: Number(process.env.VIP30_PRICE || 99000),
+      vip90Price: Number(process.env.VIP90_PRICE || 249000),
+      guild30Price: Number(process.env.GUILD30_PRICE || 199000),
+      webhookSecret: process.env.PAYMENT_WEBHOOK_SECRET || crypto.randomBytes(12).toString('hex')
+    }
   };
 }
 
@@ -77,7 +86,7 @@ class JsonStore {
   async flushToSupabase() {
     if (!this.hasSupabase()) return;
     try {
-      const rows = ['meta', 'users', 'keys', 'rooms', 'guildSubs', 'botGuildHashes'].map(id => ({
+      const rows = ['meta', 'users', 'keys', 'rooms', 'guildSubs', 'botGuildHashes', 'orders', 'paymentConfig'].map(id => ({
         id,
         data: this.db[id] || {},
         updated_at: new Date().toISOString()
@@ -131,7 +140,12 @@ class JsonStore {
         keys: parsed.keys || {},
         rooms: parsed.rooms || {},
         guildSubs: parsed.guildSubs || {},
-        botGuildHashes: parsed.botGuildHashes || {}
+        botGuildHashes: parsed.botGuildHashes || {},
+        orders: parsed.orders || {},
+        paymentConfig: {
+          ...createDefaultDb().paymentConfig,
+          ...(parsed.paymentConfig || {})
+        }
       };
       if (!this.db.meta.tokenSecret) {
         this.db.meta.tokenSecret = crypto.randomBytes(32).toString('hex');
@@ -224,6 +238,31 @@ class JsonStore {
     if (!this.db.botGuildHashes) this.db.botGuildHashes = {};
     this.db.botGuildHashes[String(guildId)] = hash;
     this.save();
+  }
+
+  // --- Payment Orders & MoMo Config ---
+  getPaymentConfig() {
+    return this.db.paymentConfig || createDefaultDb().paymentConfig;
+  }
+
+  setPaymentConfig(cfg) {
+    this.db.paymentConfig = { ...this.getPaymentConfig(), ...cfg };
+    this.save();
+  }
+
+  getOrder(orderCode) {
+    if (!orderCode) return null;
+    return (this.db.orders && this.db.orders[String(orderCode).trim().toUpperCase()]) || null;
+  }
+
+  setOrder(order) {
+    if (!this.db.orders) this.db.orders = {};
+    this.db.orders[order.orderCode] = order;
+    this.save();
+  }
+
+  listOrders() {
+    return Object.values(this.db.orders || {}).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
   }
 }
 
