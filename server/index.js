@@ -71,6 +71,7 @@ function createAppServer(options = {}) {
   const store = options.store || new JsonStore();
   const authService = new AuthService(store);
   const roomService = new RoomService(store);
+  const botRef = options.botRef || { current: null };
   const adminUsername = options.adminUsername || ADMIN_USERNAME;
   const adminPassword = options.adminPassword || ADMIN_PASSWORD;
 
@@ -92,7 +93,8 @@ function createAppServer(options = {}) {
       return sendJson(res, 200, {
         status: 'ok',
         service: 'JS-Albion-Online-Scan-Server',
-        uptimeSeconds: Math.floor(process.uptime())
+        uptimeSeconds: Math.floor(process.uptime()),
+        discordBot: botRef.current ? botRef.current.getStatus() : { configured: Boolean(process.env.DISCORD_BOT_TOKEN), connected: false }
       });
     }
 
@@ -355,8 +357,10 @@ function createAppServer(options = {}) {
 }
 
 function startServer() {
-  const { server, store, authService, roomService } = createAppServer();
+  const botRef = { current: null };
+  const { server, store, authService, roomService } = createAppServer({ botRef });
   const bot = new MultiTenantDiscordBot({ store, authService, roomService });
+  botRef.current = bot;
   bot.start().catch(() => {});
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`🌐 JS-Albion-Online-Scan Server listening on ${PORT}`);

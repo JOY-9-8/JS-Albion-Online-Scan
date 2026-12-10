@@ -86,6 +86,18 @@ class MultiTenantDiscordBot {
     this.ws = null;
     this.heartbeatTimer = null;
     this.seq = null;
+    this.connected = false;
+    this.botTag = '';
+    this.lastError = '';
+  }
+
+  getStatus() {
+    return {
+      configured: Boolean(this.token),
+      connected: this.connected,
+      botTag: this.botTag,
+      lastError: this.lastError
+    };
   }
 
   async start() {
@@ -93,11 +105,13 @@ class MultiTenantDiscordBot {
       console.log('[DiscordBot] DISCORD_BOT_TOKEN chưa cấu hình -> Bỏ qua Gateway Bot (vẫn hỗ trợ Webhook).');
       return;
     }
+    // Always connect Gateway first so the bot comes Online even if command registration warns
+    this.connectGateway();
     try {
       await this.registerCommands();
-      this.connectGateway();
     } catch (err) {
-      console.error('[DiscordBot] Lỗi khởi động:', err.message);
+      this.lastError = err.message;
+      console.error('[DiscordBot] Lỗi đăng ký lệnh:', err.message);
     }
   }
 
@@ -133,16 +147,22 @@ class MultiTenantDiscordBot {
 
     // 2. Owner-only commands scoped strictly to OWNER_DISCORD_GUILD_ID
     if (this.ownerGuildId) {
-      await this.apiFetch(`/applications/${this.appId}/guilds/${this.ownerGuildId}/commands`, {
-        method: 'PUT',
-        body: JSON.stringify(OWNER_ADMIN_COMMANDS)
-      });
-      console.log(`[DiscordBot] Đã đăng ký ${OWNER_ADMIN_COMMANDS.length} Owner Commands riêng tại Guild ${this.ownerGuildId}.`);
+      try {
+        await this.apiFetch(`/applications/${this.appId}/guilds/${this.ownerGuildId}/commands`, {
+          method: 'PUT',
+          body: JSON.stringify(OWNER_ADMIN_COMMANDS)
+        });
+        console.log(`[DiscordBot] Đã đăng ký ${OWNER_ADMIN_COMMANDS.length} Owner Commands riêng tại Guild ${this.ownerGuildId}.`);
+      } catch (err) {
+        this.lastError = `Owner guild commands: ${err.message}`;
+        console.warn(`[DiscordBot] Không đăng ký được Owner Commands tại Guild ${this.ownerGuildId} (hãy chắc chắn đã mời Bot vào server này):`, err.message);
+      }
     }
   }
 
   connectGateway() {
     if (typeof WebSocket === 'undefined') {
+      this.lastError = 'Missing global WebSocket';
       console.warn('[DiscordBot] Node runtime thiếu WebSocket toàn cục.');
       return;
     }
@@ -168,18 +188,38 @@ class MultiTenantDiscordBot {
             d: {
               token: this.token,
               intents: 1 << 0, // GUILDS only (slash commands don't need message content)
-              properties: { os: process.platform, browser: 'js-albion-scan', device: 'js-albion-scan' }
+              properties: { os: process.platform, browser: 'js-albion-scan', device: 'js-albion-scan' },
+              presence: {
+                status: 'online',
+                afk: false,
+                activities: [{ name: 'JS Albion Scan', type: 0 }]
+              }
             }
           }));
+        } else if (msg.op === 0 && msg.t === 'READY') {
+          this.connected = true;
+          this.lastError = '';
+          const u = msg.d?.user;
+          this.botTag = u ? `${u.username}#${u.discriminator || '0'}` : 'online';
+          console.log(`[DiscordBot] READY! Đã online với tên ${this.botTag}`);
         } else if (msg.op === 0 && msg.t === 'INTERACTION_CREATE') {
           await this.handleInteraction(msg.d);
         }
       } catch (err) {
+        this.lastError = err.message;
         console.error('[DiscordBot] Gateway message error:', err.message);
       }
     });
 
-    ws.addEventListener('close', () => {
+    ws.addEventListener('error', err => {
+      this.lastError = err?.message || 'WebSocket error';
+      console.error('[DiscordBot] WebSocket error:', this.lastError);
+    });
+
+    ws.addEventListener('close', evt => {
+      this.connected = false;
+      this.lastError = `Gateway closed (${evt.code}${evt.reason ? ': ' + evt.reason : ''})`;
+      console.warn('[DiscordBot]', this.lastError);
       clearInterval(this.heartbeatTimer);
       setTimeout(() => this.connectGateway(), 5000);
     });
