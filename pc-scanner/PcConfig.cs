@@ -24,6 +24,7 @@ public sealed class PcConfig
     public string RoomId { get; set; } = "";
     public string RoomSecret { get; set; } = "";
     public bool SendInspectToDiscord { get; set; } = true;
+    public bool MessengerNotifyMode { get; set; } = true;
     public int MinIpFilter { get; set; } = 0;
     public long MinSilverFilter { get; set; } = 0;
     public bool IgnoreSameGuild { get; set; } = true;
