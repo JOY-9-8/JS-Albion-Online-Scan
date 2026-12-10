@@ -231,6 +231,7 @@ object SessionTracker {
     @Volatile var selfGuild: String = ""
     @Volatile var selfAlliance: String = ""
     @Volatile var checkBotEnabled: Boolean = false
+    @Volatile var onInspectMessengerAlert: ((String, String, List<String>) -> Unit)? = null
     @Volatile var squadRoomId: String = ""
     @Volatile var squadRoomSecret: String = ""
     @Volatile var minIpFilter: Int = 0
@@ -416,6 +417,12 @@ object SessionTracker {
                     lastQuickCheckCreatedAtMs = newestCreated
                     if (picked != null && picked.playerName.isNotBlank()) {
                         quickCheckAlert = picked
+                        val guildTag = if (picked.guildName.isNotBlank()) " [${picked.guildName}]" else ""
+                        onInspectMessengerAlert?.invoke(
+                            "JS TOOL · ${picked.playerName}$guildTag",
+                            "⚔️ ${picked.itemPower} IP · ${picked.zoneName}",
+                            picked.equipmentUniqueNames
+                        )
                         ScanStats.notifyListeners()
                     }
                 }
@@ -1472,6 +1479,14 @@ object SessionTracker {
         }
         val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
         ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")
+        if (finalIp > 0 || finalEquip.isNotEmpty()) {
+            val gTag = if (guildName.isNotBlank()) " [$guildName]" else ""
+            onInspectMessengerAlert?.invoke(
+                "JS TOOL · $playerName$gTag",
+                "⚔️ ${finalIp} IP · 💰 ${newEntry.getEstimatedGearValue()}",
+                finalEquip
+            )
+        }
         ScanStats.notifyListeners()
 
         if (checkBotEnabled && (finalIp > 0 || finalEst > 0L)) {

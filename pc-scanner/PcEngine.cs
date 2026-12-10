@@ -210,7 +210,7 @@ public sealed class PcEngine
     private long _minSilverFilter;
     private bool _ignoreSameGuild = true;
 
-    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild)
+    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild, bool sendDiscord = true)
     {
         lock (_lock)
         {
@@ -220,7 +220,7 @@ public sealed class PcEngine
             _minIpFilter = Math.Max(0, minIp);
             _minSilverFilter = Math.Max(0, minSilver);
             _ignoreSameGuild = ignoreSameGuild;
-            _checkBotEnabled = _roomId.Length > 0 && _roomSecret.Length > 0;
+            _checkBotEnabled = sendDiscord && _roomId.Length > 0 && _roomSecret.Length > 0;
         }
     }
     private const string ApiKey = "0634278";

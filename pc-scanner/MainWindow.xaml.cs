@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,9 +16,9 @@ namespace JSAlbionPcScanner;
 
 public partial class MainWindow : Window
 {
+    private const string SbiForumUrl = "https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/";
     private readonly PcConfig _cfg;
     private readonly PcEngine _engine;
-    private MiniOverlayWindow? _overlay;
     private readonly List<ILiveDevice> _openDevices = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly DispatcherTimer _uiTimer;
@@ -32,23 +33,20 @@ public partial class MainWindow : Window
         _cfg = PcConfig.Load();
         _engine = new PcEngine();
         _engine.Initialize();
-        _engine.UpdateRoomSettings(_cfg.ServerUrl, _cfg.RoomId, _cfg.RoomSecret, _cfg.MinIpFilter, _cfg.MinSilverFilter, _cfg.IgnoreSameGuild);
-
-        _overlay = new MiniOverlayWindow(_cfg);
-        _overlay.LockChanged += locked =>
-        {
-            _suppressUiEvents = true;
-            ChkOverlayLock.IsChecked = locked;
-            _suppressUiEvents = false;
-        };
+        _engine.UpdateRoomSettings(
+            _cfg.ServerUrl,
+            _cfg.RoomId,
+            _cfg.RoomSecret,
+            _cfg.MinIpFilter,
+            _cfg.MinSilverFilter,
+            _cfg.IgnoreSameGuild,
+            _cfg.SendInspectToDiscord);
 
         LoadConfigToUi();
         ApplyLanguage();
         StartPacketCapture();
         _ = HotspotHttpServer.RunHttpServerAsync(_engine, _cts.Token);
         _ = VerifyAuthOnStartAsync();
-
-        if (_cfg.OverlayVisible) _overlay.Show();
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _uiTimer.Tick += (_, _) => RefreshLiveUi();
@@ -64,13 +62,8 @@ public partial class MainWindow : Window
         TxtMinIp.Text = _cfg.MinIpFilter.ToString();
         TxtMinSilver.Text = _cfg.MinSilverFilter.ToString();
         ChkIgnoreSameGuild.IsChecked = _cfg.IgnoreSameGuild;
-        ChkOverlayVisible.IsChecked = _cfg.OverlayVisible;
         ChkMessengerMode.IsChecked = _cfg.MessengerNotifyMode;
-        ChkOverlayLock.IsChecked = _cfg.OverlayClickThrough;
-        SldOpacity.Value = Math.Clamp(_cfg.OverlayOpacity, 0.35, 1.0);
-        SldOverlayWidth.Value = Math.Clamp(_cfg.OverlayWidth, 240, 720);
-        SldOverlayHeight.Value = Math.Clamp(_cfg.OverlayHeight, 180, 650);
-        UpdateSizeLabels();
+        ChkSendDiscord.IsChecked = _cfg.SendInspectToDiscord;
 
         foreach (ComboBoxItem item in CmbLanguage.Items)
         {
@@ -90,26 +83,39 @@ public partial class MainWindow : Window
         TxtAppTitle.Text = PcI18n.T(l, "app_title");
         LblLanguage.Text = PcI18n.T(l, "language") + ":";
         BtnUpdate.Content = PcI18n.T(l, "check_update");
+        BtnTabDashboard.Content = "📊 " + PcI18n.T(l, "tab_dashboard");
+        BtnTabGuide.Content = "📖 " + PcI18n.T(l, "tab_guide");
         LblVipTitle.Text = PcI18n.T(l, "vip_status");
         BtnLogin.Content = PcI18n.T(l, "login");
         BtnRegister.Content = PcI18n.T(l, "register");
         BtnLogout.Content = PcI18n.T(l, "logout");
         BtnRedeemKey.Content = PcI18n.T(l, "redeem_key");
         BtnInstallNpcap.Content = PcI18n.T(l, "install_npcap");
-        ChkOverlayVisible.Content = PcI18n.T(l, "overlay_toggle");
-        ChkOverlayLock.Content = PcI18n.T(l, "overlay_lock");
-        BtnResetOverlayPos.Content = PcI18n.T(l, "overlay_reset");
+        ChkSendDiscord.Content = PcI18n.T(l, "send_discord_toggle");
+        BtnTestMessenger.Content = "🔔 " + PcI18n.T(l, "test_messenger");
         LblRoomTitle.Text = PcI18n.T(l, "room_title");
         BtnSaveSettings.Content = PcI18n.T(l, "save_settings");
-        UpdateSizeLabels();
-        _overlay?.ApplyLanguage();
+        TxtGuideBody.Text = PcI18n.T(l, "guide_text");
     }
 
-    private void UpdateSizeLabels()
+    private void BtnTab_Click(object sender, RoutedEventArgs e)
     {
-        string l = _cfg.Language;
-        LblOverlayWidth.Text = $"{PcI18n.T(l, "width_label")}: {(int)Math.Round(_cfg.OverlayWidth)}px";
-        LblOverlayHeight.Text = $"{PcI18n.T(l, "height_label")}: {(int)Math.Round(_cfg.OverlayHeight)}px";
+        if (sender is not Button btn || !int.TryParse(btn.Tag?.ToString(), out int idx)) return;
+        PanelDashboard.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PanelGuide.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+        var goldBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D4AF37"));
+        var darkFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#090D16"));
+        var normalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E293B"));
+        var lightFg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+        BtnTabDashboard.Background = idx == 0 ? goldBg : normalBg;
+        BtnTabDashboard.Foreground = idx == 0 ? darkFg : lightFg;
+        BtnTabGuide.Background = idx == 1 ? goldBg : normalBg;
+        BtnTabGuide.Foreground = idx == 1 ? darkFg : lightFg;
+    }
+
+    private void BtnOpenForum_Click(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo(SbiForumUrl) { UseShellExecute = true }); } catch { }
     }
 
     private void StartPacketCapture()
@@ -178,9 +184,9 @@ public partial class MainWindow : Window
         var snap = _engine.BuildSnapshot();
         string nic = string.IsNullOrEmpty(_activeNicName) ? $"{_openDevices.Count} NICs" : _activeNicName;
         TxtCaptureInfo.Text = $"Packets: {snap.PacketsScanned:N0} · NIC: {nic}";
-        TxtSubStatus.Text = $"v{AutoUpdater.CurrentVersion} · {snap.CurrentCity}";
+        TxtSubStatus.Text = $"v{AutoUpdater.CurrentVersion}";
+        TxtLiveStats.Text = $"⭐ Fame: {snap.RedFame:N0} ({snap.FamePerHour:N0}/h) · ⛏️ Gather: {snap.GatherCount:N0} · 🎣 Fishing: {snap.FishingCount:N0} · 💰 Silver: {snap.SilverGained:N0}";
         TxtLiveLog.Text = snap.LastLog;
-        if (_overlay != null && _overlay.IsVisible) _overlay.RenderSnapshot(snap);
 
         if (_cfg.MessengerNotifyMode)
         {
@@ -192,12 +198,11 @@ public partial class MainWindow : Window
                 {
                     _lastToastKey = key;
                     string guild = string.IsNullOrWhiteSpace(qa.GuildName) ? "" : $" [{qa.GuildName}]";
-                    string eq = qa.EquipmentUniqueNames.Count > 0 ? string.Join(", ", qa.EquipmentUniqueNames.Take(4)) : "-";
                     MessengerToastWindow.ShowToast(
                         $"JS TOOL · Scout ({qa.Reporter})",
                         $"{qa.PlayerName}{guild}",
                         $"⚔️ {qa.ItemPower} IP · 💰 ~{qa.EstValue:N0} · {qa.ZoneName}",
-                        eq);
+                        qa.EquipmentUniqueNames);
                 }
             }
             else if (snap.CheckLog.Count > 0)
@@ -208,12 +213,11 @@ public partial class MainWindow : Window
                 {
                     _lastToastKey = key;
                     string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
-                    string eq = c.EquipmentUniqueNames.Count > 0 ? string.Join(", ", c.EquipmentUniqueNames.Take(4)) : "-";
                     MessengerToastWindow.ShowToast(
                         "JS TOOL · Inspect",
                         $"{c.PlayerName}{guild}",
                         $"⚔️ {c.ItemPower} IP · 💰 ~{c.EstimatedGearValue:N0}",
-                        eq);
+                        c.EquipmentUniqueNames);
                 }
             }
         }
@@ -230,13 +234,13 @@ public partial class MainWindow : Window
     {
         if (res.Ok)
         {
-            TxtVipBadge.Text = res.Active ? $"✅ VIP: {res.RemainingText} ({res.Devices.Count}/2)" : $"⚠️ Hết hạn ({res.Devices.Count}/2)";
+            TxtVipBadge.Text = res.Active ? $"✅ VIP: {res.RemainingText} ({res.Devices.Count}/2)" : $"⚠️ Expired ({res.Devices.Count}/2)";
             TxtVipBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(res.Active ? "#10B981" : "#F59E0B"));
             BtnLogout.Visibility = Visibility.Visible;
         }
         else
         {
-            TxtVipBadge.Text = string.IsNullOrWhiteSpace(res.Error) ? "Chưa đăng nhập" : res.Error;
+            TxtVipBadge.Text = string.IsNullOrWhiteSpace(res.Error) ? "Not logged in" : res.Error;
             TxtVipBadge.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
         }
     }
@@ -248,8 +252,8 @@ public partial class MainWindow : Window
         {
             var first = res.Devices[0];
             var confirm = MessageBox.Show(
-                $"{res.Error}\n\nGỡ thiết bị cũ: {first.DeviceName} ({first.Platform}) và đăng nhập máy này?",
-                "Giới hạn 2 thiết bị", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                $"{res.Error}\n\nUnlink old device: {first.DeviceName} ({first.Platform})?",
+                "Device Limit (Max 2)", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (confirm == MessageBoxResult.Yes)
             {
                 await PcAuthClient.UnlinkDeviceAsync(_cfg, TxtUser.Text, TxtPass.Password, first.DeviceId);
@@ -269,7 +273,7 @@ public partial class MainWindow : Window
     {
         _cfg.Token = "";
         _cfg.Save();
-        TxtVipBadge.Text = "Đã đăng xuất";
+        TxtVipBadge.Text = "Logged out";
         BtnLogout.Visibility = Visibility.Collapsed;
     }
 
@@ -282,14 +286,6 @@ public partial class MainWindow : Window
 
     private void BtnInstallNpcap_Click(object sender, RoutedEventArgs e) => NpcapHelper.OpenNpcapDownload();
 
-    private void ChkOverlay_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || _overlay == null) return;
-        _cfg.OverlayVisible = ChkOverlayVisible.IsChecked == true;
-        _cfg.Save();
-        if (_cfg.OverlayVisible) _overlay.Show(); else _overlay.Hide();
-    }
-
     private void ChkMessenger_Changed(object sender, RoutedEventArgs e)
     {
         if (_suppressUiEvents) return;
@@ -297,58 +293,24 @@ public partial class MainWindow : Window
         _cfg.Save();
     }
 
+    private void ChkSendDiscord_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents) return;
+        _cfg.SendInspectToDiscord = ChkSendDiscord.IsChecked == true;
+        _cfg.Save();
+        _engine.UpdateRoomSettings(
+            _cfg.ServerUrl, _cfg.RoomId, _cfg.RoomSecret,
+            _cfg.MinIpFilter, _cfg.MinSilverFilter, _cfg.IgnoreSameGuild,
+            _cfg.SendInspectToDiscord);
+    }
+
     private void BtnTestMessenger_Click(object sender, RoutedEventArgs e)
     {
         MessengerToastWindow.ShowToast(
             "JS TOOL · Scout",
             "EnemyGanker [Guild B]",
-            "⚔️ 1,480 IP · 💰 ~2,850,000 · Morgana's Rest (N)",
-            "T8_MAIN_DAGGER, T8_HEAD_LEATHER, T8_ARMOR_PLATE");
-    }
-
-    private void ChkLock_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_suppressUiEvents || _overlay == null) return;
-        _overlay.SetClickThrough(ChkOverlayLock.IsChecked == true);
-        _cfg.Save();
-    }
-
-    private void SldOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_suppressUiEvents || _overlay == null) return;
-        _cfg.OverlayOpacity = e.NewValue;
-        _overlay.Opacity = e.NewValue;
-        _cfg.Save();
-    }
-
-    private void SldOverlaySize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_suppressUiEvents || _overlay == null) return;
-        _cfg.OverlayWidth = Math.Clamp(SldOverlayWidth.Value, 240, 720);
-        _cfg.OverlayHeight = Math.Clamp(SldOverlayHeight.Value, 180, 650);
-        _overlay.Width = _cfg.OverlayWidth;
-        _overlay.Height = _cfg.OverlayHeight;
-        UpdateSizeLabels();
-        _cfg.Save();
-    }
-
-    private void BtnResetOverlayPos_Click(object sender, RoutedEventArgs e)
-    {
-        if (_overlay == null) return;
-        _cfg.OverlayX = 24;
-        _cfg.OverlayY = 24;
-        _cfg.OverlayWidth = 340;
-        _cfg.OverlayHeight = 270;
-        _overlay.Left = 24;
-        _overlay.Top = 24;
-        _overlay.Width = 340;
-        _overlay.Height = 270;
-        _suppressUiEvents = true;
-        SldOverlayWidth.Value = 340;
-        SldOverlayHeight.Value = 270;
-        _suppressUiEvents = false;
-        UpdateSizeLabels();
-        _cfg.Save();
+            "⚔️ 1,480 IP · 💰 ~2,850,000 · Morgana's Rest",
+            new[] { "T8_MAIN_DAGGER", "T8_OFF_TORCH", "T8_HEAD_LEATHER_HELL", "T8_ARMOR_PLATE_SET3", "T8_SHOES_CLOTH_ROYAL", "T8_CAPEITEM_FW_MARTLOCK" });
     }
 
     private void BtnSaveSettings_Click(object sender, RoutedEventArgs e)
@@ -358,8 +320,12 @@ public partial class MainWindow : Window
         _cfg.MinIpFilter = int.TryParse(TxtMinIp.Text, out var mip) ? Math.Max(0, mip) : 0;
         _cfg.MinSilverFilter = long.TryParse(TxtMinSilver.Text, out var ms) ? Math.Max(0, ms) : 0;
         _cfg.IgnoreSameGuild = ChkIgnoreSameGuild.IsChecked == true;
+        _cfg.SendInspectToDiscord = ChkSendDiscord.IsChecked == true;
         _cfg.Save();
-        _engine.UpdateRoomSettings(_cfg.ServerUrl, _cfg.RoomId, _cfg.RoomSecret, _cfg.MinIpFilter, _cfg.MinSilverFilter, _cfg.IgnoreSameGuild);
+        _engine.UpdateRoomSettings(
+            _cfg.ServerUrl, _cfg.RoomId, _cfg.RoomSecret,
+            _cfg.MinIpFilter, _cfg.MinSilverFilter, _cfg.IgnoreSameGuild,
+            _cfg.SendInspectToDiscord);
         MessageBox.Show("OK", PcI18n.T(_cfg.Language, "save_settings"));
     }
 
@@ -398,7 +364,6 @@ public partial class MainWindow : Window
     {
         _cts.Cancel();
         _uiTimer.Stop();
-        _overlay?.Close();
         foreach (var dev in _openDevices)
         {
             try { dev.StopCapture(); dev.Close(); } catch { }

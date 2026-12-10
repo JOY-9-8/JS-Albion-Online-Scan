@@ -16,6 +16,7 @@ object OverlayPrefs {
     private const val KEY_MIN_IP = "filter_min_ip"
     private const val KEY_MIN_SILVER = "filter_min_silver"
     private const val KEY_IGNORE_SAME_GUILD = "filter_ignore_same_guild"
+    private const val KEY_DISCORD_INSPECT = "discord_inspect_enabled"
 
     fun getScale(context: Context): Float {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -57,13 +58,13 @@ object OverlayPrefs {
 
     fun getLanguage(context: Context): String {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LANG, "vi") ?: "vi"
+            .getString(KEY_LANG, "en") ?: "en"
     }
 
     fun setLanguage(context: Context, lang: String) {
         val norm = when (lang.lowercase()) {
             "en", "zh", "vi" -> lang.lowercase()
-            else -> "vi"
+            else -> "en"
         }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -107,5 +108,13 @@ object OverlayPrefs {
     fun setIgnoreSameGuild(context: Context, ignore: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_IGNORE_SAME_GUILD, ignore).apply()
+    }
+
+    fun isDiscordInspectEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_DISCORD_INSPECT, true)
+
+    fun setDiscordInspectEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_DISCORD_INSPECT, enabled).apply()
     }
 }

@@ -31,6 +31,8 @@ import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.AuthManager
 import com.tnc.jsalbionscan.net.OtaUpdater
+import com.tnc.jsalbionscan.ui.AppStrings
+import com.tnc.jsalbionscan.ui.OverlayPrefs
 import com.tnc.jsalbionscan.vpn.AlbionVpnService
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -70,6 +72,33 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPrevDay: TextView
     private lateinit var btnNextDay: TextView
     private lateinit var historyItemsContainer: LinearLayout
+
+    // New Language / Nav / Settings / Guide views
+    private lateinit var btnLoginLangEn: TextView
+    private lateinit var btnLoginLangVi: TextView
+    private lateinit var btnLoginLangZh: TextView
+    private lateinit var btnNavHome: TextView
+    private lateinit var btnNavSettings: TextView
+    private lateinit var btnNavGuide: TextView
+    private lateinit var layoutHomePanel: LinearLayout
+    private lateinit var layoutSettingsPanel: LinearLayout
+    private lateinit var layoutGuidePanel: LinearLayout
+    private lateinit var txtSettingsAccount: TextView
+    private lateinit var edtSetVipKey: EditText
+    private lateinit var btnSetRedeemKey: TextView
+    private lateinit var btnSetBuyMoMo: TextView
+    private lateinit var edtSetNewPass: EditText
+    private lateinit var btnSetChangePass: TextView
+    private lateinit var chkSetDiscordInspect: CheckBox
+    private lateinit var edtSetRoomId: EditText
+    private lateinit var edtSetRoomSecret: EditText
+    private lateinit var edtSetMinIp: EditText
+    private lateinit var btnSetLangEn: TextView
+    private lateinit var btnSetLangVi: TextView
+    private lateinit var btnSetLangZh: TextView
+    private lateinit var btnSetSaveApp: TextView
+    private lateinit var txtGuideBody: TextView
+    private lateinit var btnOpenSbiForum: TextView
 
     private val numFmt = NumberFormat.getNumberInstance(Locale.US)
     private var selectedHistoryIndex = 0
@@ -125,6 +154,34 @@ class MainActivity : AppCompatActivity() {
         btnNextDay = findViewById(R.id.btnNextDay)
         historyItemsContainer = findViewById(R.id.historyItemsContainer)
 
+        btnLoginLangEn = findViewById(R.id.btnLoginLangEn)
+        btnLoginLangVi = findViewById(R.id.btnLoginLangVi)
+        btnLoginLangZh = findViewById(R.id.btnLoginLangZh)
+        btnNavHome = findViewById(R.id.btnNavHome)
+        btnNavSettings = findViewById(R.id.btnNavSettings)
+        btnNavGuide = findViewById(R.id.btnNavGuide)
+        layoutHomePanel = findViewById(R.id.layoutHomePanel)
+        layoutSettingsPanel = findViewById(R.id.layoutSettingsPanel)
+        layoutGuidePanel = findViewById(R.id.layoutGuidePanel)
+        txtSettingsAccount = findViewById(R.id.txtSettingsAccount)
+        edtSetVipKey = findViewById(R.id.edtSetVipKey)
+        btnSetRedeemKey = findViewById(R.id.btnSetRedeemKey)
+        btnSetBuyMoMo = findViewById(R.id.btnSetBuyMoMo)
+        edtSetNewPass = findViewById(R.id.edtSetNewPass)
+        btnSetChangePass = findViewById(R.id.btnSetChangePass)
+        chkSetDiscordInspect = findViewById(R.id.chkSetDiscordInspect)
+        edtSetRoomId = findViewById(R.id.edtSetRoomId)
+        edtSetRoomSecret = findViewById(R.id.edtSetRoomSecret)
+        edtSetMinIp = findViewById(R.id.edtSetMinIp)
+        btnSetLangEn = findViewById(R.id.btnSetLangEn)
+        btnSetLangVi = findViewById(R.id.btnSetLangVi)
+        btnSetLangZh = findViewById(R.id.btnSetLangZh)
+        btnSetSaveApp = findViewById(R.id.btnSetSaveApp)
+        txtGuideBody = findViewById(R.id.txtGuideBody)
+        btnOpenSbiForum = findViewById(R.id.btnOpenSbiForum)
+
+        setupNewPanelsAndLanguage()
+
         AuthManager.init(this)
         val (rem, savedUser, savedPass) = AuthManager.getRememberedCredentials(this)
         chkRememberMe.isChecked = rem
@@ -171,14 +228,9 @@ class MainActivity : AppCompatActivity() {
                 startService(stopIntent)
             } else {
                 if (!AuthManager.isSubscriptionActive()) {
-                    val msg = "⏳ Tài khoản đã hết hạn hoặc bị khóa. Vui lòng liên hệ Admin."
+                    val msg = "⏳ Account expired or locked. Please renew VIP."
                     ScanStats.log(msg)
                     Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                if (!Settings.canDrawOverlays(this)) {
-                    ScanStats.log("Hãy bật quyền 'Hiển thị trên ứng dụng khác' rồi bấm lại BẮT ĐẦU QUÉT!")
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     return@setOnClickListener
                 }
                 val prepareIntent = VpnService.prepare(this)
@@ -215,6 +267,130 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ScanStats.removeListener(statsListener)
         super.onDestroy()
+    }
+
+    private fun setupNewPanelsAndLanguage() {
+        fun switchMainTab(tab: Int) {
+            layoutHomePanel.visibility = if (tab == 0) View.VISIBLE else View.GONE
+            layoutSettingsPanel.visibility = if (tab == 1) View.VISIBLE else View.GONE
+            layoutGuidePanel.visibility = if (tab == 2) View.VISIBLE else View.GONE
+            btnNavHome.setBackgroundResource(if (tab == 0) R.drawable.bg_btn_gold else R.drawable.bg_stat_tile)
+            btnNavHome.setTextColor(Color.parseColor(if (tab == 0) "#090D16" else "#F8FAFC"))
+            btnNavSettings.setBackgroundResource(if (tab == 1) R.drawable.bg_btn_gold else R.drawable.bg_stat_tile)
+            btnNavSettings.setTextColor(Color.parseColor(if (tab == 1) "#090D16" else "#F8FAFC"))
+            btnNavGuide.setBackgroundResource(if (tab == 2) R.drawable.bg_btn_gold else R.drawable.bg_stat_tile)
+            btnNavGuide.setTextColor(Color.parseColor(if (tab == 2) "#090D16" else "#F8FAFC"))
+            if (tab == 1) refreshSettingsCard()
+        }
+
+        btnNavHome.setOnClickListener { switchMainTab(0) }
+        btnNavSettings.setOnClickListener { switchMainTab(1) }
+        btnNavGuide.setOnClickListener { switchMainTab(2) }
+
+        val langClick: (String) -> Unit = { code ->
+            OverlayPrefs.setLanguage(this, code)
+            applyLanguageUi()
+        }
+        btnLoginLangEn.setOnClickListener { langClick("en") }
+        btnLoginLangVi.setOnClickListener { langClick("vi") }
+        btnLoginLangZh.setOnClickListener { langClick("zh") }
+        btnSetLangEn.setOnClickListener { langClick("en") }
+        btnSetLangVi.setOnClickListener { langClick("vi") }
+        btnSetLangZh.setOnClickListener { langClick("zh") }
+
+        btnSetRedeemKey.setOnClickListener {
+            val key = edtSetVipKey.text?.toString()?.trim().orEmpty()
+            if (key.isEmpty()) return@setOnClickListener
+            AuthManager.redeemKey(this, key) { ok, msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                if (ok) {
+                    edtSetVipKey.setText("")
+                    renderAuthState()
+                    refreshSettingsCard()
+                }
+            }
+        }
+
+        btnSetBuyMoMo.setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://js-albion-online-scan-8vfd.onrender.com/")))
+        }
+
+        btnSetChangePass.setOnClickListener {
+            val np = edtSetNewPass.text?.toString().orEmpty()
+            val user = AuthManager.currentState.username
+            if (np.length < 6 || user.isEmpty()) {
+                Toast.makeText(this, AppStrings.t(this, "new_pass_hint"), Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            AuthManager.forgotPassword(this, user, np) { ok, msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                if (ok) edtSetNewPass.setText("")
+            }
+        }
+
+        btnSetSaveApp.setOnClickListener {
+            val rId = edtSetRoomId.text?.toString()?.trim()?.uppercase().orEmpty()
+            val rSec = edtSetRoomSecret.text?.toString()?.trim().orEmpty()
+            val minIp = edtSetMinIp.text?.toString()?.trim()?.toIntOrNull() ?: 0
+            val sendDisc = chkSetDiscordInspect.isChecked
+            OverlayPrefs.setRoomCredentials(this, rId, rSec)
+            OverlayPrefs.setMinIpFilter(this, minIp)
+            OverlayPrefs.setDiscordInspectEnabled(this, sendDisc)
+            SessionTracker.squadRoomId = rId
+            SessionTracker.squadRoomSecret = rSec
+            SessionTracker.minIpFilter = minIp
+            SessionTracker.checkBotEnabled = sendDisc
+            Toast.makeText(this, AppStrings.t(this, "saved"), Toast.LENGTH_SHORT).show()
+        }
+
+        btnOpenSbiForum.setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppStrings.SBI_FORUM_URL)))
+        }
+
+        applyLanguageUi()
+    }
+
+    private fun refreshSettingsCard() {
+        val st = AuthManager.currentState
+        val vipTxt = if (st.active) "✅ VIP: ${st.remainingText}" else "❌ Expired"
+        txtSettingsAccount.text = "👤 ${st.username.ifEmpty { "-" }}\n💎 $vipTxt\n📱 Device ID: ${AuthManager.getDeviceId(this)}"
+        chkSetDiscordInspect.isChecked = OverlayPrefs.isDiscordInspectEnabled(this)
+        edtSetRoomId.setText(OverlayPrefs.getRoomId(this))
+        edtSetRoomSecret.setText(OverlayPrefs.getRoomSecret(this))
+        edtSetMinIp.setText(OverlayPrefs.getMinIpFilter(this).toString())
+    }
+
+    private fun applyLanguageUi() {
+        val cur = OverlayPrefs.getLanguage(this)
+        val pairs = listOf(
+            "en" to listOf(btnLoginLangEn, btnSetLangEn),
+            "vi" to listOf(btnLoginLangVi, btnSetLangVi),
+            "zh" to listOf(btnLoginLangZh, btnSetLangZh)
+        )
+        for ((code, btns) in pairs) {
+            val sel = code == cur
+            for (b in btns) {
+                b.setBackgroundResource(if (sel) R.drawable.bg_btn_gold else R.drawable.bg_stat_tile)
+                b.setTextColor(Color.parseColor(if (sel) "#090D16" else "#CBD5E1"))
+            }
+        }
+        btnAuthLogin.text = AppStrings.t(this, "btn_login")
+        btnAuthRegister.text = AppStrings.t(this, "btn_register")
+        btnForgotPass.text = AppStrings.t(this, "btn_forgot")
+        btnAuthLogout.text = AppStrings.t(this, "btn_logout")
+        btnNavHome.text = AppStrings.t(this, "nav_home")
+        btnNavSettings.text = AppStrings.t(this, "nav_settings")
+        btnNavGuide.text = AppStrings.t(this, "nav_guide")
+        btnSetRedeemKey.text = AppStrings.t(this, "btn_redeem")
+        btnSetBuyMoMo.text = AppStrings.t(this, "btn_buy_momo")
+        edtSetVipKey.hint = AppStrings.t(this, "key_hint")
+        edtSetNewPass.hint = AppStrings.t(this, "new_pass_hint")
+        btnSetChangePass.text = AppStrings.t(this, "btn_change_pass")
+        chkSetDiscordInspect.text = AppStrings.t(this, "chk_discord_inspect")
+        btnSetSaveApp.text = AppStrings.t(this, "save")
+        txtGuideBody.text = AppStrings.t(this, "guide_text")
+        btnOpenSbiForum.text = AppStrings.t(this, "btn_open_forum")
+        renderStats()
     }
 
     private fun setupAuthActions() {

@@ -39,13 +39,56 @@
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
+            <!-- Language Selector on Login Screen -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/btnLoginLangEn"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_btn_gold"
+                    android:gravity="center"
+                    android:text="English"
+                    android:textColor="#090D16"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/btnLoginLangVi"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_stat_tile"
+                    android:gravity="center"
+                    android:text="Tiếng Việt"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/btnLoginLangZh"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_stat_tile"
+                    android:gravity="center"
+                    android:text="中文"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <EditText
                 android:id="@+id/edtAuthUser"
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_stat_tile"
-                android:hint="Nhập tên đăng nhập"
+                android:hint="Username"
                 android:inputType="text"
                 android:maxLines="1"
                 android:paddingHorizontal="14dp"
@@ -59,7 +102,7 @@
                 android:layout_height="46dp"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/bg_stat_tile"
-                android:hint="Nhập mật khẩu"
+                android:hint="Password"
                 android:inputType="textPassword"
                 android:maxLines="1"
                 android:paddingHorizontal="14dp"
@@ -73,7 +116,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:buttonTint="#D4AF37"
-                android:text="Ghi nhớ tài khoản"
+                android:text="Remember account"
                 android:textColor="#CBD5E1"
                 android:textSize="13sp" />
 
@@ -86,7 +129,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:text="ĐĂNG NHẬP"
+                android:text="LOGIN"
                 android:textColor="#090D16"
                 android:textSize="14.5sp"
                 android:textStyle="bold" />
@@ -107,7 +150,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="ĐĂNG KÝ"
+                    android:text="REGISTER"
                     android:textColor="#D4AF37"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -122,7 +165,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="QUÊN MẬT KHẨU"
+                    android:text="FORGOT?"
                     android:textColor="#94A3B8"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -260,6 +303,55 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
+            <!-- 3-Tab Navigation Bar (Home | Settings | Guide) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/btnNavHome"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_btn_gold"
+                    android:gravity="center"
+                    android:text="🏠 Home"
+                    android:textColor="#090D16"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/btnNavSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_stat_tile"
+                    android:gravity="center"
+                    android:text="⚙️ Settings"
+                    android:textColor="#F8FAFC"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/btnNavGuide"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_stat_tile"
+                    android:gravity="center"
+                    android:text="📖 Guide"
+                    android:textColor="#F8FAFC"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/layoutHomePanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
             <!-- Nút Quét chính -->
             <TextView
                 android:id="@+id/btnToggleScan"
@@ -277,11 +369,13 @@
                 android:textStyle="bold" />
 
             <!-- 4 ô thống kê nhanh -->
+            <!-- Ẩn hiển thị Thành phố & Giá đã đẩy (chỉ chạy ngầm) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:visibility="gone">
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -508,6 +602,277 @@
                     android:layout_marginTop="8dp"
                     android:orientation="vertical"
                     android:visibility="gone" />
+            </LinearLayout>
+            </LinearLayout>
+
+            <!-- ==================== PANEL SETTINGS ==================== -->
+            <LinearLayout
+                android:id="@+id/layoutSettingsPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- 1. Account & VIP Info -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card_luxury"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+                    <TextView
+                        android:id="@+id/lblSetAccount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="👤 Account &amp; VIP"
+                        android:textColor="#F3D77D"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/txtSettingsAccount"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12.5sp" />
+
+                    <EditText
+                        android:id="@+id/edtSetVipKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:hint="Enter VIP Key (JS-30D-...)"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:id="@+id/btnSetRedeemKey"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_btn_gold"
+                            android:gravity="center"
+                            android:text="Redeem Key"
+                            android:textColor="#090D16"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/btnSetBuyMoMo"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1.2"
+                            android:background="@drawable/bg_status_pill"
+                            android:gravity="center"
+                            android:text="💳 Renew VIP (MoMo)"
+                            android:textColor="#F3D77D"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 2. Change Password -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_card_luxury"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+                    <TextView
+                        android:id="@+id/lblSetPassword"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔑 Change Password"
+                        android:textColor="#F3D77D"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                    <EditText
+                        android:id="@+id/edtSetNewPass"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:hint="New password (min 6 chars)"
+                        android:inputType="textPassword"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+                    <TextView
+                        android:id="@+id/btnSetChangePass"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="Update Password"
+                        android:textColor="#F8FAFC"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- 3. App & Discord Settings + Language -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_card_luxury"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+                    <TextView
+                        android:id="@+id/lblSetApp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔧 App &amp; Discord Settings"
+                        android:textColor="#F3D77D"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                    <CheckBox
+                        android:id="@+id/chkSetDiscordInspect"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:buttonTint="#D4AF37"
+                        android:text="Send Inspect to Discord / Squad (ON/OFF)"
+                        android:textColor="#4ADE80"
+                        android:textSize="13sp" />
+                    <EditText
+                        android:id="@+id/edtSetRoomId"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:hint="Room ID (RM-XXXXXX)"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+                    <EditText
+                        android:id="@+id/edtSetRoomSecret"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:hint="Room Secret"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+                    <EditText
+                        android:id="@+id/edtSetMinIp"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:hint="Min IP Alert (e.g. 1300)"
+                        android:inputType="number"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/lblSetLang"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="🌐 Language"
+                        android:textColor="#CBD5E1"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:id="@+id/btnSetLangEn"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"
+                            android:background="@drawable/bg_btn_gold"
+                            android:gravity="center"
+                            android:text="English"
+                            android:textColor="#090D16"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/btnSetLangVi"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"
+                            android:background="@drawable/bg_stat_tile"
+                            android:gravity="center"
+                            android:text="Tiếng Việt"
+                            android:textColor="#CBD5E1"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/btnSetLangZh"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_stat_tile"
+                            android:gravity="center"
+                            android:text="中文"
+                            android:textColor="#CBD5E1"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnSetSaveApp"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_gold"
+                        android:gravity="center"
+                        android:text="💾 Save Settings"
+                        android:textColor="#090D16"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ==================== PANEL GUIDE & ABOUT ==================== -->
+            <LinearLayout
+                android:id="@+id/layoutGuidePanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card_luxury"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+                <TextView
+                    android:id="@+id/txtGuideBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="4dp"
+                    android:textColor="#E2E8F0"
+                    android:textSize="13sp" />
+                <TextView
+                    android:id="@+id/btnOpenSbiForum"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_btn_gold"
+                    android:gravity="center"
+                    android:text="🔗 Open Official SBI Forum Thread"
+                    android:textColor="#090D16"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

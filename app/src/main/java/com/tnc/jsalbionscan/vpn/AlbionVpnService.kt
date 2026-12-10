@@ -18,7 +18,8 @@ import com.tnc.jsalbionscan.data.ItemRepository
 import com.tnc.jsalbionscan.data.MapRepository
 import com.tnc.jsalbionscan.net.PriceUploader
 import com.tnc.jsalbionscan.photon.PhotonMarketParser
-import com.tnc.jsalbionscan.ui.FloatingOverlayController
+import com.tnc.jsalbionscan.ui.MessengerNotificationHelper
+import com.tnc.jsalbionscan.ui.OverlayPrefs
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetAddress
@@ -65,7 +66,6 @@ class AlbionVpnService : VpnService() {
     private var uploader: PriceUploader? = null
     private var parser: PhotonMarketParser? = null
     private var tcpForwarder: TcpForwarder? = null
-    private var overlay: FloatingOverlayController? = null
     private var executor = Executors.newFixedThreadPool(2)
     private var parserExecutor: ExecutorService? = null
     private var selector: Selector? = null
@@ -192,13 +192,13 @@ class AlbionVpnService : VpnService() {
             writeToTun = { pkt -> writePacketToTun(pkt) }
         )
 
-        overlay = FloatingOverlayController(
-            context = this,
-            onStopRequested = {
-                stopScanning()
-                stopSelf()
-            }
-        ).also { it.show() }
+        SessionTracker.squadRoomId = OverlayPrefs.getRoomId(this)
+        SessionTracker.squadRoomSecret = OverlayPrefs.getRoomSecret(this)
+        SessionTracker.minIpFilter = OverlayPrefs.getMinIpFilter(this)
+        SessionTracker.checkBotEnabled = OverlayPrefs.isDiscordInspectEnabled(this)
+        SessionTracker.onInspectMessengerAlert = { title, subtitle, equip ->
+            MessengerNotificationHelper.showInspectNotification(this, title, subtitle, equip)
+        }
 
         executor = Executors.newFixedThreadPool(2)
         parserExecutor = ThreadPoolExecutor(
@@ -219,12 +219,7 @@ class AlbionVpnService : VpnService() {
         if (!running && vpnInterface == null) return
         running = false
         ScanStats.isRunning.set(false)
-
-        try {
-            overlay?.hide()
-        } catch (_: Exception) {
-        }
-        overlay = null
+        SessionTracker.onInspectMessengerAlert = null
 
         try {
             tcpForwarder?.closeAll()
