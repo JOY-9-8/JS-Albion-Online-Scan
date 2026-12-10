@@ -354,13 +354,18 @@ function createAppServer(options = {}) {
   return { server, store, authService, roomService };
 }
 
-if (require.main === module) {
+function startServer() {
   const { server, store, authService, roomService } = createAppServer();
   const bot = new MultiTenantDiscordBot({ store, authService, roomService });
   bot.start().catch(() => {});
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`🌐 JS-Albion-Online-Scan Server listening on ${PORT}`);
   });
+  return server;
 }
 
-module.exports = { createAppServer };
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { createAppServer, startServer };
