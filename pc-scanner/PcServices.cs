@@ -45,6 +45,7 @@ public sealed class PcAuthClient
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, $"{cfg.ServerUrl.TrimEnd('/')}/api/albion-auth/{endpoint.TrimStart('/')}");
             req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            req.Headers.Add("x-api-key", "0634278");
             if (!string.IsNullOrWhiteSpace(cfg.Token))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Token);
 
