@@ -849,40 +849,99 @@
                         android:text="Send Inspect to Discord / Squad (ON/OFF)"
                         android:textColor="#4ADE80"
                         android:textSize="13sp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Room ID"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
                     <EditText
                         android:id="@+id/edtSetRoomId"
                         android:layout_width="match_parent"
                         android:layout_height="40dp"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:background="@drawable/bg_stat_tile"
                         android:hint="Room ID (RM-XXXXXX)"
                         android:paddingHorizontal="12dp"
                         android:textColor="#F8FAFC"
                         android:textColorHint="#64748B"
                         android:textSize="13sp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Room Secret"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
                     <EditText
                         android:id="@+id/edtSetRoomSecret"
                         android:layout_width="match_parent"
                         android:layout_height="40dp"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:background="@drawable/bg_stat_tile"
                         android:hint="Room Secret"
                         android:paddingHorizontal="12dp"
                         android:textColor="#F8FAFC"
                         android:textColorHint="#64748B"
                         android:textSize="13sp" />
-                    <EditText
-                        android:id="@+id/edtSetMinIp"
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_stat_tile"
-                        android:hint="Min IP Alert (e.g. 1300)"
-                        android:inputType="number"
-                        android:paddingHorizontal="12dp"
-                        android:textColor="#F8FAFC"
-                        android:textColorHint="#64748B"
-                        android:textSize="13sp" />
+                        android:orientation="horizontal">
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="6dp"
+                            android:orientation="vertical">
+                            <TextView
+                                android:id="@+id/lblSetMinIp"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="⚔️ Min IP Alert (0 = All)"
+                                android:textColor="#94A3B8"
+                                android:textSize="11.5sp" />
+                            <EditText
+                                android:id="@+id/edtSetMinIp"
+                                android:layout_width="match_parent"
+                                android:layout_height="40dp"
+                                android:layout_marginTop="3dp"
+                                android:background="@drawable/bg_stat_tile"
+                                android:hint="0"
+                                android:inputType="number"
+                                android:paddingHorizontal="12dp"
+                                android:textColor="#F8FAFC"
+                                android:textColorHint="#64748B"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView
+                                android:id="@+id/lblSetMinSilver"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="💰 Min Est Silver (0 = All)"
+                                android:textColor="#94A3B8"
+                                android:textSize="11.5sp" />
+                            <EditText
+                                android:id="@+id/edtSetMinSilver"
+                                android:layout_width="match_parent"
+                                android:layout_height="40dp"
+                                android:layout_marginTop="3dp"
+                                android:background="@drawable/bg_stat_tile"
+                                android:hint="0"
+                                android:inputType="number"
+                                android:paddingHorizontal="12dp"
+                                android:textColor="#F8FAFC"
+                                android:textColorHint="#64748B"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/lblSetLang"

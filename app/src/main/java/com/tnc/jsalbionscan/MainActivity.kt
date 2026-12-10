@@ -93,6 +93,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edtSetRoomId: EditText
     private lateinit var edtSetRoomSecret: EditText
     private lateinit var edtSetMinIp: EditText
+    private lateinit var edtSetMinSilver: EditText
+    private lateinit var lblSetMinIp: TextView
+    private lateinit var lblSetMinSilver: TextView
     private lateinit var btnSetLangEn: TextView
     private lateinit var btnSetLangVi: TextView
     private lateinit var btnSetLangZh: TextView
@@ -186,6 +189,9 @@ class MainActivity : AppCompatActivity() {
         edtSetRoomId = findViewById(R.id.edtSetRoomId)
         edtSetRoomSecret = findViewById(R.id.edtSetRoomSecret)
         edtSetMinIp = findViewById(R.id.edtSetMinIp)
+        edtSetMinSilver = findViewById(R.id.edtSetMinSilver)
+        lblSetMinIp = findViewById(R.id.lblSetMinIp)
+        lblSetMinSilver = findViewById(R.id.lblSetMinSilver)
         btnSetLangEn = findViewById(R.id.btnSetLangEn)
         btnSetLangVi = findViewById(R.id.btnSetLangVi)
         btnSetLangZh = findViewById(R.id.btnSetLangZh)
@@ -355,13 +361,16 @@ class MainActivity : AppCompatActivity() {
             val rId = edtSetRoomId.text?.toString()?.trim()?.uppercase().orEmpty()
             val rSec = edtSetRoomSecret.text?.toString()?.trim().orEmpty()
             val minIp = edtSetMinIp.text?.toString()?.trim()?.toIntOrNull() ?: 0
+            val minSilver = edtSetMinSilver.text?.toString()?.trim()?.toLongOrNull() ?: 0L
             val sendDisc = chkSetDiscordInspect.isChecked
             OverlayPrefs.setRoomCredentials(this, rId, rSec)
             OverlayPrefs.setMinIpFilter(this, minIp)
+            OverlayPrefs.setMinSilverFilter(this, minSilver)
             OverlayPrefs.setDiscordInspectEnabled(this, sendDisc)
             SessionTracker.squadRoomId = rId
             SessionTracker.squadRoomSecret = rSec
             SessionTracker.minIpFilter = minIp
+            SessionTracker.minSilverFilter = minSilver
             SessionTracker.checkBotEnabled = sendDisc
             Toast.makeText(this, AppStrings.t(this, "saved"), Toast.LENGTH_SHORT).show()
         }
@@ -611,6 +620,7 @@ class MainActivity : AppCompatActivity() {
         edtSetRoomId.setText(OverlayPrefs.getRoomId(this))
         edtSetRoomSecret.setText(OverlayPrefs.getRoomSecret(this))
         edtSetMinIp.setText(OverlayPrefs.getMinIpFilter(this).toString())
+        edtSetMinSilver.setText(OverlayPrefs.getMinSilverFilter(this).toString())
         loadPlansInApp()
     }
 
@@ -641,6 +651,8 @@ class MainActivity : AppCompatActivity() {
         edtSetNewPass.hint = AppStrings.t(this, "new_pass_hint")
         btnSetChangePass.text = AppStrings.t(this, "btn_change_pass")
         chkSetDiscordInspect.text = AppStrings.t(this, "chk_discord_inspect")
+        lblSetMinIp.text = AppStrings.t(this, "min_ip")
+        lblSetMinSilver.text = AppStrings.t(this, "min_silver")
         btnSetSaveApp.text = AppStrings.t(this, "save")
         txtGuideBody.text = AppStrings.t(this, "guide_text")
         btnOpenSbiForum.text = AppStrings.t(this, "btn_open_forum")
