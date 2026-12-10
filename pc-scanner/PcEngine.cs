@@ -1807,7 +1807,15 @@ public sealed class PcEngine
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{sUrl}/api/albion-check/recent?{qs}");
             req.Headers.Add("x-api-key", ApiKey);
             var resp = await Http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode) return;
+            if (!resp.IsSuccessStatusCode)
+            {
+                if ((int)resp.StatusCode == 403)
+                {
+                    var errBody = await resp.Content.ReadAsStringAsync();
+                    lock (_lock) { _lastLog = $"⚠️ Phòng từ chối nhận Inspect ({(int)resp.StatusCode}): {errBody}"; }
+                }
+                return;
+            }
             var json = await resp.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("items", out var itemsEl) || itemsEl.ValueKind != JsonValueKind.Array) return;

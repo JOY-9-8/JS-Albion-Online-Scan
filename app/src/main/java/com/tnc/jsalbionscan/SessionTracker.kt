@@ -425,6 +425,10 @@ object SessionTracker {
                         )
                         ScanStats.notifyListeners()
                     }
+                } else if (conn.responseCode == 403) {
+                    val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                    ScanStats.log("⚠️ Phòng từ chối nhận Inspect (403): $err")
+                    ScanStats.notifyListeners()
                 }
                 conn.disconnect()
             } catch (_: Exception) {

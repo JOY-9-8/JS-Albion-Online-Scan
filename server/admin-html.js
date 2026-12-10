@@ -281,7 +281,8 @@ function renderRooms() {
   tbody.innerHTML = '';
   (cachedData.rooms || []).forEach(r => {
     const tr = document.createElement('tr');
-    tr.innerHTML = \`<td><code>\${r.roomId}</code></td><td>\${r.name}</td><td>\${r.boundGuild || '-'}</td><td>\${r.scoutChannelId || (r.webhookUrl ? 'Webhook' : '-')}</td><td>IP≥\${r.minIp} / Silver≥\${r.minEstValue}</td>\`;
+    const chInfo = r.discordGuildId ? ('Guild: ' + r.discordGuildId + (r.scoutChannelId ? ' / Ch: ' + r.scoutChannelId : '')) : (r.webhookUrl ? 'Webhook' : '-');
+    tr.innerHTML = \`<td><code>\${r.roomId}</code></td><td>\${r.name}</td><td>\${r.boundGuild || '-'}</td><td>\${chInfo}</td><td>IP≥\${r.minIp} / Silver≥\${r.minEstValue}</td>\`;
     tbody.appendChild(tr);
   });
 }
