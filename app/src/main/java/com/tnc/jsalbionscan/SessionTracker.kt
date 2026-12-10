@@ -423,6 +423,7 @@ object SessionTracker {
                             "⚔️ ${picked.itemPower} IP · ${picked.zoneName}",
                             picked.equipmentUniqueNames
                         )
+                        ScanStats.log("📡 Scout (${picked.reporter}): ${picked.playerName} (${picked.itemPower} IP)")
                         ScanStats.notifyListeners()
                     }
                 } else if (conn.responseCode == 403) {

@@ -1850,7 +1850,11 @@ public sealed class PcEngine
             lock (_lock)
             {
                 _lastQuickCheckCreatedAtMs = newest;
-                if (picked != null && picked.PlayerName.Length > 0) _quickCheckAlert = picked;
+                if (picked != null && picked.PlayerName.Length > 0)
+                {
+                    _quickCheckAlert = picked;
+                    _lastLog = $"📡 Scout ({picked.Reporter}): {picked.PlayerName} ({picked.ItemPower} IP)";
+                }
             }
         }
         catch { }

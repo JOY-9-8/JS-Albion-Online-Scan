@@ -251,6 +251,7 @@ class RoomService {
         const guildVipActive = process.env.FREE_BOT_MODE === 'true' ||
           (guildSub && guildSub.active && Number(guildSub.expiresAtMs || 0) > Date.now());
 
+        let sentViaBot = false;
         if (room.discordGuildId && room.scoutChannelId && process.env.DISCORD_BOT_TOKEN && guildVipActive) {
           try {
             let resp = await fetch(`https://discord.com/api/v10/channels/${room.scoutChannelId}/messages`, {
@@ -280,6 +281,7 @@ class RoomService {
               this.lastDispatchInfo = `Bot HTTP ${resp.status} -> ch ${room.scoutChannelId}: ${txt.slice(0, 140)}`;
               console.warn('[DiscordBot]', this.lastDispatchInfo);
             } else {
+              sentViaBot = true;
               this.lastDispatchInfo = `OK Bot -> ch ${room.scoutChannelId} (${job.alert.playerName})`;
             }
           } catch (err) {
@@ -288,7 +290,8 @@ class RoomService {
           }
         } else if (room.discordGuildId && !guildVipActive) {
           this.lastDispatchInfo = `Skipped Discord: Guild ${room.discordGuildId} chua kich hoat Bot Pro`;
-        } else if (room.webhookUrl && room.webhookUrl.startsWith('https://discord.com/api/webhooks/')) {
+        }
+        if (!sentViaBot && room.webhookUrl && room.webhookUrl.startsWith('https://discord.com/api/webhooks/')) {
           try {
             const resp = await fetch(room.webhookUrl, {
               method: 'POST',
@@ -299,6 +302,8 @@ class RoomService {
             if (resp.status === 429) {
               const retryAfter = Number(resp.headers.get('retry-after') || 2) * 1000;
               await new Promise(r => setTimeout(r, Math.min(10_000, retryAfter)));
+            } else if (resp.ok) {
+              this.lastDispatchInfo = `OK Webhook (${job.alert.playerName})`;
             }
           } catch (err) {
             console.error('[Webhook] Dispatch error:', err.message);
