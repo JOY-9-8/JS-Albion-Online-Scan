@@ -177,3 +177,26 @@ test('Admin web dashboard and auth guard', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.json.ok, true);
 });
+
+test('Customer Web Portal serves HTML and registers without consuming device slots', async () => {
+  const { server } = createTestApp();
+
+  let r = await invokeHttp(server, 'GET', '/');
+  assert.equal(r.status, 200);
+  assert.ok(r.text.includes('JS Albion Scan'));
+
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/register', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'webuser', password: 'secret123', skipDeviceBind: true }
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.devices.length, 0);
+  assert.ok(r.json.token);
+
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/verify', {
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${r.json.token}` },
+    body: {}
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.username, 'webuser');
+});

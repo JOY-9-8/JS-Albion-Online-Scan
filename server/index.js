@@ -5,6 +5,7 @@ const { AuthService, sanitizeUserResponse } = require('./auth');
 const { RoomService } = require('./rooms');
 const { MultiTenantDiscordBot } = require('./discord-bot');
 const { getAdminHtml } = require('./admin-html');
+const { getPortalHtml } = require('./portal-html');
 
 const PORT = Number(process.env.PORT || 3000);
 const REPO = process.env.GITHUB_REPO || 'JOY-9-8/JS-Albion-Online-Scan';
@@ -87,12 +88,18 @@ function createAppServer(options = {}) {
       return;
     }
 
-    if (pathname === '/' || pathname === '/health') {
+    if (pathname === '/health') {
       return sendJson(res, 200, {
         status: 'ok',
         service: 'JS-Albion-Online-Scan-Server',
         uptimeSeconds: Math.floor(process.uptime())
       });
+    }
+
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/portal' || pathname === '/register')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(getPortalHtml());
+      return;
     }
 
     if (req.method === 'GET' && pathname === '/admin') {

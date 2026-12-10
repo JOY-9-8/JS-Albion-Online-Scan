@@ -114,8 +114,10 @@ class AuthService {
     if (!payload || !payload.sub) return null;
     const user = this.store.getUser(payload.sub);
     if (!user || user.banned) return null;
-    const hasDevice = (user.devices || []).some(d => d.deviceId === payload.dev);
-    if (!hasDevice) return null;
+    if (payload.dev !== 'web') {
+      const hasDevice = (user.devices || []).some(d => d.deviceId === payload.dev);
+      if (!hasDevice) return null;
+    }
     return { user, deviceId: payload.dev, tokenPayload: payload };
   }
 
@@ -151,7 +153,7 @@ class AuthService {
     return { ok: true };
   }
 
-  register({ username, password, deviceId, deviceName, platform }) {
+  register({ username, password, deviceId, deviceName, platform, skipDeviceBind = false }) {
     const cleanUser = String(username || '').trim();
     if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(cleanUser)) {
       return { status: 400, body: { ok: false, error: 'Tên đăng nhập phải dài 3-32 ký tự (chữ, số, _ . -).' } };
@@ -159,7 +161,7 @@ class AuthService {
     if (!password || String(password).length < 6) {
       return { status: 400, body: { ok: false, error: 'Mật khẩu tối thiểu 6 ký tự.' } };
     }
-    if (!deviceId) {
+    if (!skipDeviceBind && !deviceId) {
       return { status: 400, body: { ok: false, error: 'Thiếu deviceId.' } };
     }
     if (this.store.getUser(cleanUser)) {
@@ -168,6 +170,15 @@ class AuthService {
 
     const now = Date.now();
     const { salt, hash } = hashPassword(password);
+    const devices = skipDeviceBind ? [] : [
+      {
+        deviceId: String(deviceId).trim(),
+        deviceName: String(deviceName || platform || 'Thiết bị 1').slice(0, 64),
+        platform: String(platform || 'unknown').slice(0, 24),
+        addedAtMs: now,
+        lastSeenMs: now
+      }
+    ];
     const user = {
       username: cleanUser,
       passwordHash: hash,
@@ -177,18 +188,10 @@ class AuthService {
       isTrial: DEFAULT_TRIAL_MS > 0,
       banned: false,
       lastHeartbeatMs: now,
-      devices: [
-        {
-          deviceId: String(deviceId).trim(),
-          deviceName: String(deviceName || platform || 'Thiết bị 1').slice(0, 64),
-          platform: String(platform || 'unknown').slice(0, 24),
-          addedAtMs: now,
-          lastSeenMs: now
-        }
-      ]
+      devices
     };
     this.store.setUser(user);
-    const token = this.issueSessionToken(user, user.devices[0].deviceId);
+    const token = this.issueSessionToken(user, skipDeviceBind ? 'web' : user.devices[0].deviceId);
     const res = sanitizeUserResponse(user, token);
     res.message = DEFAULT_TRIAL_MS > 0
       ? `Đăng ký thành công! Tặng dùng thử ${Math.round(DEFAULT_TRIAL_MS / 86400_000)} ngày.`
@@ -196,7 +199,7 @@ class AuthService {
     return { status: 201, body: res };
   }
 
-  login({ username, password, deviceId, deviceName, platform }) {
+  login({ username, password, deviceId, deviceName, platform, skipDeviceBind = false }) {
     const user = this.store.getUser(username);
     if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
       return { status: 401, body: { ok: false, error: 'Sai tài khoản hoặc mật khẩu.' } };
@@ -204,21 +207,23 @@ class AuthService {
     if (user.banned) {
       return { status: 403, body: { ok: false, banned: true, error: 'Tài khoản đã bị khóa.' } };
     }
-    const devCheck = this.bindOrValidateDevice(user, String(deviceId || '').trim(), deviceName, platform);
-    if (!devCheck.ok) {
-      return {
-        status: devCheck.status,
-        body: {
-          ok: false,
-          code: devCheck.code,
-          error: devCheck.error,
-          devices: devCheck.devices || []
-        }
-      };
+    if (!skipDeviceBind) {
+      const devCheck = this.bindOrValidateDevice(user, String(deviceId || '').trim(), deviceName, platform);
+      if (!devCheck.ok) {
+        return {
+          status: devCheck.status,
+          body: {
+            ok: false,
+            code: devCheck.code,
+            error: devCheck.error,
+            devices: devCheck.devices || []
+          }
+        };
+      }
     }
     user.lastHeartbeatMs = Date.now();
     this.store.setUser(user);
-    const token = this.issueSessionToken(user, String(deviceId).trim());
+    const token = this.issueSessionToken(user, skipDeviceBind ? 'web' : String(deviceId).trim());
     const res = sanitizeUserResponse(user, token);
     res.message = res.active ? 'Đăng nhập thành công!' : 'Đăng nhập thành công (VIP đã hết hạn, vui lòng gia hạn).';
     return { status: 200, body: res };
@@ -233,7 +238,8 @@ class AuthService {
     if (user.banned) {
       return { status: 403, body: { ok: false, banned: true, error: 'Tài khoản đã bị khóa.' } };
     }
-    const existing = (user.devices || []).find(d => d.deviceId === devId);
+    const isWeb = bearerAuth?.deviceId === 'web';
+    const existing = isWeb ? { lastSeenMs: Date.now() } : (user.devices || []).find(d => d.deviceId === devId);
     if (!existing) {
       return {
         status: 403,
