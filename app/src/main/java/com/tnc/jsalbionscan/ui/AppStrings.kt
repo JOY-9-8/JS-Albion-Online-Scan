@@ -39,7 +39,7 @@ object AppStrings {
 📖 HOW TO USE JS TOOL & SETUP DISCORD
 
 1. Quick Start:
-• Sign in or register a VIP account (1 account supports up to 2 devices: PC + Mobile).
+• Sign in or register a VIP account (1 account supports up to 3 devices: PC + Mobile).
 • Tap START SCAN to begin passive traffic capture (no overlay is drawn over your game).
 • When you inspect an enemy or receive a Squad alert, JS TOOL shows a Messenger-style notification with Equipment Icons.
 
@@ -99,7 +99,7 @@ Summary of SBI's response:
 📖 HƯỚNG DẪN SỬ DỤNG JS TOOL & CÀI ĐẶT DISCORD
 
 1. Bắt đầu nhanh:
-• Đăng nhập hoặc đăng ký tài khoản VIP (1 tài khoản dùng tối đa 2 thiết bị: PC + Điện thoại).
+• Đăng nhập hoặc đăng ký tài khoản VIP (1 tài khoản dùng tối đa 3 thiết bị: PC + Điện thoại).
 • Bấm BẮT ĐẦU QUÉT để chạy ngầm (không vẽ UI đè lên màn hình game).
 • Khi bạn bấm Inspect địch hoặc nhận tin từ nhóm, JS TOOL gửi thông báo kiểu Messenger kèm Icon trang bị.
 
@@ -159,7 +159,7 @@ Tóm tắt phản hồi từ phía SBI:
 📖 JS TOOL 使用指南 & DISCORD 配置
 
 1. 快速开始：
-• 登录或注册 VIP 账号（1 个账号最多支持 2 台设备：PC + 手机）。
+• 登录或注册 VIP 账号（1 个账号最多支持 3 台设备：PC + 手机）。
 • 点击开始扫描即可在后台运行（无游戏内覆盖 UI）。
 • 当您手动检查敌方玩家或收到小队提醒时，JS TOOL 会弹出类似 Messenger 的通知并显示装备图标。
 

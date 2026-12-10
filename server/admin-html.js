@@ -94,12 +94,12 @@ function getAdminHtml() {
 
     <div class="card">
       <div class="header" style="margin-bottom:10px">
-        <h2>👤 Quản lý Tài khoản & Thiết bị (Max 2)</h2>
+        <h2>👤 Quản lý Tài khoản & Thiết bị (Max 3)</h2>
         <input type="text" id="userSearch" placeholder="Tìm username..." oninput="renderUsers()" />
       </div>
       <table>
         <thead>
-          <tr><th>Username</th><th>Trạng thái</th><th>Hết hạn</th><th>Thiết bị (max 2)</th><th>Thao tác</th></tr>
+          <tr><th>Username</th><th>Trạng thái</th><th>Hết hạn</th><th>Thiết bị (max 3)</th><th>Thao tác</th></tr>
         </thead>
         <tbody id="usersTbody"></tbody>
       </table>
