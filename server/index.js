@@ -135,6 +135,7 @@ function createAppServer(options = {}) {
         service: 'JS-Albion-Online-Scan-Server',
         uptimeSeconds: Math.floor(process.uptime()),
         storageMode: store.hasSupabase() ? 'supabase' : 'local_json',
+        supabase: store.getSupabaseStatus(),
         discordBot: botRef.current ? botRef.current.getStatus() : { configured: Boolean(process.env.DISCORD_BOT_TOKEN), connected: false }
       });
     }
@@ -492,6 +493,12 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`🌐 JS-Albion-Online-Scan Server listening on ${PORT}`);
   });
+  const gracefulShutdown = async () => {
+    await store.flushToSupabase();
+    process.exit(0);
+  };
+  process.on('SIGTERM', gracefulShutdown);
+  process.on('SIGINT', gracefulShutdown);
   return server;
 }
 

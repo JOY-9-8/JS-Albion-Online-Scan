@@ -41,11 +41,23 @@ class JsonStore {
     this.supabaseKey = (process.env.SUPABASE_SERVICE_KEY || '').trim();
     this.supabaseTable = (process.env.SUPABASE_TABLE || 'js_albion_state').trim();
     this.syncTimer = null;
+    this.initCompleted = false;
+    this.lastSyncAtMs = 0;
+    this.lastSyncError = '';
     this.load();
   }
 
   hasSupabase() {
     return Boolean(this.supabaseUrl && this.supabaseKey);
+  }
+
+  getSupabaseStatus() {
+    return {
+      enabled: this.hasSupabase(),
+      initCompleted: this.initCompleted,
+      lastSyncAtMs: this.lastSyncAtMs,
+      lastSyncError: this.lastSyncError
+    };
   }
 
   async init() {
@@ -59,10 +71,14 @@ class JsonStore {
         signal: AbortSignal.timeout(10_000)
       });
       if (!resp.ok) {
-        console.warn(`[Store] Supabase init HTTP ${resp.status}: ${await resp.text().catch(() => '')}`);
+        const errTxt = await resp.text().catch(() => '');
+        this.lastSyncError = `Init HTTP ${resp.status}: ${errTxt}`;
+        console.warn(`[Store] Supabase ${this.lastSyncError}`);
         return;
       }
       const rows = await resp.json();
+      this.initCompleted = true;
+      this.lastSyncError = '';
       if (Array.isArray(rows) && rows.length > 0) {
         for (const r of rows) {
           if (r?.id && r?.data && Object.prototype.hasOwnProperty.call(this.db, r.id)) {
@@ -79,12 +95,18 @@ class JsonStore {
         console.log('[Store] Khởi tạo dữ liệu ban đầu lên Supabase.');
       }
     } catch (err) {
+      this.lastSyncError = `Init error: ${err.message}`;
       console.warn('[Store] Không kết nối được Supabase lúc khởi động:', err.message);
     }
   }
 
   async flushToSupabase() {
     if (!this.hasSupabase()) return;
+    if (!this.initCompleted) {
+      // Prevent overwriting Supabase with empty local state if initial load failed
+      await this.init();
+      if (!this.initCompleted) return;
+    }
     try {
       const rows = ['meta', 'users', 'keys', 'rooms', 'guildSubs', 'botGuildHashes', 'orders', 'paymentConfig'].map(id => ({
         id,
@@ -103,9 +125,15 @@ class JsonStore {
         signal: AbortSignal.timeout(10_000)
       });
       if (!resp.ok) {
-        console.warn(`[Store] Supabase sync HTTP ${resp.status}: ${await resp.text().catch(() => '')}`);
+        const errTxt = await resp.text().catch(() => '');
+        this.lastSyncError = `Sync HTTP ${resp.status}: ${errTxt}`;
+        console.warn(`[Store] Supabase ${this.lastSyncError}`);
+      } else {
+        this.lastSyncAtMs = Date.now();
+        this.lastSyncError = '';
       }
     } catch (err) {
+      this.lastSyncError = `Sync error: ${err.message}`;
       console.warn('[Store] Supabase sync error:', err.message);
     }
   }
@@ -115,7 +143,7 @@ class JsonStore {
     clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
       this.flushToSupabase().catch(() => {});
-    }, 500);
+    }, 100);
   }
 
   saveLocalOnly() {
