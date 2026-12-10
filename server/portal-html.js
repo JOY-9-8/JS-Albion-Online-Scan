@@ -4,7 +4,7 @@ function getPortalHtml() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JS Albion Online Scan — VIP Portal &amp; Auto Payment</title>
+  <title>JS TOOL — VIP Portal &amp; Auto Payment</title>
   <style>
     :root { --bg:#070b14; --card:#101726; --card2:#0c1220; --border:#1e293b; --text:#f8fafc; --muted:#94a3b8; --gold:#d4af37; --gold2:#f3d77d; --green:#10b981; --red:#ef4444; --blue:#2563eb; --momo:#a50064; }
     * { box-sizing:border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
@@ -54,7 +54,7 @@ function getPortalHtml() {
 </head>
 <body>
 <div class="nav">
-  <div class="brand">⚔️ JS Albion Online Scan</div>
+  <div class="brand">⚔️ JS TOOL</div>
   <select id="langSel" style="width:auto;padding:6px 10px;font-size:12px" onchange="setLang(this.value)">
     <option value="vi">Tiếng Việt</option>
     <option value="en">English</option>

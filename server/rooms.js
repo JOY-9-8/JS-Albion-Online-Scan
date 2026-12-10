@@ -49,7 +49,7 @@ function buildInspectEmbed(alert, room) {
           { name: '👁️ Người báo', value: alert.reporter || 'Scout', inline: true },
           { name: '🛡️ Trang bị', value: gearList, inline: false }
         ],
-        footer: { text: `JS Albion Scan • Room ${room.roomId}` },
+        footer: { text: `JS TOOL • Room ${room.roomId}` },
         timestamp: new Date(alert.createdAtMs || Date.now()).toISOString()
       }
     ]

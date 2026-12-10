@@ -4,7 +4,7 @@ function getAdminHtml() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JS Albion Scan — Admin Dashboard</title>
+  <title>JS TOOL — Admin Dashboard</title>
   <style>
     :root { --bg: #0b1120; --card: #111827; --border: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --gold: #f59e0b; --green: #10b981; --red: #ef4444; --blue: #3b82f6; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
@@ -35,7 +35,7 @@ function getAdminHtml() {
 <body>
 <div class="container">
   <div class="header">
-    <h1>⚔️ JS Albion Scan — Admin</h1>
+    <h1>⚔️ JS TOOL — Admin</h1>
     <div id="authBox" class="row">
       <input type="text" id="adminUser" placeholder="Tài khoản Admin..." />
       <input type="password" id="adminPass" placeholder="Mật khẩu Admin..." />

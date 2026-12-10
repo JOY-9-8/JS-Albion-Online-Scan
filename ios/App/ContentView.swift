@@ -256,7 +256,7 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(gold, lineWidth: 1.2))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("JS ALBION SCAN")
+                Text("JS TOOL")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(.white)
                 Text("🟢 \(vpn.snapshot.currentCity) · ☁️ \(fmt(vpn.snapshot.pricesUploaded)) giá · 📡 \(fmt(vpn.snapshot.packetsScanned))")

@@ -33,6 +33,8 @@ public sealed class PcConfig
     public double OverlayOpacity { get; set; } = 0.90;
     public double OverlayX { get; set; } = 24;
     public double OverlayY { get; set; } = 24;
+    public double OverlayWidth { get; set; } = 340;
+    public double OverlayHeight { get; set; } = 270;
 
     public static PcConfig Load()
     {
@@ -90,7 +92,7 @@ public static class PcI18n
     {
         ["vi"] = new()
         {
-            ["app_title"] = "JS Albion Online Scan — PC Edition",
+            ["app_title"] = "JS TOOL — PC Edition",
             ["vip_status"] = "Trạng thái VIP",
             ["login"] = "Đăng nhập",
             ["register"] = "Đăng ký",
@@ -107,6 +109,8 @@ public static class PcI18n
             ["save_settings"] = "Lưu cấu hình",
             ["check_update"] = "Kiểm tra cập nhật",
             ["language"] = "Ngôn ngữ",
+            ["width_label"] = "Chiều rộng",
+            ["height_label"] = "Chiều dài",
             ["tab_inspect"] = "Inspect",
             ["tab_stats"] = "Fame/Gather",
             ["tab_dps"] = "DPS",
@@ -116,7 +120,7 @@ public static class PcI18n
         },
         ["en"] = new()
         {
-            ["app_title"] = "JS Albion Online Scan — PC Edition",
+            ["app_title"] = "JS TOOL — PC Edition",
             ["vip_status"] = "VIP Status",
             ["login"] = "Login",
             ["register"] = "Register",
@@ -133,6 +137,8 @@ public static class PcI18n
             ["save_settings"] = "Save Settings",
             ["check_update"] = "Check Updates",
             ["language"] = "Language",
+            ["width_label"] = "Width",
+            ["height_label"] = "Height",
             ["tab_inspect"] = "Inspect",
             ["tab_stats"] = "Fame/Gather",
             ["tab_dps"] = "DPS",
@@ -142,7 +148,7 @@ public static class PcI18n
         },
         ["zh"] = new()
         {
-            ["app_title"] = "JS 阿尔比恩扫描器 — PC 桌面版",
+            ["app_title"] = "JS TOOL — PC 桌面版",
             ["vip_status"] = "VIP 状态",
             ["login"] = "登录",
             ["register"] = "注册",
@@ -159,6 +165,8 @@ public static class PcI18n
             ["save_settings"] = "保存设置",
             ["check_update"] = "检查更新",
             ["language"] = "语言",
+            ["width_label"] = "宽度",
+            ["height_label"] = "高度",
             ["tab_inspect"] = "装备检查",
             ["tab_stats"] = "声望/采集",
             ["tab_dps"] = "伤害统计",

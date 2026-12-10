@@ -66,6 +66,9 @@ public partial class MainWindow : Window
         ChkOverlayVisible.IsChecked = _cfg.OverlayVisible;
         ChkOverlayLock.IsChecked = _cfg.OverlayClickThrough;
         SldOpacity.Value = Math.Clamp(_cfg.OverlayOpacity, 0.35, 1.0);
+        SldOverlayWidth.Value = Math.Clamp(_cfg.OverlayWidth, 240, 720);
+        SldOverlayHeight.Value = Math.Clamp(_cfg.OverlayHeight, 180, 650);
+        UpdateSizeLabels();
 
         foreach (ComboBoxItem item in CmbLanguage.Items)
         {
@@ -96,7 +99,15 @@ public partial class MainWindow : Window
         BtnResetOverlayPos.Content = PcI18n.T(l, "overlay_reset");
         LblRoomTitle.Text = PcI18n.T(l, "room_title");
         BtnSaveSettings.Content = PcI18n.T(l, "save_settings");
+        UpdateSizeLabels();
         _overlay?.ApplyLanguage();
+    }
+
+    private void UpdateSizeLabels()
+    {
+        string l = _cfg.Language;
+        LblOverlayWidth.Text = $"{PcI18n.T(l, "width_label")}: {(int)Math.Round(_cfg.OverlayWidth)}px";
+        LblOverlayHeight.Text = $"{PcI18n.T(l, "height_label")}: {(int)Math.Round(_cfg.OverlayHeight)}px";
     }
 
     private void StartPacketCapture()
@@ -256,13 +267,33 @@ public partial class MainWindow : Window
         _cfg.Save();
     }
 
+    private void SldOverlaySize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressUiEvents || _overlay == null) return;
+        _cfg.OverlayWidth = Math.Clamp(SldOverlayWidth.Value, 240, 720);
+        _cfg.OverlayHeight = Math.Clamp(SldOverlayHeight.Value, 180, 650);
+        _overlay.Width = _cfg.OverlayWidth;
+        _overlay.Height = _cfg.OverlayHeight;
+        UpdateSizeLabels();
+        _cfg.Save();
+    }
+
     private void BtnResetOverlayPos_Click(object sender, RoutedEventArgs e)
     {
         if (_overlay == null) return;
         _cfg.OverlayX = 24;
         _cfg.OverlayY = 24;
+        _cfg.OverlayWidth = 340;
+        _cfg.OverlayHeight = 270;
         _overlay.Left = 24;
         _overlay.Top = 24;
+        _overlay.Width = 340;
+        _overlay.Height = 270;
+        _suppressUiEvents = true;
+        SldOverlayWidth.Value = 340;
+        SldOverlayHeight.Value = 270;
+        _suppressUiEvents = false;
+        UpdateSizeLabels();
         _cfg.Save();
     }
 

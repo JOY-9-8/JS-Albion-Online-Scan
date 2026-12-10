@@ -32,6 +32,8 @@ public partial class MiniOverlayWindow : Window
         _cfg = cfg;
         Left = cfg.OverlayX;
         Top = cfg.OverlayY;
+        Width = Math.Clamp(cfg.OverlayWidth, 240, 720);
+        Height = Math.Clamp(cfg.OverlayHeight, 180, 650);
         Opacity = Math.Clamp(cfg.OverlayOpacity, 0.35, 1.0);
         ApplyLanguage();
         UpdateTabColors();
