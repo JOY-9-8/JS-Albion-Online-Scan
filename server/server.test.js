@@ -167,7 +167,7 @@ test('Admin web dashboard and auth guard', async () => {
 
   let r = await invokeHttp(server, 'GET', '/admin');
   assert.equal(r.status, 200);
-  assert.ok(r.text.includes('JS Albion Scan'));
+  assert.ok(r.text.includes('JS Albion Online Scan'));
 
   r = await invokeHttp(server, 'GET', '/api/admin/overview');
   assert.equal(r.status, 401);
@@ -184,7 +184,7 @@ test('Customer Web Portal serves HTML and registers without consuming device slo
 
   let r = await invokeHttp(server, 'GET', '/');
   assert.equal(r.status, 200);
-  assert.ok(r.text.includes('JS Albion Scan'));
+  assert.ok(r.text.includes('JS Albion Online Scan'));
 
   r = await invokeHttp(server, 'POST', '/api/albion-auth/register', {
     headers: { 'Content-Type': 'application/json' },
