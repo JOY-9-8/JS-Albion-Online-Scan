@@ -51,6 +51,10 @@ const GLOBAL_CUSTOMER_COMMANDS = [
   {
     name: 'vip-status',
     description: 'Kiểm tra trạng thái gói Bot Pro của Discord Server này'
+  },
+  {
+    name: 'getidguild',
+    description: 'Lấy ID của Server Discord hiện tại để mua hoặc kích hoạt Bot Pro'
   }
 ];
 
@@ -408,6 +412,14 @@ class MultiTenantDiscordBot {
       }
       const days = Math.max(1, Math.ceil((sub.expiresAtMs - Date.now()) / 86400_000));
       return { content: `✅ Bot Pro (\`${guildId}\`) còn **${days} ngày** (Hết hạn: <t:${Math.floor(sub.expiresAtMs / 1000)}:R>).`, ephemeral: true };
+    }
+
+    if (cmd === 'getidguild') {
+      if (!guildId) return { content: 'Lệnh này chỉ dùng bên trong một Server Discord.', ephemeral: true };
+      return {
+        content: `🆔 **Discord Server ID của bạn:** \`${guildId}\`\n👉 Copy mã này dán vào mục **Bot Pro Guild** trên trang Web để thanh toán hoặc kích hoạt!`,
+        ephemeral: true
+      };
     }
 
     // --- Owner-only commands ---
