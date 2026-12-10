@@ -116,6 +116,22 @@ class PaymentService {
     const now = Date.now();
     const addMs = Number(order.days || 30) * 86400_000;
 
+    // Auto-issue a receipt/VIP key record for the customer
+    let issuedKey = '';
+    const p1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const p2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const p3 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    issuedKey = `JS-${order.days || 30}D-${p1}-${p2}-${p3}`;
+    this.store.setKey({
+      code: issuedKey,
+      days: Number(order.days || 30),
+      createdAtMs: now,
+      createdBy: `auto:${approvedBy}`,
+      redeemedBy: order.type === 'guild' ? `guild:${order.discordGuildId}` : order.username,
+      redeemedAtMs: now
+    });
+    order.issuedKey = issuedKey;
+
     if (order.type === 'guild') {
       const gid = order.discordGuildId;
       const existing = this.store.getGuildSub(gid);

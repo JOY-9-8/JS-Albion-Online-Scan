@@ -495,7 +495,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Thống kê phiên -->
+            <!-- Thống kê phiên & Tabs trực tiếp -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -504,23 +504,119 @@
                 android:orientation="vertical"
                 android:padding="14dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="📊 THỐNG KÊ PHIÊN HIỆN TẠI"
-                    android:textColor="#D4AF37"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/btnSubDps"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_btn_gold"
+                        android:gravity="center"
+                        android:text="⚔️ DPS"
+                        android:textColor="#090D16"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btnSubGather"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="⛏️ Gather"
+                        android:textColor="#F8FAFC"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btnSubInspect"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1.15"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="🔍 Inspect"
+                        android:textColor="#F8FAFC"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btnSubMap"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="0.9"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="🗺️ Map"
+                        android:textColor="#F8FAFC"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/btnHomeCopyDps"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="📋 Copy DPS"
+                        android:textColor="#4ADE80"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btnHomeToggleDiscord"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1.15"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="🤖 Discord: ON"
+                        android:textColor="#4ADE80"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/btnHomeResetSession"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="0.8"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="🔄 Reset"
+                        android:textColor="#F3D77D"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtLiveTabBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="4dp"
+                    android:textColor="#F8FAFC"
+                    android:textSize="12.5sp" />
 
                 <TextView
                     android:id="@+id/txtStats"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="Chưa có dữ liệu phiên."
-                    android:textColor="#E2E8F0"
-                    android:textSize="12.5sp" />
+                    android:text="No session data yet."
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
 
                 <TextView
                     android:id="@+id/txtLog"
@@ -672,11 +768,19 @@
                             android:layout_weight="1.2"
                             android:background="@drawable/bg_status_pill"
                             android:gravity="center"
-                            android:text="💳 Renew VIP (MoMo)"
+                            android:text="💳 Buy / Renew (MoMo)"
                             android:textColor="#F3D77D"
                             android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
+
+                    <!-- In-app Plans List (VIP 30d, VIP 90d, Bot Pro Guild) -->
+                    <LinearLayout
+                        android:id="@+id/layoutPlansContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="vertical" />
                 </LinearLayout>
 
                 <!-- 2. Change Password -->

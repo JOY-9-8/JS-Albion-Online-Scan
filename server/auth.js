@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const MAX_DEVICES_PER_ACCOUNT = 2;
+const MAX_DEVICES_PER_ACCOUNT = 3;
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days max token, verified against user.expiresAtMs on server
 const DEFAULT_TRIAL_MS = Number(process.env.TRIAL_DAYS || 1) * 24 * 60 * 60 * 1000;
 

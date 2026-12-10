@@ -50,7 +50,7 @@ function invokeHttp(server, method, url, { headers = {}, body = null } = {}) {
   });
 }
 
-test('VIP 30-day key redemption and max 2 devices limit', async () => {
+test('VIP 30-day key redemption and max 3 devices limit', async () => {
   const { server } = createTestApp();
 
   // 1. Register on Device 1
@@ -63,7 +63,7 @@ test('VIP 30-day key redemption and max 2 devices limit', async () => {
   assert.ok(r.json.token);
   assert.equal(r.json.devices.length, 1);
 
-  // 2. Login on Device 2 (allowed)
+  // 2. Login on Device 2 & Device 3 (allowed up to 3)
   r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
     headers: { 'Content-Type': 'application/json' },
     body: { username: 'player1', password: 'secret123', deviceId: 'dev-2', deviceName: 'PC Home', platform: 'windows' }
@@ -72,15 +72,22 @@ test('VIP 30-day key redemption and max 2 devices limit', async () => {
   const login2 = r.json;
   assert.equal(login2.devices.length, 2);
 
-  // 3. Login on Device 3 (blocked with 409 DEVICE_LIMIT_REACHED)
   r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
     headers: { 'Content-Type': 'application/json' },
     body: { username: 'player1', password: 'secret123', deviceId: 'dev-3', deviceName: 'Tablet', platform: 'ios' }
   });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.devices.length, 3);
+
+  // 3. Login on Device 4 (blocked with 409 DEVICE_LIMIT_REACHED)
+  r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
+    headers: { 'Content-Type': 'application/json' },
+    body: { username: 'player1', password: 'secret123', deviceId: 'dev-4', deviceName: 'Laptop', platform: 'windows' }
+  });
   assert.equal(r.status, 409);
   assert.equal(r.json.code, 'DEVICE_LIMIT_REACHED');
 
-  // 4. Unlink Device 1, then Device 3 can login
+  // 4. Unlink Device 1, then Device 4 can login
   r = await invokeHttp(server, 'POST', '/api/albion-auth/unlink-device', {
     headers: { 'Content-Type': 'application/json' },
     body: { username: 'player1', password: 'secret123', targetDeviceId: 'dev-1' }
@@ -89,7 +96,7 @@ test('VIP 30-day key redemption and max 2 devices limit', async () => {
 
   r = await invokeHttp(server, 'POST', '/api/albion-auth/login', {
     headers: { 'Content-Type': 'application/json' },
-    body: { username: 'player1', password: 'secret123', deviceId: 'dev-3', deviceName: 'Tablet', platform: 'ios' }
+    body: { username: 'player1', password: 'secret123', deviceId: 'dev-4', deviceName: 'Laptop', platform: 'windows' }
   });
   assert.equal(r.status, 200);
 
@@ -305,6 +312,7 @@ test('MoMo payment order creation and auto-webhook VIP activation', async () => 
   });
   assert.equal(r.status, 200);
   assert.equal(r.json.order.status, 'paid');
+  assert.ok(r.json.order.issuedKey && r.json.order.issuedKey.startsWith('JS-30D-'));
 
   // Verify customer VIP is now active (>= 30 days)
   r = await invokeHttp(server, 'POST', '/api/albion-auth/verify', {
