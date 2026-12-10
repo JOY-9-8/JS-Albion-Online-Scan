@@ -81,7 +81,7 @@ class MultiTenantDiscordBot {
     this.authService = authService;
     this.roomService = roomService;
     this.token = (process.env.DISCORD_BOT_TOKEN || '').trim();
-    this.appId = (process.env.DISCORD_APP_ID || '').trim();
+    this.appId = (process.env.DISCORD_APP_ID || '').trim() || this.extractAppIdFromToken(this.token);
     this.ownerGuildId = (process.env.OWNER_DISCORD_GUILD_ID || '').trim();
     this.ws = null;
     this.heartbeatTimer = null;
@@ -90,6 +90,19 @@ class MultiTenantDiscordBot {
     this.botTag = '';
     this.lastError = '';
     this.registeredGuilds = new Set();
+    this.pendingGuildQueue = [];
+    this.queueRunning = false;
+  }
+
+  extractAppIdFromToken(token) {
+    try {
+      const firstPart = String(token || '').split('.')[0];
+      if (!firstPart) return '';
+      const decoded = Buffer.from(firstPart, 'base64').toString('utf8').trim();
+      return /^\d{15,22}$/.test(decoded) ? decoded : '';
+    } catch {
+      return '';
+    }
   }
 
   getStatus() {
@@ -108,45 +121,67 @@ class MultiTenantDiscordBot {
       console.log('[DiscordBot] DISCORD_BOT_TOKEN chưa cấu hình -> Bỏ qua Gateway Bot (vẫn hỗ trợ Webhook).');
       return;
     }
-    // Always connect Gateway first so the bot comes Online even if command registration warns
+    // Connect Gateway immediately; appId is extracted from token/READY and commands are queued on GUILD_CREATE
     this.connectGateway();
+  }
+
+  async apiFetch(path, options = {}, retries = 3) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const resp = await fetch(`${DISCORD_API}${path}`, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bot ${this.token}`,
+          ...(options.headers || {})
+        },
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (resp.status === 429 && attempt < retries) {
+        const hdrRetry = Number(resp.headers.get('retry-after') || 0);
+        const bodyData = await resp.json().catch(() => ({}));
+        const waitSec = Math.min(30, Math.max(2, hdrRetry || Number(bodyData?.retry_after || 5)));
+        console.warn(`[DiscordBot] HTTP 429 trên ${path}, tự thử lại sau ${waitSec}s...`);
+        await new Promise(r => setTimeout(r, waitSec * 1000));
+        continue;
+      }
+      if (!resp.ok) {
+        const txt = await resp.text().catch(() => '');
+        throw new Error(`Discord API ${path} HTTP ${resp.status}: ${txt}`);
+      }
+      if (resp.status === 204) return null;
+      return resp.json();
+    }
+  }
+
+  enqueueGuildRegistration(guildId) {
+    if (!guildId || this.registeredGuilds.has(guildId)) return;
+    if (!this.pendingGuildQueue.includes(guildId)) {
+      this.pendingGuildQueue.push(guildId);
+    }
+    if (!this.queueRunning) {
+      this.processGuildQueue().catch(() => {});
+    }
+  }
+
+  async processGuildQueue() {
+    this.queueRunning = true;
     try {
-      await this.registerCommands();
-    } catch (err) {
-      this.lastError = err.message;
-      console.error('[DiscordBot] Lỗi đăng ký lệnh:', err.message);
+      while (this.pendingGuildQueue.length > 0) {
+        const gid = this.pendingGuildQueue.shift();
+        try {
+          await this.registerCommandsForGuild(gid);
+          this.lastError = '';
+        } catch (err) {
+          this.lastError = `Guild ${gid}: ${err.message}`;
+          console.warn(`[DiscordBot] Lỗi nạp lệnh cho Guild ${gid}:`, err.message);
+          // Retry once after 30s if rate-limited or transient
+          setTimeout(() => this.enqueueGuildRegistration(gid), 30_000);
+        }
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    } finally {
+      this.queueRunning = false;
     }
-  }
-
-  async apiFetch(path, options = {}) {
-    const resp = await fetch(`${DISCORD_API}${path}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bot ${this.token}`,
-        ...(options.headers || {})
-      },
-      signal: AbortSignal.timeout(10_000)
-    });
-    if (!resp.ok) {
-      const txt = await resp.text().catch(() => '');
-      throw new Error(`Discord API ${path} HTTP ${resp.status}: ${txt}`);
-    }
-    if (resp.status === 204) return null;
-    return resp.json();
-  }
-
-  async registerCommands() {
-    if (!this.appId) {
-      const me = await this.apiFetch('/users/@me');
-      this.appId = me.id;
-    }
-    // Clear global commands so commands are registered per-guild (instant 0s propagation, no duplicates)
-    await this.apiFetch(`/applications/${this.appId}/commands`, {
-      method: 'PUT',
-      body: JSON.stringify([])
-    });
-    console.log('[DiscordBot] Đã bật chế độ đăng ký lệnh tức thì theo từng Server (GUILD_CREATE).');
   }
 
   async registerCommandsForGuild(guildId) {
@@ -205,16 +240,14 @@ class MultiTenantDiscordBot {
         } else if (msg.op === 0 && msg.t === 'READY') {
           this.connected = true;
           this.lastError = '';
+          if (msg.d?.application?.id) this.appId = msg.d.application.id;
           const u = msg.d?.user;
           this.botTag = u ? `${u.username}#${u.discriminator || '0'}` : 'online';
-          console.log(`[DiscordBot] READY! Đã online với tên ${this.botTag}`);
+          console.log(`[DiscordBot] READY! Đã online với tên ${this.botTag} (appId=${this.appId})`);
         } else if (msg.op === 0 && msg.t === 'GUILD_CREATE') {
           const gid = msg.d?.id;
           if (gid) {
-            this.registerCommandsForGuild(gid).catch(err => {
-              this.lastError = `Guild ${gid}: ${err.message}`;
-              console.warn(`[DiscordBot] Lỗi nạp lệnh cho Guild ${gid}:`, err.message);
-            });
+            this.enqueueGuildRegistration(gid);
           }
         } else if (msg.op === 0 && msg.t === 'INTERACTION_CREATE') {
           await this.handleInteraction(msg.d);
