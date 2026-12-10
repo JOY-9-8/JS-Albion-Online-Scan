@@ -90,6 +90,7 @@ class MultiTenantDiscordBot {
     this.connected = false;
     this.botTag = '';
     this.lastError = '';
+    this.lastInteraction = '';
     this.registeredGuilds = new Set();
     this.pendingGuildQueue = [];
     this.queueRunning = false;
@@ -114,6 +115,7 @@ class MultiTenantDiscordBot {
       ownerGuildId: this.ownerGuildId,
       registeredGuilds: Array.from(this.registeredGuilds),
       pendingQueue: this.pendingGuildQueue.length,
+      lastInteraction: this.lastInteraction,
       lastError: this.lastError
     };
   }
@@ -268,7 +270,11 @@ class MultiTenantDiscordBot {
             this.enqueueGuildRegistration(gid);
           }
         } else if (msg.op === 0 && msg.t === 'INTERACTION_CREATE') {
-          await this.handleInteraction(msg.d);
+          this.lastInteraction = `${new Date().toISOString()} cmd=${msg.d?.data?.name || msg.d?.type}`;
+          this.handleInteraction(msg.d).catch(err => {
+            this.lastError = `Interaction ${msg.d?.data?.name || ''}: ${err.message}`;
+            console.error('[DiscordBot] Interaction error:', err.message);
+          });
         }
       } catch (err) {
         this.lastError = err.message;
@@ -300,7 +306,7 @@ class MultiTenantDiscordBot {
           flags: ephemeral ? 64 : 0
         }
       })
-    });
+    }, 0);
   }
 
   getOption(interaction, name) {
