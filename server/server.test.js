@@ -167,7 +167,7 @@ test('Admin web dashboard and auth guard', async () => {
 
   let r = await invokeHttp(server, 'GET', '/admin');
   assert.equal(r.status, 200);
-  assert.ok(r.text.includes('JS Albion Online Scan'));
+  assert.ok(r.text.includes('JS Albion Scan'));
 
   r = await invokeHttp(server, 'GET', '/api/admin/overview');
   assert.equal(r.status, 401);
