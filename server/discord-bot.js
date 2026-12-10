@@ -97,6 +97,8 @@ class MultiTenantDiscordBot {
       configured: Boolean(this.token),
       connected: this.connected,
       botTag: this.botTag,
+      ownerGuildId: this.ownerGuildId,
+      registeredGuilds: Array.from(this.registeredGuilds),
       lastError: this.lastError
     };
   }
@@ -210,6 +212,7 @@ class MultiTenantDiscordBot {
           const gid = msg.d?.id;
           if (gid) {
             this.registerCommandsForGuild(gid).catch(err => {
+              this.lastError = `Guild ${gid}: ${err.message}`;
               console.warn(`[DiscordBot] Lỗi nạp lệnh cho Guild ${gid}:`, err.message);
             });
           }
