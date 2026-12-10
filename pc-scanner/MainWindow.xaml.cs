@@ -17,15 +17,16 @@ public partial class MainWindow : Window
 {
     private readonly PcConfig _cfg;
     private readonly PcEngine _engine;
-    private readonly MiniOverlayWindow _overlay;
+    private MiniOverlayWindow? _overlay;
     private readonly List<ILiveDevice> _openDevices = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly DispatcherTimer _uiTimer;
     private string _activeNicName = "";
-    private bool _suppressUiEvents;
+    private bool _suppressUiEvents = true;
 
     public MainWindow()
     {
+        _suppressUiEvents = true;
         InitializeComponent();
         _cfg = PcConfig.Load();
         _engine = new PcEngine();
@@ -95,7 +96,7 @@ public partial class MainWindow : Window
         BtnResetOverlayPos.Content = PcI18n.T(l, "overlay_reset");
         LblRoomTitle.Text = PcI18n.T(l, "room_title");
         BtnSaveSettings.Content = PcI18n.T(l, "save_settings");
-        _overlay.ApplyLanguage();
+        _overlay?.ApplyLanguage();
     }
 
     private void StartPacketCapture()
@@ -166,7 +167,7 @@ public partial class MainWindow : Window
         TxtCaptureInfo.Text = $"Packets: {snap.PacketsScanned:N0} · NIC: {nic}";
         TxtSubStatus.Text = $"v{AutoUpdater.CurrentVersion} · {snap.CurrentCity}";
         TxtLiveLog.Text = snap.LastLog;
-        if (_overlay.IsVisible) _overlay.RenderSnapshot(snap);
+        if (_overlay != null && _overlay.IsVisible) _overlay.RenderSnapshot(snap);
     }
 
     private async Task VerifyAuthOnStartAsync()
@@ -234,7 +235,7 @@ public partial class MainWindow : Window
 
     private void ChkOverlay_Changed(object sender, RoutedEventArgs e)
     {
-        if (_suppressUiEvents) return;
+        if (_suppressUiEvents || _overlay == null) return;
         _cfg.OverlayVisible = ChkOverlayVisible.IsChecked == true;
         _cfg.Save();
         if (_cfg.OverlayVisible) _overlay.Show(); else _overlay.Hide();
@@ -242,14 +243,14 @@ public partial class MainWindow : Window
 
     private void ChkLock_Changed(object sender, RoutedEventArgs e)
     {
-        if (_suppressUiEvents) return;
+        if (_suppressUiEvents || _overlay == null) return;
         _overlay.SetClickThrough(ChkOverlayLock.IsChecked == true);
         _cfg.Save();
     }
 
     private void SldOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_suppressUiEvents) return;
+        if (_suppressUiEvents || _overlay == null) return;
         _cfg.OverlayOpacity = e.NewValue;
         _overlay.Opacity = e.NewValue;
         _cfg.Save();
@@ -257,6 +258,7 @@ public partial class MainWindow : Window
 
     private void BtnResetOverlayPos_Click(object sender, RoutedEventArgs e)
     {
+        if (_overlay == null) return;
         _cfg.OverlayX = 24;
         _cfg.OverlayY = 24;
         _overlay.Left = 24;
@@ -311,7 +313,7 @@ public partial class MainWindow : Window
     {
         _cts.Cancel();
         _uiTimer.Stop();
-        _overlay.Close();
+        _overlay?.Close();
         foreach (var dev in _openDevices)
         {
             try { dev.StopCapture(); dev.Close(); } catch { }

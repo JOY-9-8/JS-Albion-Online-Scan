@@ -77,10 +77,14 @@ public partial class MiniOverlayWindow : Window
         if (_cfg.OverlayClickThrough) return;
         if (e.ButtonState == MouseButtonState.Pressed)
         {
-            DragMove();
-            _cfg.OverlayX = Left;
-            _cfg.OverlayY = Top;
-            _cfg.Save();
+            try
+            {
+                DragMove();
+                _cfg.OverlayX = Left;
+                _cfg.OverlayY = Top;
+                _cfg.Save();
+            }
+            catch { }
         }
     }
 

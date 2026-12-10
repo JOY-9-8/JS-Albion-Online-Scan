@@ -676,7 +676,7 @@ class FloatingOverlayController(
             langLbl.text = AppStrings.t(context, "language")
             btnCopyDps?.text = AppStrings.t(context, "copy_dps")
             val tabKeys = listOf("tab_dps", "tab_farm", "tab_gath", "tab_flip", "tab_map", "tab_check")
-            tabViews.forEachIndexed { i, tv -> if (i < tabKeys.size) tv.text = AppStrings.t(context, tabKeys[i]) }
+            tabButtons.forEachIndexed { i, tv -> if (i < tabKeys.size) tv.text = AppStrings.t(context, tabKeys[i]) }
         }
         for ((code, label) in listOf("vi" to "Tiếng Việt", "en" to "English", "zh" to "中文")) {
             val b = TextView(context).apply {
