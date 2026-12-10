@@ -89,6 +89,7 @@ class MultiTenantDiscordBot {
     this.connected = false;
     this.botTag = '';
     this.lastError = '';
+    this.registeredGuilds = new Set();
   }
 
   getStatus() {
@@ -138,26 +139,29 @@ class MultiTenantDiscordBot {
       const me = await this.apiFetch('/users/@me');
       this.appId = me.id;
     }
-    // 1. Global customer-only commands (safe, clean, no owner/TNC commands!)
+    // Clear global commands so commands are registered per-guild (instant 0s propagation, no duplicates)
     await this.apiFetch(`/applications/${this.appId}/commands`, {
       method: 'PUT',
-      body: JSON.stringify(GLOBAL_CUSTOMER_COMMANDS)
+      body: JSON.stringify([])
     });
-    console.log(`[DiscordBot] Đã đăng ký ${GLOBAL_CUSTOMER_COMMANDS.length} Global Commands cho khách hàng.`);
+    console.log('[DiscordBot] Đã bật chế độ đăng ký lệnh tức thì theo từng Server (GUILD_CREATE).');
+  }
 
-    // 2. Owner-only commands scoped strictly to OWNER_DISCORD_GUILD_ID
-    if (this.ownerGuildId) {
-      try {
-        await this.apiFetch(`/applications/${this.appId}/guilds/${this.ownerGuildId}/commands`, {
-          method: 'PUT',
-          body: JSON.stringify(OWNER_ADMIN_COMMANDS)
-        });
-        console.log(`[DiscordBot] Đã đăng ký ${OWNER_ADMIN_COMMANDS.length} Owner Commands riêng tại Guild ${this.ownerGuildId}.`);
-      } catch (err) {
-        this.lastError = `Owner guild commands: ${err.message}`;
-        console.warn(`[DiscordBot] Không đăng ký được Owner Commands tại Guild ${this.ownerGuildId} (hãy chắc chắn đã mời Bot vào server này):`, err.message);
-      }
+  async registerCommandsForGuild(guildId) {
+    if (!guildId || this.registeredGuilds.has(guildId)) return;
+    if (!this.appId) {
+      const me = await this.apiFetch('/users/@me');
+      this.appId = me.id;
     }
+    const cmds = (this.ownerGuildId && guildId === this.ownerGuildId)
+      ? [...GLOBAL_CUSTOMER_COMMANDS, ...OWNER_ADMIN_COMMANDS]
+      : GLOBAL_CUSTOMER_COMMANDS;
+    await this.apiFetch(`/applications/${this.appId}/guilds/${guildId}/commands`, {
+      method: 'PUT',
+      body: JSON.stringify(cmds)
+    });
+    this.registeredGuilds.add(guildId);
+    console.log(`[DiscordBot] Đã nạp tức thì ${cmds.length} lệnh / cho Server ${guildId}.`);
   }
 
   connectGateway() {
@@ -202,6 +206,13 @@ class MultiTenantDiscordBot {
           const u = msg.d?.user;
           this.botTag = u ? `${u.username}#${u.discriminator || '0'}` : 'online';
           console.log(`[DiscordBot] READY! Đã online với tên ${this.botTag}`);
+        } else if (msg.op === 0 && msg.t === 'GUILD_CREATE') {
+          const gid = msg.d?.id;
+          if (gid) {
+            this.registerCommandsForGuild(gid).catch(err => {
+              console.warn(`[DiscordBot] Lỗi nạp lệnh cho Guild ${gid}:`, err.message);
+            });
+          }
         } else if (msg.op === 0 && msg.t === 'INTERACTION_CREATE') {
           await this.handleInteraction(msg.d);
         }
