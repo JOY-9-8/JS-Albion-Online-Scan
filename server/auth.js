@@ -180,6 +180,7 @@ class AuthService {
       }
     ];
     const user = {
+      userId: crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'),
       username: cleanUser,
       passwordHash: hash,
       salt,
@@ -337,10 +338,13 @@ class AuthService {
     const safeDays = Math.min(3650, Math.max(1, Number(days) || 30));
     const created = [];
     for (let i = 0; i < safeCount; i++) {
-      const part1 = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const part2 = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const part3 = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const code = `JS-${safeDays}D-${part1}-${part2}-${part3}`;
+      let code;
+      do {
+        const part1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+        const part2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+        const part3 = crypto.randomBytes(2).toString('hex').toUpperCase();
+        code = `JS-${safeDays}D-${part1}-${part2}-${part3}`;
+      } while (this.store.getKey(code));
       const keyObj = {
         code,
         days: safeDays,

@@ -66,8 +66,12 @@ class RoomService {
   }
 
   createRoom({ name, ownerUsername, boundGuild = '', boundAlliance = '', webhookUrl = '', minIp = 0, minEstValue = 0, ignoreSameGuild = true }) {
+    let roomId;
+    do {
+      roomId = randomRoomId();
+    } while (this.store.getRoom(roomId));
     const room = {
-      roomId: randomRoomId(),
+      roomId,
       roomSecret: randomRoomSecret(),
       name: String(name || `${ownerUsername}'s Squad`).slice(0, 48),
       ownerUsername: ownerUsername || 'owner',
