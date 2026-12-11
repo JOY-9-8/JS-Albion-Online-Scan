@@ -12,10 +12,13 @@ function getPortalHtml() {
     .nav { max-width:1080px; margin:0 auto; padding:18px 20px; display:flex; justify-content:space-between; align-items:center; }
     .brand { font-size:21px; font-weight:800; color:var(--gold2); display:flex; align-items:center; gap:8px; }
     .container { max-width:1080px; margin:0 auto; padding:10px 20px 50px; }
-    .hero { text-align:center; padding:26px 12px 30px; }
-    .hero h1 { margin:0 0 10px; font-size:34px; line-height:1.2; background:linear-gradient(90deg, #fff, var(--gold2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
-    .hero p { margin:0 auto; max-width:640px; color:var(--muted); font-size:15px; line-height:1.5; }
-    .features { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin:24px 0 30px; }
+    .hero { text-align:center; padding:12px 12px 14px; }
+    .hero h1 { margin:0 0 6px; font-size:26px; line-height:1.2; background:linear-gradient(90deg, #fff, var(--gold2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .hero p { margin:0 auto; max-width:680px; color:var(--muted); font-size:14px; line-height:1.45; }
+    .hero-dl { display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:12px; }
+    .hero-dl a { display:inline-block; padding:9px 16px; border-radius:8px; background:linear-gradient(135deg,#1e293b,#0f172a); border:1px solid var(--gold); color:var(--gold2); text-decoration:none; font-weight:700; font-size:13px; }
+    .hero-dl a:hover { background:var(--gold); color:#090d16; }
+    .features { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin:12px 0 18px; }
     .feat { background:var(--card2); border:1px solid var(--border); border-radius:12px; padding:14px; font-size:13px; }
     .feat b { display:block; color:var(--gold2); margin-bottom:4px; font-size:14px; }
     .grid-2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:18px; align-items:start; }
@@ -66,6 +69,10 @@ function getPortalHtml() {
   <div class="hero">
     <h1 data-i18n="hero_title">Công cụ hỗ trợ Albion Online chuyên nghiệp</h1>
     <p data-i18n="hero_sub">Thông báo Inspect kiểu Messenger hiện Icon trang bị, bảo mật 2 lớp theo Guild, Discord Bot tự động, đo Fame/DPS/Câu cá chuẩn xác. Dùng chung 1 tài khoản cho tối đa 3 thiết bị (PC &amp; Mobile).</p>
+    <div class="hero-dl">
+      <a href="/api/app-update/download?asset=JS-TOOL.exe">💻 Tải JS-TOOL.exe (Windows PC)</a>
+      <a href="/api/app-update/download?asset=JS-TOOL.apk">🤖 Tải JS-TOOL.apk (Android)</a>
+    </div>
   </div>
 
   <div class="features">
