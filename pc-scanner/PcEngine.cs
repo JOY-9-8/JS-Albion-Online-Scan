@@ -1479,7 +1479,7 @@ public sealed class PcEngine
         {
             long now = NowMs();
             string fp = $"{finalIp}:{finalEst}:{finalEquip.Count}";
-            if (!_checkBotSentMs.TryGetValue(keyGuid, out var prev) || prev.Fp != fp || now - prev.Ts >= 30_000)
+            if (!_checkBotSentMs.TryGetValue(keyGuid, out var prevSent) || prevSent.Fp != fp || now - prevSent.Ts >= 30_000)
             {
                 if (finalIp > 0 || finalEst > 0)
                 {
