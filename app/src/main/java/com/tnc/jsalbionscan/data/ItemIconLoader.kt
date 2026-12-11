@@ -136,4 +136,49 @@ object ItemIconLoader {
         }
         return null
     }
+
+    fun getOrLoadBlocking(context: Context, uniqueName: String?): Bitmap? {
+        if (uniqueName.isNullOrBlank() || uniqueName.startsWith("ITEM_")) return null
+        memoryCache.get(uniqueName)?.let { return it }
+        if (failedKeys.contains(uniqueName)) return null
+
+        val appCtx = context.applicationContext
+        val cacheDir = File(appCtx.cacheDir, "albion_icons").apply { if (!exists()) mkdirs() }
+        val cacheFile = File(cacheDir, safeFileName(uniqueName))
+        if (cacheFile.exists() && cacheFile.length() > 100L) {
+            val bmp = BitmapFactory.decodeFile(cacheFile.absolutePath)
+            if (bmp != null) {
+                memoryCache.put(uniqueName, bmp)
+                return bmp
+            }
+        }
+
+        return try {
+            val url = "https://render.albiononline.com/v1/item/$uniqueName.png?size=64"
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2500
+                readTimeout = 2500
+                setRequestProperty("User-Agent", "JS-Albion-Online-Scan/2.24")
+            }
+            var result: Bitmap? = null
+            if (conn.responseCode in 200..299) {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null) {
+                    memoryCache.put(uniqueName, bmp)
+                    try { FileOutputStream(cacheFile).use { it.write(bytes) } } catch (_: Exception) {}
+                    result = bmp
+                } else {
+                    failedKeys.add(uniqueName)
+                }
+            } else {
+                failedKeys.add(uniqueName)
+            }
+            conn.disconnect()
+            result
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

@@ -1531,7 +1531,7 @@ object SessionTracker {
         if (checkBotEnabled && (finalIp > 0 || finalEst > 0L || finalEquip.isNotEmpty())) {
             val now = System.currentTimeMillis()
             val lastSent = checkBotSentMs[keyGuid] ?: 0L
-            if (now - lastSent >= 30_000L) {
+            if (now - lastSent >= 3_000L) {
                 checkBotSentMs[keyGuid] = now
                 sendCheckToDiscordAsync(newEntry)
             }

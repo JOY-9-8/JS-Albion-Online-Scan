@@ -14,7 +14,9 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.tnc.jsalbionscan.R
 import com.tnc.jsalbionscan.data.ItemIconLoader
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Hiển thị thông báo Inspect kiểu Messenger (Heads-up Notification) kèm Icon trang bị thay vì tên chữ.
@@ -22,7 +24,8 @@ import java.util.concurrent.Executors
 object MessengerNotificationHelper {
     private const val CHANNEL_ID = "js_tool_inspect_msg"
     private const val NOTIF_ID_BASE = 7001
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(4)
+    private val iconPool = Executors.newFixedThreadPool(8)
 
     fun showInspectNotification(
         context: Context,
@@ -98,14 +101,30 @@ object MessengerNotificationHelper {
             strokeWidth = 2f
         }
 
+        val bitmaps = arrayOfNulls<Bitmap>(uniqueNames.size)
+        val latch = CountDownLatch(uniqueNames.size)
         for ((idx, uid) in uniqueNames.withIndex()) {
+            iconPool.execute {
+                try {
+                    bitmaps[idx] = ItemIconLoader.getOrLoadBlocking(context, uid)
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        try {
+            latch.await(2500L, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+        }
+
+        for (idx in uniqueNames.indices) {
             val left = (pad + idx * (iconSize + gap)).toFloat()
             val top = pad.toFloat()
             val rect = RectF(left, top, left + iconSize, top + iconSize)
             canvas.drawRoundRect(rect, 12f, 12f, boxPaint)
             canvas.drawRoundRect(rect, 12f, 12f, borderPaint)
 
-            val iconBmp = ItemIconLoader.getOrLoad(context, uid) {}
+            val iconBmp = bitmaps[idx]
             if (iconBmp != null) {
                 val dst = RectF(left + 6f, top + 6f, left + iconSize - 6f, top + iconSize - 6f)
                 canvas.drawBitmap(iconBmp, null, dst, null)

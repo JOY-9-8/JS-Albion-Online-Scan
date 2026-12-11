@@ -1478,7 +1478,7 @@ public sealed class PcEngine
         if (_checkBotEnabled && (finalIp > 0 || finalEst > 0 || finalEquip.Count > 0))
         {
             long now = NowMs();
-            if (!_checkBotSentMs.TryGetValue(keyGuid, out var lastSent) || now - lastSent >= 30_000)
+            if (!_checkBotSentMs.TryGetValue(keyGuid, out var lastSent) || now - lastSent >= 3_000)
             {
                 if (finalIp > 0 || finalEst > 0)
                 {

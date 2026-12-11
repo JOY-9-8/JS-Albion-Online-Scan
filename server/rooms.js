@@ -2,7 +2,7 @@ const crypto = require('crypto');
 
 const FEED_TTL_MS = 15 * 60 * 1000;
 const FEED_MAX_PER_ROOM = 100;
-const DEDUP_WINDOW_MS = 60 * 1000;
+const DEDUP_WINDOW_MS = 5 * 1000;
 
 function randomRoomId() {
   return 'RM-' + crypto.randomBytes(3).toString('hex').toUpperCase();
