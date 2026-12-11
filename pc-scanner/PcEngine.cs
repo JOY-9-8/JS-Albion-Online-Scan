@@ -281,7 +281,7 @@ public sealed class PcEngine
     private double _selfPosX, _selfPosY;
     private bool _hasSelfPos;
     private bool _checkBotEnabled;
-    private readonly Dictionary<string, long> _checkBotSentMs = new();
+    private readonly Dictionary<string, (long Ts, string Fp)> _checkBotSentMs = new();
     private long _lastGatherMs;
     private long _lastFishMs;
     private long _lastKnownTotalFame;
@@ -343,7 +343,7 @@ public sealed class PcEngine
         {
             while (true)
             {
-                await Task.Delay(500);
+                await Task.Delay(400);
                 await PollRecentQuickChecksAsync();
             }
         });
@@ -1478,11 +1478,12 @@ public sealed class PcEngine
         if (_checkBotEnabled && (finalIp > 0 || finalEst > 0 || finalEquip.Count > 0))
         {
             long now = NowMs();
-            if (!_checkBotSentMs.TryGetValue(keyGuid, out var lastSent) || now - lastSent >= 3_000)
+            string fp = $"{finalIp}:{finalEst}:{finalEquip.Count}";
+            if (!_checkBotSentMs.TryGetValue(keyGuid, out var prev) || prev.Fp != fp || now - prev.Ts >= 30_000)
             {
                 if (finalIp > 0 || finalEst > 0)
                 {
-                    _checkBotSentMs[keyGuid] = now;
+                    _checkBotSentMs[keyGuid] = (now, fp);
                     SendCheckToDiscordAsync(entry, _currentZoneName, CurrentCompassDirectionLocked(), _selfName);
                 }
             }

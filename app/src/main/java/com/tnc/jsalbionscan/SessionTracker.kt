@@ -200,6 +200,9 @@ object SessionTracker {
     private const val CHECK_BOT_URL = "https://js-albion-online-scan-8vfd.onrender.com/api/albion-check"
     private const val CHECK_BOT_API_KEY = "0634278"
     private val otaExecutor = Executors.newSingleThreadExecutor()
+    private val inspectSendExecutor = Executors.newFixedThreadPool(3)
+    private val roomPollExecutor = Executors.newSingleThreadExecutor()
+    private val roomPollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val clusterToCity = mapOf(
         "0007" to "Thetford",
@@ -240,7 +243,7 @@ object SessionTracker {
     @Volatile private var selfPosX: Double = 0.0
     @Volatile private var selfPosY: Double = 0.0
     @Volatile private var hasSelfPos: Boolean = false
-    private val checkBotSentMs = ConcurrentHashMap<String, Long>()
+    private val checkBotSentMs = ConcurrentHashMap<String, Pair<Long, String>>()
     @Volatile var lastGatherActionMs: Long = 0L
     @Volatile var lastFishingFinishedMs: Long = 0L
     @Volatile private var lastKnownTotalFame: Long = 0L
@@ -319,6 +322,8 @@ object SessionTracker {
                 }
                 conn.disconnect()
             } catch (_: Exception) {
+            } finally {
+                roomPollInFlight.set(false)
             }
         }
     }
@@ -363,9 +368,10 @@ object SessionTracker {
         val rSec = squadRoomSecret.trim()
         if (rId.isEmpty() || rSec.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (now - lastQuickCheckPollMs < 500L) return
+        if (now - lastQuickCheckPollMs < 400L) return
+        if (!roomPollInFlight.compareAndSet(false, true)) return
         lastQuickCheckPollMs = now
-        otaExecutor.execute {
+        roomPollExecutor.execute {
             try {
                 val encRoom = java.net.URLEncoder.encode(rId, "UTF-8")
                 val encSec = java.net.URLEncoder.encode(rSec, "UTF-8")
@@ -374,8 +380,8 @@ object SessionTracker {
                 val url = URL("https://js-albion-online-scan-8vfd.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs&roomId=$encRoom&roomSecret=$encSec&selfGuild=$encGuild&selfAlliance=$encAlly")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 4000
-                    readTimeout = 4000
+                    connectTimeout = 2000
+                    readTimeout = 2000
                     setRequestProperty("x-api-key", CHECK_BOT_API_KEY)
                 }
                 if (conn.responseCode in 200..299) {
@@ -456,6 +462,8 @@ object SessionTracker {
                 }
                 conn.disconnect()
             } catch (_: Exception) {
+            } finally {
+                roomPollInFlight.set(false)
             }
         }
     }
@@ -1423,7 +1431,7 @@ object SessionTracker {
         val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
         val direction = currentCompassDirection()
         val reporter = selfName
-        otaExecutor.execute {
+        inspectSendExecutor.execute {
             try {
                 val uidArr = org.json.JSONArray()
                 for (u in entry.equipmentUniqueNames) uidArr.put(u)
@@ -1462,6 +1470,8 @@ object SessionTracker {
                 }
                 conn.disconnect()
             } catch (_: Exception) {
+            } finally {
+                roomPollInFlight.set(false)
             }
         }
     }
@@ -1530,9 +1540,10 @@ object SessionTracker {
 
         if (checkBotEnabled && (finalIp > 0 || finalEst > 0L || finalEquip.isNotEmpty())) {
             val now = System.currentTimeMillis()
-            val lastSent = checkBotSentMs[keyGuid] ?: 0L
-            if (now - lastSent >= 3_000L) {
-                checkBotSentMs[keyGuid] = now
+            val fp = "$finalIp:$finalEst:${finalEquip.size}"
+            val prev = checkBotSentMs[keyGuid]
+            if (prev == null || prev.second != fp || now - prev.first >= 30_000L) {
+                checkBotSentMs[keyGuid] = Pair(now, fp)
                 sendCheckToDiscordAsync(newEntry)
             }
         }

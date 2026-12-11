@@ -113,7 +113,7 @@ object MessengerNotificationHelper {
             }
         }
         try {
-            latch.await(2500L, TimeUnit.MILLISECONDS)
+            latch.await(450L, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
         }
 
