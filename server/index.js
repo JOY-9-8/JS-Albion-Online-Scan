@@ -277,8 +277,8 @@ function createAppServer(options = {}) {
           ok: true,
           latestVersion,
           name,
-          downloadUrl: `${selfBase}/api/app-update/download?asset=JS-Albion-Online-Scan.apk`,
-          pcDownloadUrl: `${selfBase}/api/app-update/download?asset=JS-Albion-PC-Scanner.exe`
+          downloadUrl: `${selfBase}/api/app-update/download?asset=JS-TOOL.apk`,
+          pcDownloadUrl: `${selfBase}/api/app-update/download?asset=JS-TOOL.exe`
         });
       } catch (err) {
         return sendJson(res, 502, { ok: false, error: err.message });
@@ -287,13 +287,25 @@ function createAppServer(options = {}) {
 
     if (req.method === 'GET' && pathname === '/api/app-update/download') {
       try {
-        const assetName = String(parsedUrl.searchParams.get('asset') || 'JS-Albion-Online-Scan.apk').trim();
-        const allowed = new Set(['JS-Albion-Online-Scan.apk', 'JS-Albion-Online-Scan.ipa', 'JS-Albion-PC-Scanner.exe']);
+        const assetName = String(parsedUrl.searchParams.get('asset') || 'JS-TOOL.apk').trim();
+        const allowed = new Set([
+          'JS-TOOL.apk', 'JS-TOOL.ipa', 'JS-TOOL.exe',
+          'JS-Albion-Online-Scan.apk', 'JS-Albion-Online-Scan.ipa', 'JS-Albion-PC-Scanner.exe'
+        ]);
         if (!allowed.has(assetName)) {
           return sendJson(res, 400, { ok: false, error: 'Tên file không hợp lệ.' });
         }
+        const fallbackMap = {
+          'JS-Albion-Online-Scan.apk': 'JS-TOOL.apk',
+          'JS-Albion-Online-Scan.ipa': 'JS-TOOL.ipa',
+          'JS-Albion-PC-Scanner.exe': 'JS-TOOL.exe',
+          'JS-TOOL.apk': 'JS-Albion-Online-Scan.apk',
+          'JS-TOOL.ipa': 'JS-Albion-Online-Scan.ipa',
+          'JS-TOOL.exe': 'JS-Albion-PC-Scanner.exe'
+        };
         const rel = await fetchLatestRelease();
-        const asset = (rel?.assets || []).find(a => a?.name === assetName);
+        const assets = rel?.assets || [];
+        const asset = assets.find(a => a?.name === assetName) || assets.find(a => a?.name === fallbackMap[assetName]);
         if (!asset?.url) {
           return sendJson(res, 404, { ok: false, error: `Không tìm thấy ${assetName}` });
         }

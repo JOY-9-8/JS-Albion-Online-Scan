@@ -48,13 +48,13 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk JS-Albion-Online-Scan.apk
+        run: cp app/build/outputs/apk/release/app-release.apk JS-TOOL.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JS-Albion-Online-Scan-APK
-          path: JS-Albion-Online-Scan.apk
+          name: JS-TOOL-APK
+          path: JS-TOOL.apk
 
       - name: Extract Version Name
         id: version
@@ -66,7 +66,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JS Albion Online Scan v${{ steps.version.outputs.name }}"
-          body: "Signed Release APK v${{ steps.version.outputs.name }} - Sửa lỗi JSON chợ và chống crash khi load chợ nhanh"
-          files: JS-Albion-Online-Scan.apk
+          name: "JS TOOL v${{ steps.version.outputs.name }}"
+          body: "Signed Release APK v${{ steps.version.outputs.name }}"
+          files: JS-TOOL.apk
           make_latest: true

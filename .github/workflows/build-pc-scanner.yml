@@ -30,17 +30,17 @@ jobs:
         run: dotnet publish JSAlbionPcScanner.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
 
       - name: Copy EXE to root
-        run: copy pc-scanner\publish\JS-Albion-PC-Scanner.exe JS-Albion-PC-Scanner.exe
+        run: copy pc-scanner\publish\JS-TOOL.exe JS-TOOL.exe
 
       - name: Upload PC Scanner Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JS-Albion-PC-Scanner-EXE
-          path: JS-Albion-PC-Scanner.exe
+          name: JS-TOOL-EXE
+          path: JS-TOOL.exe
 
       - name: Attach PC Scanner EXE to Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          files: JS-Albion-PC-Scanner.exe
+          files: JS-TOOL.exe
           make_latest: true

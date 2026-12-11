@@ -152,7 +152,7 @@ public static class AutoUpdater
             string latest = root.TryGetProperty("latestVersion", out var vEl) ? (vEl.GetString() ?? "") : "";
             string dlUrl = root.TryGetProperty("pcDownloadUrl", out var dEl) ? (dEl.GetString() ?? "") : "";
             if (string.IsNullOrWhiteSpace(dlUrl))
-                dlUrl = $"{cfg.ServerUrl.TrimEnd('/')}/api/app-update/download?asset=JS-Albion-PC-Scanner.exe";
+                dlUrl = $"{cfg.ServerUrl.TrimEnd('/')}/api/app-update/download?asset=JS-TOOL.exe";
 
             bool hasNew = !string.IsNullOrWhiteSpace(latest) &&
                           Version.TryParse(latest, out var lv) &&
@@ -174,7 +174,7 @@ public static class AutoUpdater
             if (string.IsNullOrWhiteSpace(currentExe) || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            string tempExe = Path.Combine(Path.GetTempPath(), "JS-Albion-PC-Scanner-new.exe");
+            string tempExe = Path.Combine(Path.GetTempPath(), "JS-TOOL-new.exe");
             var bytes = await Http.GetByteArrayAsync(downloadUrl);
             if (bytes.Length < 100_000) return false;
             await File.WriteAllBytesAsync(tempExe, bytes);

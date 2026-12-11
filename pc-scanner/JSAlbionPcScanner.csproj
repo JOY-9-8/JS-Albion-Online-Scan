@@ -5,8 +5,8 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>JS-Albion-PC-Scanner</AssemblyName>
-    <Version>2.2.8</Version>
+    <AssemblyName>JS-TOOL</AssemblyName>
+    <Version>2.2.9</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

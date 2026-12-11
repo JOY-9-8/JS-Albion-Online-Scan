@@ -121,8 +121,8 @@ function getPortalHtml() {
         <div style="font-size:15px;font-weight:700;color:var(--gold2)" data-i18n="dl_title">📦 Tải ứng dụng chính thức</div>
         <div style="font-size:12px;color:var(--muted);margin-top:4px" data-i18n="dl_sub">Dùng chung 1 tài khoản cho PC &amp; Điện thoại (tối đa 3 thiết bị).</div>
         <div class="dl-grid">
-          <a class="dl-btn" href="/api/app-update/download?asset=JS-Albion-PC-Scanner.exe">💻 Windows PC (.exe)</a>
-          <a class="dl-btn" href="/api/app-update/download?asset=JS-Albion-Online-Scan.apk">🤖 Android (.apk)</a>
+          <a class="dl-btn" href="/api/app-update/download?asset=JS-TOOL.exe">💻 Windows PC (.exe)</a>
+          <a class="dl-btn" href="/api/app-update/download?asset=JS-TOOL.apk">🤖 Android (.apk)</a>
         </div>
       </div>
     </div>
