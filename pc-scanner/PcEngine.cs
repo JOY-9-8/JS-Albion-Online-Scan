@@ -1478,8 +1478,8 @@ public sealed class PcEngine
         if (_checkBotEnabled && (finalIp > 0 || finalEst > 0 || finalEquip.Count > 0))
         {
             long now = NowMs();
-            string fp = $"{finalIp}:{finalEst}:{finalEquip.Count}";
-            if (!_checkBotSentMs.TryGetValue(keyGuid, out var prevSent) || prevSent.Fp != fp || now - prevSent.Ts >= 30_000)
+            string fp = $"{finalIp}";
+            if (!_checkBotSentMs.TryGetValue(keyGuid, out var prevSent) || prevSent.Fp != fp || now - prevSent.Ts >= 60_000)
             {
                 if (finalIp > 0 || finalEst > 0)
                 {

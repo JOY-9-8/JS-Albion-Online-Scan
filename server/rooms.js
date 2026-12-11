@@ -2,7 +2,7 @@ const crypto = require('crypto');
 
 const FEED_TTL_MS = 15 * 60 * 1000;
 const FEED_MAX_PER_ROOM = 100;
-const DEDUP_WINDOW_MS = 30 * 1000;
+const DEDUP_WINDOW_MS = 60 * 1000;
 
 function randomRoomId() {
   return 'RM-' + crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -179,7 +179,7 @@ class RoomService {
 
     const now = Date.now();
     const dedupKey = `${room.roomId}:${String(playerName).trim().toLowerCase()}`;
-    const fingerprint = `${Number(itemPower) || 0}:${Number(estValue) || 0}:${String(zoneName || '').trim()}:${Array.isArray(equipmentUniqueNames) ? equipmentUniqueNames.length : 0}`;
+    const fingerprint = `${Number(itemPower) || 0}:${String(zoneName || '').trim().toLowerCase()}`;
     const prev = this.dedup.get(dedupKey);
     if (prev && now - prev.ts < DEDUP_WINDOW_MS && prev.fingerprint === fingerprint) {
       return { status: 200, body: { ok: true, skipped: 'dedup_cooldown' } };

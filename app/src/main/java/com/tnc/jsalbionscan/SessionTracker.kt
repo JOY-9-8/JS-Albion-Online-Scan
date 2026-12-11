@@ -1540,9 +1540,9 @@ object SessionTracker {
 
         if (checkBotEnabled && (finalIp > 0 || finalEst > 0L || finalEquip.isNotEmpty())) {
             val now = System.currentTimeMillis()
-            val fp = "$finalIp:$finalEst:${finalEquip.size}"
+            val fp = "$finalIp"
             val prev = checkBotSentMs[keyGuid]
-            if (prev == null || prev.second != fp || now - prev.first >= 30_000L) {
+            if (prev == null || prev.second != fp || now - prev.first >= 60_000L) {
                 checkBotSentMs[keyGuid] = Pair(now, fp)
                 sendCheckToDiscordAsync(newEntry)
             }

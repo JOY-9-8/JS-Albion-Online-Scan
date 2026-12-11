@@ -11,8 +11,8 @@ android {
         applicationId = "com.tnc.jsalbionscan"
         minSdk = 26
         targetSdk = 34
-        versionCode = 71
-        versionName = "2.24.9"
+        versionCode = 72
+        versionName = "2.24.10"
     }
 
     signingConfigs {
