@@ -1854,6 +1854,23 @@ public sealed class PcEngine
                 {
                     _quickCheckAlert = picked;
                     _lastLog = $"📡 Scout ({picked.Reporter}): {picked.PlayerName} ({picked.ItemPower} IP)";
+                    string scoutGuid = $"scout:{picked.PlayerName}:{picked.ItemPower}";
+                    if (!_checkLog.Any(x => x.Guid == scoutGuid))
+                    {
+                        _checkLog.Insert(0, new CheckEntryDto
+                        {
+                            Guid = scoutGuid,
+                            TimeText = TimeNow(),
+                            PlayerName = $"📡 {picked.PlayerName} ({(string.IsNullOrEmpty(picked.Reporter) ? "Scout" : picked.Reporter)})",
+                            GuildName = picked.GuildName,
+                            AllianceName = picked.AllianceName,
+                            ItemPower = picked.ItemPower,
+                            EquipmentUniqueNames = picked.EquipmentUniqueNames,
+                            EstimatedGearValue = picked.EstValue,
+                            InspectEstValue = picked.EstValue
+                        });
+                        if (_checkLog.Count > 50) _checkLog.RemoveRange(50, _checkLog.Count - 50);
+                    }
                 }
             }
         }

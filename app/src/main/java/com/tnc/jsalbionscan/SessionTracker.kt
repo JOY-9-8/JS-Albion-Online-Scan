@@ -417,6 +417,21 @@ object SessionTracker {
                     lastQuickCheckCreatedAtMs = newestCreated
                     if (picked != null && picked.playerName.isNotBlank()) {
                         quickCheckAlert = picked
+                        val scoutGuid = "scout:${picked.id.ifBlank { "${picked.playerName}:${picked.itemPower}" }}"
+                        if (checkLog.none { it.guid == scoutGuid }) {
+                            val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+                            checkLog.add(0, CheckEntry(
+                                guid = scoutGuid,
+                                timeText = timeStr,
+                                playerName = "📡 ${picked.playerName} (${picked.reporter.ifBlank { "Scout" }})",
+                                guildName = picked.guildName,
+                                allianceName = picked.allianceName,
+                                itemPower = picked.itemPower,
+                                equipmentUniqueNames = picked.equipmentUniqueNames,
+                                inspectEstValue = picked.estValue
+                            ))
+                            while (checkLog.size > 50) checkLog.removeAt(checkLog.size - 1)
+                        }
                         val guildTag = if (picked.guildName.isNotBlank()) " [${picked.guildName}]" else ""
                         onInspectMessengerAlert?.invoke(
                             "JS TOOL · ${picked.playerName}$guildTag",
