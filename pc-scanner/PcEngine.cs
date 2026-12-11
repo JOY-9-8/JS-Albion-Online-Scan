@@ -72,6 +72,8 @@ public sealed class CheckEntryDto
     [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
     [JsonPropertyName("activeSpellUniqueNames")] public List<string> ActiveSpellUniqueNames { get; set; } = new();
     [JsonPropertyName("estimatedGearValue")] public long EstimatedGearValue { get; set; }
+    [JsonPropertyName("zoneName")] public string ZoneName { get; set; } = "";
+    [JsonPropertyName("direction")] public string Direction { get; set; } = "";
     [JsonIgnore] public long InspectEstValue { get; set; }
     [JsonIgnore] public long LeftRangeAtMs { get; set; }
 }
@@ -168,6 +170,7 @@ public sealed class LiveSnapshotDto
     [JsonPropertyName("farmRunHistory")] public List<FarmRunDto> FarmRunHistory { get; set; } = new();
     [JsonPropertyName("partyRoster")] public List<PartyRosterDto> PartyRoster { get; set; } = new();
     [JsonPropertyName("quickCheckAlert")] public QuickCheckAlertDto? QuickCheckAlert { get; set; }
+    [JsonPropertyName("remoteAlertBatch")] public List<QuickCheckAlertDto> RemoteAlertBatch { get; set; } = new();
 
     [JsonPropertyName("mapSummaryText")] public string MapSummaryText { get; set; } = "👉 Di chuyển qua 1 map bất kỳ để tự nhận diện & gợi ý đường thoát an toàn.";
     [JsonPropertyName("checkLog")] public List<CheckEntryDto> CheckLog { get; set; } = new();
@@ -267,6 +270,7 @@ public sealed class PcEngine
     private FarmRunDto? _currentFarmRun;
     private readonly List<FarmRunDto> _farmRunHistory = new();
     private QuickCheckAlertDto? _quickCheckAlert;
+    private readonly Queue<QuickCheckAlertDto> _pendingRemoteAlerts = new();
     private long _lastQuickCheckCreatedAtMs;
     private long _lastKnownSilver = -1;
     private long _selfObjectId = -1;
@@ -1455,7 +1459,8 @@ public sealed class PcEngine
             Guid = keyGuid, TimeText = TimeNow(), PlayerName = pName,
             GuildName = pGuild, AllianceName = pAlly,
             ItemPower = finalIp, EquipmentUniqueNames = finalEquip, ActiveSpellUniqueNames = mergedSpells,
-            InspectEstValue = finalEst, EstimatedGearValue = finalEst
+            InspectEstValue = finalEst, EstimatedGearValue = finalEst,
+            ZoneName = _currentZoneName, Direction = CurrentCompassDirectionLocked()
         };
         _checkLog.RemoveAll(x => x.Guid == keyGuid);
         _checkLog.Insert(0, entry);
@@ -1820,39 +1825,39 @@ public sealed class PcEngine
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("items", out var itemsEl) || itemsEl.ValueKind != JsonValueKind.Array) return;
             long newest = since;
-            QuickCheckAlertDto? picked = null;
+            var batch = new List<QuickCheckAlertDto>();
             foreach (var el in itemsEl.EnumerateArray())
             {
                 long created = el.TryGetProperty("createdAtMs", out var cm) ? cm.GetInt64() : 0;
                 if (created > newest) newest = created;
                 string rep = el.TryGetProperty("reporter", out var rp) ? (rp.GetString()?.Trim() ?? "") : "";
                 if (myName.Length > 0 && rep.Equals(myName, StringComparison.OrdinalIgnoreCase)) continue;
-                if (picked == null)
+                var eqList = new List<string>();
+                if (el.TryGetProperty("equipmentUniqueNames", out var eqEl) && eqEl.ValueKind == JsonValueKind.Array)
+                    foreach (var u in eqEl.EnumerateArray()) { var s = u.GetString()?.Trim(); if (!string.IsNullOrEmpty(s)) eqList.Add(s); }
+                var alert = new QuickCheckAlertDto
                 {
-                    var eqList = new List<string>();
-                    if (el.TryGetProperty("equipmentUniqueNames", out var eqEl) && eqEl.ValueKind == JsonValueKind.Array)
-                        foreach (var u in eqEl.EnumerateArray()) { var s = u.GetString()?.Trim(); if (!string.IsNullOrEmpty(s)) eqList.Add(s); }
-                    picked = new QuickCheckAlertDto
-                    {
-                        PlayerName = el.TryGetProperty("playerName", out var pn) ? (pn.GetString() ?? "") : "",
-                        GuildName = el.TryGetProperty("guildName", out var gn) ? (gn.GetString() ?? "") : "",
-                        AllianceName = el.TryGetProperty("allianceName", out var an) ? (an.GetString() ?? "") : "",
-                        ItemPower = el.TryGetProperty("itemPower", out var ip) ? ip.GetInt32() : 0,
-                        EstValue = el.TryGetProperty("estValue", out var ev) ? ev.GetInt64() : 0,
-                        ZoneName = el.TryGetProperty("zoneName", out var zn) ? (zn.GetString() ?? "") : "",
-                        Direction = el.TryGetProperty("direction", out var dr) ? (dr.GetString() ?? "") : "",
-                        Reporter = rep,
-                        EquipmentUniqueNames = eqList,
-                        ReceivedAtMs = NowMs()
-                    };
-                }
+                    PlayerName = el.TryGetProperty("playerName", out var pn) ? (pn.GetString() ?? "") : "",
+                    GuildName = el.TryGetProperty("guildName", out var gn) ? (gn.GetString() ?? "") : "",
+                    AllianceName = el.TryGetProperty("allianceName", out var an) ? (an.GetString() ?? "") : "",
+                    ItemPower = el.TryGetProperty("itemPower", out var ip) ? ip.GetInt32() : 0,
+                    EstValue = el.TryGetProperty("estValue", out var ev) ? ev.GetInt64() : 0,
+                    ZoneName = el.TryGetProperty("zoneName", out var zn) ? (zn.GetString() ?? "") : "",
+                    Direction = el.TryGetProperty("direction", out var dr) ? (dr.GetString() ?? "") : "",
+                    Reporter = rep,
+                    EquipmentUniqueNames = eqList,
+                    ReceivedAtMs = NowMs()
+                };
+                if (alert.PlayerName.Length > 0) batch.Add(alert);
             }
             lock (_lock)
             {
                 _lastQuickCheckCreatedAtMs = newest;
-                if (picked != null && picked.PlayerName.Length > 0)
+                foreach (var picked in batch)
                 {
                     _quickCheckAlert = picked;
+                    _pendingRemoteAlerts.Enqueue(picked);
+                    while (_pendingRemoteAlerts.Count > 12) _pendingRemoteAlerts.Dequeue();
                     _lastLog = $"📡 Scout ({picked.Reporter}): {picked.PlayerName} ({picked.ItemPower} IP)";
                     string scoutGuid = $"scout:{picked.PlayerName}:{picked.ItemPower}";
                     if (!_checkLog.Any(x => x.Guid == scoutGuid))
@@ -1867,7 +1872,9 @@ public sealed class PcEngine
                             ItemPower = picked.ItemPower,
                             EquipmentUniqueNames = picked.EquipmentUniqueNames,
                             EstimatedGearValue = picked.EstValue,
-                            InspectEstValue = picked.EstValue
+                            InspectEstValue = picked.EstValue,
+                            ZoneName = picked.ZoneName,
+                            Direction = picked.Direction
                         });
                         if (_checkLog.Count > 50) _checkLog.RemoveRange(50, _checkLog.Count - 50);
                     }
@@ -2459,6 +2466,7 @@ public sealed class PcEngine
                 FarmRunHistory = _farmRunHistory.Take(10).ToList(),
                 PartyRoster = GetPartyRosterLocked(12),
                 QuickCheckAlert = (_quickCheckAlert != null && now - _quickCheckAlert.ReceivedAtMs <= 15_000) ? _quickCheckAlert : (_quickCheckAlert = null),
+                RemoteAlertBatch = DrainRemoteAlertsLocked(),
                 MapSummaryText = BuildMapSummaryLocked(),
                 CheckLog = _checkLog.Take(30).ToList(),
                 CheckBotEnabled = _checkBotEnabled,
@@ -2466,6 +2474,14 @@ public sealed class PcEngine
                 UpdatedAtMs = now
             };
         }
+    }
+
+    private List<QuickCheckAlertDto> DrainRemoteAlertsLocked()
+    {
+        var list = new List<QuickCheckAlertDto>();
+        while (_pendingRemoteAlerts.Count > 0 && list.Count < 6)
+            list.Add(_pendingRemoteAlerts.Dequeue());
+        return list;
     }
 
     private static int ReadInt32BE(byte[] b, int o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];

@@ -15,7 +15,7 @@ namespace JSAlbionPcScanner;
 
 public partial class MessengerToastWindow : Window
 {
-    private static MessengerToastWindow? _current;
+    private static readonly List<MessengerToastWindow> ActiveToasts = new();
     private static readonly HttpClient IconHttp = new() { Timeout = TimeSpan.FromSeconds(6) };
     private static readonly ConcurrentDictionary<string, BitmapImage?> IconCache = new();
     private readonly DispatcherTimer _autoCloseTimer;
@@ -23,12 +23,30 @@ public partial class MessengerToastWindow : Window
     public MessengerToastWindow()
     {
         InitializeComponent();
-        _autoCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _autoCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         _autoCloseTimer.Tick += (_, _) =>
         {
             _autoCloseTimer.Stop();
             try { Close(); } catch { }
         };
+        Closed += (_, _) =>
+        {
+            ActiveToasts.Remove(this);
+            RepositionToasts();
+        };
+    }
+
+    private static void RepositionToasts()
+    {
+        var area = SystemParameters.WorkArea;
+        double bottom = area.Bottom - 16;
+        for (int i = ActiveToasts.Count - 1; i >= 0; i--)
+        {
+            var t = ActiveToasts[i];
+            t.Left = area.Right - t.Width - 16;
+            t.Top = bottom - t.Height;
+            bottom = t.Top - 8;
+        }
     }
 
     public static void ShowToast(string senderLabel, string title, string line1, IEnumerable<string> equipmentUniqueNames)
@@ -36,17 +54,23 @@ public partial class MessengerToastWindow : Window
         var equipList = equipmentUniqueNames?.Where(x => !string.IsNullOrWhiteSpace(x)).Take(8).ToList() ?? new List<string>();
         Application.Current.Dispatcher.Invoke(() =>
         {
-            try
+            while (ActiveToasts.Count >= 4)
             {
-                _current?._autoCloseTimer.Stop();
-                _current?.Close();
+                var oldest = ActiveToasts[0];
+                ActiveToasts.RemoveAt(0);
+                try
+                {
+                    oldest._autoCloseTimer.Stop();
+                    oldest.Close();
+                }
+                catch { }
             }
-            catch { }
 
             var toast = new MessengerToastWindow();
             toast.TxtSender.Text = senderLabel;
             toast.TxtTitle.Text = title;
             toast.TxtLine1.Text = line1;
+            toast.TxtLine1.TextWrapping = TextWrapping.Wrap;
 
             foreach (var uid in equipList)
             {
@@ -66,10 +90,8 @@ public partial class MessengerToastWindow : Window
                 _ = LoadIconAsync(uid, img);
             }
 
-            var area = SystemParameters.WorkArea;
-            toast.Left = area.Right - toast.Width - 16;
-            toast.Top = area.Bottom - toast.Height - 16;
-            _current = toast;
+            ActiveToasts.Add(toast);
+            RepositionToasts();
             toast.Show();
             toast._autoCloseTimer.Start();
         });

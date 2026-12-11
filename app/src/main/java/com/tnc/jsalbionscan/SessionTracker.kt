@@ -383,62 +383,70 @@ object SessionTracker {
                     val json = JSONObject(body)
                     val items = json.optJSONArray("items") ?: return@execute
                     var newestCreated = lastQuickCheckCreatedAtMs
-                    var picked: QuickCheckAlert? = null
+                    val receivedAlerts = ArrayList<QuickCheckAlert>()
                     for (i in 0 until items.length()) {
                         val obj = items.optJSONObject(i) ?: continue
                         val created = obj.optLong("createdAtMs", 0L)
                         if (created > newestCreated) newestCreated = created
                         val rep = obj.optString("reporter", "").trim()
                         if (selfName.isNotBlank() && rep.equals(selfName, ignoreCase = true)) continue
-                        if (picked == null) {
-                            val gearArr = obj.optJSONArray("equipmentUniqueNames")
-                            val gearList = ArrayList<String>()
-                            if (gearArr != null) {
-                                for (g in 0 until gearArr.length()) {
-                                    val u = gearArr.optString(g, "").trim()
-                                    if (u.isNotEmpty()) gearList.add(u)
-                                }
+                        val gearArr = obj.optJSONArray("equipmentUniqueNames")
+                        val gearList = ArrayList<String>()
+                        if (gearArr != null) {
+                            for (g in 0 until gearArr.length()) {
+                                val u = gearArr.optString(g, "").trim()
+                                if (u.isNotEmpty()) gearList.add(u)
                             }
-                            picked = QuickCheckAlert(
-                                id = obj.optString("id", ""),
-                                playerName = obj.optString("playerName", ""),
-                                guildName = obj.optString("guildName", ""),
-                                allianceName = obj.optString("allianceName", ""),
-                                itemPower = obj.optInt("itemPower", 0),
-                                estValue = obj.optLong("estValue", 0L),
-                                zoneName = obj.optString("zoneName", ""),
-                                direction = obj.optString("direction", ""),
-                                reporter = rep,
-                                equipmentUniqueNames = gearList,
-                                receivedAtMs = System.currentTimeMillis()
-                            )
+                        }
+                        val alertItem = QuickCheckAlert(
+                            id = obj.optString("id", ""),
+                            playerName = obj.optString("playerName", ""),
+                            guildName = obj.optString("guildName", ""),
+                            allianceName = obj.optString("allianceName", ""),
+                            itemPower = obj.optInt("itemPower", 0),
+                            estValue = obj.optLong("estValue", 0L),
+                            zoneName = obj.optString("zoneName", ""),
+                            direction = obj.optString("direction", ""),
+                            reporter = rep,
+                            equipmentUniqueNames = gearList,
+                            receivedAtMs = System.currentTimeMillis()
+                        )
+                        if (alertItem.playerName.isNotBlank()) {
+                            receivedAlerts.add(alertItem)
                         }
                     }
                     lastQuickCheckCreatedAtMs = newestCreated
-                    if (picked != null && picked.playerName.isNotBlank()) {
-                        quickCheckAlert = picked
-                        val scoutGuid = "scout:${picked.id.ifBlank { "${picked.playerName}:${picked.itemPower}" }}"
-                        if (checkLog.none { it.guid == scoutGuid }) {
-                            val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-                            checkLog.add(0, CheckEntry(
-                                guid = scoutGuid,
-                                timeText = timeStr,
-                                playerName = "📡 ${picked.playerName} (${picked.reporter.ifBlank { "Scout" }})",
-                                guildName = picked.guildName,
-                                allianceName = picked.allianceName,
-                                itemPower = picked.itemPower,
-                                equipmentUniqueNames = picked.equipmentUniqueNames,
-                                inspectEstValue = picked.estValue
-                            ))
-                            while (checkLog.size > 50) checkLog.removeAt(checkLog.size - 1)
+                    if (receivedAlerts.isNotEmpty()) {
+                        val fmt = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US)
+                        val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                        for (picked in receivedAlerts) {
+                            quickCheckAlert = picked
+                            val scoutGuid = "scout:${picked.id.ifBlank { "${picked.playerName}:${picked.itemPower}" }}"
+                            if (checkLog.none { it.guid == scoutGuid }) {
+                                checkLog.add(0, CheckEntry(
+                                    guid = scoutGuid,
+                                    timeText = timeFmt.format(java.util.Date()),
+                                    playerName = "📡 ${picked.playerName} (${picked.reporter.ifBlank { "Scout" }})",
+                                    guildName = picked.guildName,
+                                    allianceName = picked.allianceName,
+                                    itemPower = picked.itemPower,
+                                    equipmentUniqueNames = picked.equipmentUniqueNames,
+                                    inspectEstValue = picked.estValue
+                                ))
+                                while (checkLog.size > 50) checkLog.removeAt(checkLog.size - 1)
+                            }
+                            val allyTag = if (picked.allianceName.isNotBlank()) " [${picked.allianceName}]" else ""
+                            val guildTag = if (picked.guildName.isNotBlank()) " [${picked.guildName}]" else ""
+                            val dirTag = if (picked.direction.isNotBlank()) " (${picked.direction})" else ""
+                            val zoneTag = if (picked.zoneName.isNotBlank()) " · 🗺️ ${picked.zoneName}$dirTag" else ""
+                            val repTag = if (picked.reporter.isNotBlank()) " (${picked.reporter})" else ""
+                            onInspectMessengerAlert?.invoke(
+                                "JS TOOL$repTag · ${picked.playerName}$allyTag$guildTag",
+                                "⚔️ ${picked.itemPower} IP · 💰 ~${fmt.format(picked.estValue)}$zoneTag",
+                                picked.equipmentUniqueNames
+                            )
+                            ScanStats.log("📡 Scout (${picked.reporter}): ${picked.playerName} (${picked.itemPower} IP)")
                         }
-                        val guildTag = if (picked.guildName.isNotBlank()) " [${picked.guildName}]" else ""
-                        onInspectMessengerAlert?.invoke(
-                            "JS TOOL · ${picked.playerName}$guildTag",
-                            "⚔️ ${picked.itemPower} IP · ${picked.zoneName}",
-                            picked.equipmentUniqueNames
-                        )
-                        ScanStats.log("📡 Scout (${picked.reporter}): ${picked.playerName} (${picked.itemPower} IP)")
                         ScanStats.notifyListeners()
                     }
                 } else if (conn.responseCode == 403) {
@@ -1505,10 +1513,16 @@ object SessionTracker {
         val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
         ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")
         if (finalIp > 0 || finalEquip.isNotEmpty()) {
+            val allyTag = if (allianceName.isNotBlank()) " [$allianceName]" else ""
             val gTag = if (guildName.isNotBlank()) " [$guildName]" else ""
+            val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
+            val dir = currentCompassDirection()
+            val dirTag = if (dir.isNotBlank()) " ($dir)" else ""
+            val zoneTag = if (zoneName.isNotBlank()) " · 🗺️ $zoneName$dirTag" else ""
+            val estStr = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(newEntry.getEstimatedGearValue())
             onInspectMessengerAlert?.invoke(
-                "JS TOOL · $playerName$gTag",
-                "⚔️ ${finalIp} IP · 💰 ${newEntry.getEstimatedGearValue()}",
+                "JS TOOL · $playerName$allyTag$gTag",
+                "⚔️ ${finalIp} IP · 💰 ~$estStr$zoneTag",
                 finalEquip
             )
         }

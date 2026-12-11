@@ -26,10 +26,12 @@ object MessengerNotificationHelper {
         context: Context,
         title: String,
         subtitle: String,
-        equipmentUniqueNames: List<String>
+        equipmentUniqueNames: List<String>,
+        notifKey: String = title
     ) {
         val appCtx = context.applicationContext
         val equipList = equipmentUniqueNames.filter { it.isNotBlank() }.take(8)
+        val notifId = NOTIF_ID_BASE + ((notifKey.hashCode() and 0x7FFFFFFF) % 1000)
         executor.execute {
             val stripBitmap = buildEquipmentStripBitmap(appCtx, equipList)
             val nm = appCtx.getSystemService(NotificationManager::class.java) ?: return@execute
@@ -50,16 +52,19 @@ object MessengerNotificationHelper {
                 .setContentText(subtitle)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                .setTimeoutAfter(6000L)
+                .setTimeoutAfter(8000L)
 
             if (stripBitmap != null) {
                 builder.setStyle(
                     NotificationCompat.BigPictureStyle()
                         .bigPicture(stripBitmap)
+                        .setBigContentTitle(title)
                         .setSummaryText(subtitle)
                 )
+            } else {
+                builder.setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
             }
-            nm.notify(NOTIF_ID_BASE, builder.build())
+            nm.notify(notifId, builder.build())
         }
     }
 

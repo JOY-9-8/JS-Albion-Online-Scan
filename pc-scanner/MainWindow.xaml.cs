@@ -258,34 +258,41 @@ public partial class MainWindow : Window
 
         if (_cfg.MessengerNotifyMode)
         {
-            if (snap.QuickCheckAlert != null && !string.IsNullOrWhiteSpace(snap.QuickCheckAlert.PlayerName))
+            if (snap.RemoteAlertBatch.Count > 0)
             {
-                var qa = snap.QuickCheckAlert;
-                string key = $"QA:{qa.PlayerName}:{qa.ItemPower}:{qa.ZoneName}";
-                if (key != _lastToastKey)
+                foreach (var qa in snap.RemoteAlertBatch)
                 {
-                    _lastToastKey = key;
+                    if (string.IsNullOrWhiteSpace(qa.PlayerName)) continue;
+                    string ally = string.IsNullOrWhiteSpace(qa.AllianceName) ? "" : $" [{qa.AllianceName}]";
                     string guild = string.IsNullOrWhiteSpace(qa.GuildName) ? "" : $" [{qa.GuildName}]";
+                    string dir = string.IsNullOrWhiteSpace(qa.Direction) ? "" : $" ({qa.Direction})";
+                    string loc = string.IsNullOrWhiteSpace(qa.ZoneName) ? "" : $" · 🗺️ {qa.ZoneName}{dir}";
                     MessengerToastWindow.ShowToast(
                         $"JS TOOL · Scout ({qa.Reporter})",
-                        $"{qa.PlayerName}{guild}",
-                        $"⚔️ {qa.ItemPower} IP · 💰 ~{qa.EstValue:N0} · {qa.ZoneName}",
+                        $"{qa.PlayerName}{ally}{guild}",
+                        $"⚔️ {qa.ItemPower} IP · 💰 ~{qa.EstValue:N0}{loc}",
                         qa.EquipmentUniqueNames);
                 }
             }
-            else if (snap.CheckLog.Count > 0)
+            if (snap.CheckLog.Count > 0)
             {
                 var c = snap.CheckLog[0];
-                string key = $"CHK:{c.Guid}:{c.TimeText}:{c.ItemPower}";
-                if (key != _lastToastKey)
+                if (!c.Guid.StartsWith("scout:", StringComparison.Ordinal))
                 {
-                    _lastToastKey = key;
-                    string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
-                    MessengerToastWindow.ShowToast(
-                        "JS TOOL · Inspect",
-                        $"{c.PlayerName}{guild}",
-                        $"⚔️ {c.ItemPower} IP · 💰 ~{c.EstimatedGearValue:N0}",
-                        c.EquipmentUniqueNames);
+                    string key = $"CHK:{c.Guid}:{c.TimeText}:{c.ItemPower}";
+                    if (key != _lastToastKey)
+                    {
+                        _lastToastKey = key;
+                        string ally = string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $" [{c.AllianceName}]";
+                        string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
+                        string dir = string.IsNullOrWhiteSpace(c.Direction) ? "" : $" ({c.Direction})";
+                        string loc = string.IsNullOrWhiteSpace(c.ZoneName) ? "" : $" · 🗺️ {c.ZoneName}{dir}";
+                        MessengerToastWindow.ShowToast(
+                            "JS TOOL · Inspect",
+                            $"{c.PlayerName}{ally}{guild}",
+                            $"⚔️ {c.ItemPower} IP · 💰 ~{c.EstimatedGearValue:N0}{loc}",
+                            c.EquipmentUniqueNames);
+                    }
                 }
             }
         }

@@ -252,9 +252,10 @@ class RoomService {
           (guildSub && guildSub.active && Number(guildSub.expiresAtMs || 0) > Date.now());
 
         let sentViaBot = false;
+        const discordApiBase = (process.env.DISCORD_API_BASE || 'https://discord.com/api/v10').replace(/\/+$/, '');
         if (room.discordGuildId && room.scoutChannelId && process.env.DISCORD_BOT_TOKEN && guildVipActive) {
           try {
-            let resp = await fetch(`https://discord.com/api/v10/channels/${room.scoutChannelId}/messages`, {
+            let resp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -266,7 +267,7 @@ class RoomService {
             if (resp.status === 429) {
               const retryAfter = Number(resp.headers.get('retry-after') || 2) * 1000;
               await new Promise(r => setTimeout(r, Math.min(10_000, retryAfter)));
-              resp = await fetch(`https://discord.com/api/v10/channels/${room.scoutChannelId}/messages`, {
+              resp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
