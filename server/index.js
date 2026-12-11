@@ -8,6 +8,7 @@ const { PaymentService } = require('./payments');
 const { MultiTenantDiscordBot } = require('./discord-bot');
 const { getAdminHtml } = require('./admin-html');
 const { getPortalHtml } = require('./portal-html');
+const { buildEquipStripPng } = require('./equip-strip');
 
 const PORT = Number(process.env.PORT || 3000);
 const REPO = process.env.GITHUB_REPO || 'JOY-9-8/JS-Albion-Online-Scan';
@@ -223,6 +224,22 @@ function createAppServer(options = {}) {
           flags: reply.ephemeral ? 64 : 0
         }
       });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/equip-strip.png') {
+      const itemsParam = parsedUrl.searchParams.get('items') || '';
+      const items = itemsParam.split(',').map(s => s.trim()).filter(Boolean).slice(0, 10);
+      const png = await buildEquipStripPng(items);
+      if (!png) {
+        res.writeHead(404);
+        return res.end();
+      }
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Content-Length': png.length,
+        'Cache-Control': 'public, max-age=86400'
+      });
+      return res.end(png);
     }
 
     if (req.method === 'GET' && pathname === '/api/scan-config') {

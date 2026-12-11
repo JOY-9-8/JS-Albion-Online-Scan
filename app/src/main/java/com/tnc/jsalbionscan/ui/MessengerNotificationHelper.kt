@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.tnc.jsalbionscan.R
 import com.tnc.jsalbionscan.data.ItemIconLoader
@@ -46,24 +48,29 @@ object MessengerNotificationHelper {
                 nm.createNotificationChannel(ch)
             }
 
+            val rv = RemoteViews(appCtx.packageName, R.layout.notif_inspect_messenger).apply {
+                setTextViewText(R.id.txtNotifTitle, title)
+                setTextViewText(R.id.txtNotifSub, subtitle)
+                if (stripBitmap != null) {
+                    setViewVisibility(R.id.imgNotifEquip, View.VISIBLE)
+                    setImageViewBitmap(R.id.imgNotifEquip, stripBitmap)
+                } else {
+                    setViewVisibility(R.id.imgNotifEquip, View.GONE)
+                }
+            }
+
             val builder = NotificationCompat.Builder(appCtx, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(title)
                 .setContentText(subtitle)
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(rv)
+                .setCustomBigContentView(rv)
+                .setCustomHeadsUpContentView(rv)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setTimeoutAfter(8000L)
 
-            if (stripBitmap != null) {
-                builder.setStyle(
-                    NotificationCompat.BigPictureStyle()
-                        .bigPicture(stripBitmap)
-                        .setBigContentTitle(title)
-                        .setSummaryText(subtitle)
-                )
-            } else {
-                builder.setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
-            }
             nm.notify(notifId, builder.build())
         }
     }

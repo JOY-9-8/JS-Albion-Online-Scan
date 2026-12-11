@@ -14,19 +14,11 @@ function randomRoomSecret() {
 
 function buildInspectEmbed(alert, room) {
   const est = Number(alert.estValue || 0);
-  const estFormatted = est >= 1_000_000
-    ? `${(est / 1_000_000).toFixed(2)}M Silver`
-    : est >= 1_000
-      ? `${Math.round(est / 1_000)}k Silver`
-      : `${est} Silver`;
+  const estFormatted = `${est.toLocaleString('en-US')} Silver`;
 
   const allyGuild = [alert.allianceName ? `[${alert.allianceName}]` : '', alert.guildName || 'No Guild']
     .filter(Boolean)
     .join(' ');
-
-  const gearList = Array.isArray(alert.equipmentUniqueNames) && alert.equipmentUniqueNames.length > 0
-    ? alert.equipmentUniqueNames.slice(0, 10).map(g => `• \`${g}\``).join('\n')
-    : '_Không có dữ liệu trang bị_';
 
   const ip = Number(alert.itemPower || 0);
   const color = ip >= 1500 ? 0xef4444 : ip >= 1300 ? 0xf59e0b : 0x3b82f6;
@@ -35,21 +27,28 @@ function buildInspectEmbed(alert, room) {
     ? `<@&${room.pingRoleId}> Phát hiện mục tiêu IP cao!`
     : undefined;
 
+  const publicBase = (process.env.PUBLIC_BASE_URL || 'https://js-albion-online-scan-8vfd.onrender.com').replace(/\/+$/, '');
+  const gearItems = Array.isArray(alert.equipmentUniqueNames)
+    ? alert.equipmentUniqueNames.map(x => String(x || '').trim()).filter(Boolean).slice(0, 10)
+    : [];
+  const image = gearItems.length > 0
+    ? { url: `${publicBase}/api/equip-strip.png?items=${encodeURIComponent(gearItems.join(','))}` }
+    : undefined;
+
   return {
     content,
     embeds: [
       {
-        title: `🔍 Scout Alert: ${alert.playerName}`,
+        title: `🔍 CHECK INSPECT — ${alert.playerName}`,
         color,
         fields: [
-          { name: '🏰 Guild / Alliance', value: allyGuild || 'N/A', inline: true },
-          { name: '⚔️ Item Power', value: `${ip} IP`, inline: true },
-          { name: '💰 Est. Value', value: estFormatted, inline: true },
-          { name: '🗺️ Vị trí & Hướng', value: `${alert.zoneName || 'Unknown'}${alert.direction ? ` (${alert.direction})` : ''}`, inline: true },
-          { name: '👁️ Người báo', value: alert.reporter || 'Scout', inline: true },
-          { name: '🛡️ Trang bị', value: gearList, inline: false }
+          { name: '🛡️ Guild / Liên minh', value: allyGuild || 'N/A', inline: true },
+          { name: '⚡ Item Power', value: `${ip.toLocaleString('en-US')} IP`, inline: true },
+          { name: '💰 Est. Market Value', value: estFormatted, inline: true },
+          { name: '📍 Map & Vị trí', value: `${alert.zoneName || 'Unknown'}${alert.direction ? ` (**${alert.direction}**)` : ''}`, inline: false }
         ],
-        footer: { text: `JS TOOL • Room ${room.roomId}` },
+        image,
+        footer: { text: `JS TOOL • Báo bởi ${alert.reporter || 'Scout'} • Room ${room.roomId}` },
         timestamp: new Date(alert.createdAtMs || Date.now()).toISOString()
       }
     ]

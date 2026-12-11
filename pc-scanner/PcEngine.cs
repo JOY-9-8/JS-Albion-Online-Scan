@@ -337,6 +337,13 @@ public sealed class PcEngine
             {
                 await Task.Delay(3000);
                 await FlushMarketPricesAsync();
+            }
+        });
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(500);
                 await PollRecentQuickChecksAsync();
             }
         });

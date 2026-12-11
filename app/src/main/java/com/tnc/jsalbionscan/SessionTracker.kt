@@ -363,7 +363,7 @@ object SessionTracker {
         val rSec = squadRoomSecret.trim()
         if (rId.isEmpty() || rSec.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (now - lastQuickCheckPollMs < 3_000L) return
+        if (now - lastQuickCheckPollMs < 500L) return
         lastQuickCheckPollMs = now
         otaExecutor.execute {
             try {
@@ -439,9 +439,9 @@ object SessionTracker {
                             val guildTag = if (picked.guildName.isNotBlank()) " [${picked.guildName}]" else ""
                             val dirTag = if (picked.direction.isNotBlank()) " (${picked.direction})" else ""
                             val zoneTag = if (picked.zoneName.isNotBlank()) " · 🗺️ ${picked.zoneName}$dirTag" else ""
-                            val repTag = if (picked.reporter.isNotBlank()) " (${picked.reporter})" else ""
+                            val repTag = if (picked.reporter.isNotBlank()) " · 👁️ ${picked.reporter}" else ""
                             onInspectMessengerAlert?.invoke(
-                                "JS TOOL$repTag · ${picked.playerName}$allyTag$guildTag",
+                                "${picked.playerName}$allyTag$guildTag$repTag",
                                 "⚔️ ${picked.itemPower} IP · 💰 ~${fmt.format(picked.estValue)}$zoneTag",
                                 picked.equipmentUniqueNames
                             )
@@ -1521,7 +1521,7 @@ object SessionTracker {
             val zoneTag = if (zoneName.isNotBlank()) " · 🗺️ $zoneName$dirTag" else ""
             val estStr = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(newEntry.getEstimatedGearValue())
             onInspectMessengerAlert?.invoke(
-                "JS TOOL · $playerName$allyTag$gTag",
+                "$playerName$allyTag$gTag",
                 "⚔️ ${finalIp} IP · 💰 ~$estStr$zoneTag",
                 finalEquip
             )

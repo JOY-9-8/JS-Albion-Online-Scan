@@ -209,7 +209,7 @@ class AlbionVpnService : VpnService() {
                 if (running) {
                     SessionTracker.pollRemoteQuickChecksIfNeeded()
                 }
-            }, 3L, 3L, TimeUnit.SECONDS)
+            }, 500L, 500L, TimeUnit.MILLISECONDS)
         }
         parserExecutor = ThreadPoolExecutor(
             1,
