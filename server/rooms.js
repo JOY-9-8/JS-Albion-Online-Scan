@@ -70,6 +70,7 @@ function buildInspectEmbed(alert, room) {
           fields: [
             { name: '🛡️ Guild / Liên minh', value: allyGuild || 'N/A', inline: true },
             { name: '⚡ Item Power', value: ip > 0 ? `${ip.toLocaleString('en-US')} IP` : 'N/A', inline: true },
+            ...(est > 0 ? [{ name: '💰 Est. Market Value', value: estFormatted, inline: true }] : []),
             { name: '📍 Map & Vị trí', value: `${alert.zoneName || 'Unknown'}${alert.direction ? ` (**${alert.direction}**)` : ''}`, inline: false }
           ],
           image,
@@ -113,6 +114,7 @@ class RoomService {
     this.webhookQueue = [];
     this.webhookBusy = false;
     this.lastDispatchInfo = '';
+    this.discordLiveMsgs = new Map(); // `${roomId}:${playerLower}` -> { messageId, channelId, alert, updatedAtMs }
   }
 
   createRoom({ name, ownerUsername, boundGuild = '', boundAlliance = '', webhookUrl = '', minIp = 0, minEstValue = 0, ignoreSameGuild = true }) {
@@ -340,6 +342,25 @@ class RoomService {
     }
   }
 
+  mergeLiveAlert(prev, next) {
+    if (!prev) return next;
+    const prevEq = Array.isArray(prev.equipmentUniqueNames) ? prev.equipmentUniqueNames : [];
+    const nextEq = Array.isArray(next.equipmentUniqueNames) ? next.equipmentUniqueNames : [];
+    const bestEq = nextEq.length >= prevEq.length && nextEq.length > 0 ? nextEq : prevEq;
+    return {
+      ...prev,
+      ...next,
+      guildName: next.guildName || prev.guildName,
+      allianceName: next.allianceName || prev.allianceName,
+      itemPower: Number(next.itemPower || 0) > 0 ? Number(next.itemPower) : Number(prev.itemPower || 0),
+      estValue: Number(next.estValue || 0) > 0 ? Number(next.estValue) : Number(prev.estValue || 0),
+      zoneName: next.zoneName || prev.zoneName,
+      direction: next.direction || prev.direction,
+      reporter: next.reporter || prev.reporter,
+      equipmentUniqueNames: bestEq
+    };
+  }
+
   async processQueue() {
     this.webhookBusy = true;
     try {
@@ -347,30 +368,70 @@ class RoomService {
         const job = this.webhookQueue.shift();
         const room = this.store.getRoom(job.roomId);
         if (!room) continue;
-        const payload = buildInspectEmbed(job.alert, room);
 
         // Prefer Official Bot Channel when Guild Pro subscription is active (or FREE_BOT_MODE=true)
         const guildSub = room.discordGuildId ? this.store.getGuildSub(room.discordGuildId) : null;
         const guildVipActive = process.env.FREE_BOT_MODE === 'true' ||
           (guildSub && guildSub.active && Number(guildSub.expiresAtMs || 0) > Date.now());
 
+        const now = Date.now();
+        for (const [k, v] of this.discordLiveMsgs.entries()) {
+          if (now - v.updatedAtMs > 300_000) this.discordLiveMsgs.delete(k);
+        }
+
+        const isLiveTrackable = job.alert.eventType !== 'scout_died';
+        const liveKey = `${room.roomId}:${String(job.alert.playerName || '').trim().toLowerCase()}`;
+        const existingLive = isLiveTrackable ? this.discordLiveMsgs.get(liveKey) : null;
+        const canPatch = Boolean(
+          existingLive &&
+          existingLive.channelId === room.scoutChannelId &&
+          (now - existingLive.updatedAtMs) < 180_000
+        );
+
+        const mergedAlert = canPatch ? this.mergeLiveAlert(existingLive.alert, job.alert) : job.alert;
+        const payload = buildInspectEmbed(mergedAlert, room);
+
         let sentViaBot = false;
         const discordApiBase = (process.env.DISCORD_API_BASE || 'https://discord.com/api/v10').replace(/\/+$/, '');
         if (room.discordGuildId && room.scoutChannelId && process.env.DISCORD_BOT_TOKEN && guildVipActive) {
           try {
-            let resp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
-              },
-              body: JSON.stringify(payload),
-              signal: AbortSignal.timeout(8_000)
-            });
-            if (resp.status === 429) {
-              const retryAfter = Number(resp.headers.get('retry-after') || 2) * 1000;
-              await new Promise(r => setTimeout(r, Math.min(10_000, retryAfter)));
-              resp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages`, {
+            let patchedOk = false;
+            if (canPatch) {
+              let patchResp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages/${existingLive.messageId}`, {
+                method: 'PATCH',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
+                },
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(8_000)
+              });
+              if (patchResp.status === 429) {
+                const retryAfter = Number(patchResp.headers.get('retry-after') || 2) * 1000;
+                await new Promise(r => setTimeout(r, Math.min(10_000, retryAfter)));
+                patchResp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages/${existingLive.messageId}`, {
+                  method: 'PATCH',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
+                  },
+                  body: JSON.stringify(payload),
+                  signal: AbortSignal.timeout(8_000)
+                });
+              }
+              if (patchResp.ok) {
+                patchedOk = true;
+                sentViaBot = true;
+                existingLive.alert = mergedAlert;
+                existingLive.updatedAtMs = Date.now();
+                this.lastDispatchInfo = `OK Bot PATCH -> ch ${room.scoutChannelId} (${mergedAlert.playerName})`;
+              } else if (patchResp.status === 404) {
+                this.discordLiveMsgs.delete(liveKey);
+              }
+            }
+
+            if (!patchedOk) {
+              let resp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -379,14 +440,36 @@ class RoomService {
                 body: JSON.stringify(payload),
                 signal: AbortSignal.timeout(8_000)
               });
-            }
-            if (!resp.ok) {
-              const txt = await resp.text().catch(() => '');
-              this.lastDispatchInfo = `Bot HTTP ${resp.status} -> ch ${room.scoutChannelId}: ${txt.slice(0, 140)}`;
-              console.warn('[DiscordBot]', this.lastDispatchInfo);
-            } else {
-              sentViaBot = true;
-              this.lastDispatchInfo = `OK Bot -> ch ${room.scoutChannelId} (${job.alert.playerName})`;
+              if (resp.status === 429) {
+                const retryAfter = Number(resp.headers.get('retry-after') || 2) * 1000;
+                await new Promise(r => setTimeout(r, Math.min(10_000, retryAfter)));
+                resp = await fetch(`${discordApiBase}/channels/${room.scoutChannelId}/messages`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
+                  },
+                  body: JSON.stringify(payload),
+                  signal: AbortSignal.timeout(8_000)
+                });
+              }
+              if (!resp.ok) {
+                const txt = await resp.text().catch(() => '');
+                this.lastDispatchInfo = `Bot HTTP ${resp.status} -> ch ${room.scoutChannelId}: ${txt.slice(0, 140)}`;
+                console.warn('[DiscordBot]', this.lastDispatchInfo);
+              } else {
+                sentViaBot = true;
+                const msgData = await resp.json().catch(() => null);
+                if (isLiveTrackable && msgData?.id) {
+                  this.discordLiveMsgs.set(liveKey, {
+                    messageId: msgData.id,
+                    channelId: room.scoutChannelId,
+                    alert: mergedAlert,
+                    updatedAtMs: Date.now()
+                  });
+                }
+                this.lastDispatchInfo = `OK Bot -> ch ${room.scoutChannelId} (${mergedAlert.playerName})`;
+              }
             }
           } catch (err) {
             this.lastDispatchInfo = `Bot error: ${err.message}`;
