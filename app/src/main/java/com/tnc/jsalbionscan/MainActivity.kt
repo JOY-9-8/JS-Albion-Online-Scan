@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edtSetRoomSecret: EditText
     private lateinit var edtSetMinIp: EditText
     private lateinit var edtSetMinSilver: EditText
+    private lateinit var edtSetNapList: EditText
     private lateinit var lblSetMinIp: TextView
     private lateinit var lblSetMinSilver: TextView
     private lateinit var btnSetLangEn: TextView
@@ -190,6 +191,7 @@ class MainActivity : AppCompatActivity() {
         edtSetRoomSecret = findViewById(R.id.edtSetRoomSecret)
         edtSetMinIp = findViewById(R.id.edtSetMinIp)
         edtSetMinSilver = findViewById(R.id.edtSetMinSilver)
+        edtSetNapList = findViewById(R.id.edtSetNapList)
         lblSetMinIp = findViewById(R.id.lblSetMinIp)
         lblSetMinSilver = findViewById(R.id.lblSetMinSilver)
         btnSetLangEn = findViewById(R.id.btnSetLangEn)
@@ -362,16 +364,20 @@ class MainActivity : AppCompatActivity() {
             val rSec = edtSetRoomSecret.text?.toString()?.trim().orEmpty()
             val minIp = edtSetMinIp.text?.toString()?.trim()?.toIntOrNull() ?: 0
             val minSilver = edtSetMinSilver.text?.toString()?.trim()?.toLongOrNull() ?: 0L
+            val napRaw = edtSetNapList.text?.toString()?.trim().orEmpty()
             val sendDisc = chkSetDiscordInspect.isChecked
             OverlayPrefs.setRoomCredentials(this, rId, rSec)
             OverlayPrefs.setMinIpFilter(this, minIp)
             OverlayPrefs.setMinSilverFilter(this, minSilver)
+            OverlayPrefs.setNapList(this, napRaw)
             OverlayPrefs.setDiscordInspectEnabled(this, sendDisc)
             SessionTracker.squadRoomId = rId
             SessionTracker.squadRoomSecret = rSec
             SessionTracker.minIpFilter = minIp
             SessionTracker.minSilverFilter = minSilver
+            SessionTracker.updateNapList(napRaw)
             SessionTracker.checkBotEnabled = sendDisc
+            SessionTracker.syncNapToRoomAsync(napRaw)
             Toast.makeText(this, AppStrings.t(this, "saved"), Toast.LENGTH_SHORT).show()
         }
 
@@ -621,6 +627,7 @@ class MainActivity : AppCompatActivity() {
         edtSetRoomSecret.setText(OverlayPrefs.getRoomSecret(this))
         edtSetMinIp.setText(OverlayPrefs.getMinIpFilter(this).toString())
         edtSetMinSilver.setText(OverlayPrefs.getMinSilverFilter(this).toString())
+        edtSetNapList.setText(OverlayPrefs.getNapList(this))
         loadPlansInApp()
     }
 

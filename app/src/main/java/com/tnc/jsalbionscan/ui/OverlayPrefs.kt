@@ -17,6 +17,7 @@ object OverlayPrefs {
     private const val KEY_MIN_SILVER = "filter_min_silver"
     private const val KEY_IGNORE_SAME_GUILD = "filter_ignore_same_guild"
     private const val KEY_DISCORD_INSPECT = "discord_inspect_enabled"
+    private const val KEY_NAP_LIST = "nap_list"
 
     fun getScale(context: Context): Float {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -112,6 +113,14 @@ object OverlayPrefs {
 
     fun isDiscordInspectEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_DISCORD_INSPECT, true)
+
+    fun getNapList(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_NAP_LIST, "").orEmpty()
+
+    fun setNapList(context: Context, napRaw: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_NAP_LIST, napRaw.trim()).apply()
+    }
 
     fun setDiscordInspectEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

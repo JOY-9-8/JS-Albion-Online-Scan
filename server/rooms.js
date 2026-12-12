@@ -13,6 +13,7 @@ function randomRoomSecret() {
 }
 
 function buildInspectEmbed(alert, room) {
+  const eventType = String(alert.eventType || 'inspect').toLowerCase();
   const est = Number(alert.estValue || 0);
   const estFormatted = `${est.toLocaleString('en-US')} Silver`;
 
@@ -21,18 +22,56 @@ function buildInspectEmbed(alert, room) {
     .join(' ');
 
   const ip = Number(alert.itemPower || 0);
-  const color = ip >= 1500 ? 0xef4444 : ip >= 1300 ? 0xf59e0b : 0x3b82f6;
-
-  const content = (room.pingRoleId && ip >= Number(room.pingMinIp || 1500))
-    ? `<@&${room.pingRoleId}> Phát hiện mục tiêu IP cao!`
-    : undefined;
-
   const publicBase = (process.env.PUBLIC_BASE_URL || 'https://js-albion-online-scan-8vfd.onrender.com').replace(/\/+$/, '');
   const gearItems = Array.isArray(alert.equipmentUniqueNames)
     ? alert.equipmentUniqueNames.map(x => String(x || '').trim()).filter(Boolean).slice(0, 10)
     : [];
   const image = gearItems.length > 0
     ? { url: `${publicBase}/api/equip-strip.png?items=${encodeURIComponent(gearItems.join(','))}` }
+    : undefined;
+
+  if (eventType === 'scout_died') {
+    return {
+      content: room.pingRoleId ? `<@&${room.pingRoleId}> ⚠️ Scout bị hạ gục!` : undefined,
+      embeds: [
+        {
+          title: `💀 SCOUT ĐÃ CHẾT — ${alert.reporter || alert.playerName}`,
+          color: 0xdc2626,
+          fields: [
+            { name: '🗡️ Người hạ (Killer)', value: alert.killerName || 'Unknown', inline: true },
+            { name: '📍 Map & Vị trí chết', value: `${alert.zoneName || 'Unknown'}${alert.direction ? ` (**${alert.direction}**)` : ''}`, inline: true },
+            { name: '🏰 Guild / Liên minh', value: allyGuild || 'N/A', inline: true }
+          ],
+          footer: { text: `JS TOOL • Room ${room.roomId}` },
+          timestamp: new Date(alert.createdAtMs || Date.now()).toISOString()
+        }
+      ]
+    };
+  }
+
+  if (eventType === 'join' || eventType === 'out') {
+    const isJoin = eventType === 'join';
+    return {
+      embeds: [
+        {
+          title: `${isJoin ? '🟢 ĐỊCH JOIN MAP' : '🚪 ĐỊCH OUT MAP'} — ${alert.playerName}`,
+          color: isJoin ? 0x10b981 : 0xf97316,
+          fields: [
+            { name: '🛡️ Guild / Liên minh', value: allyGuild || 'N/A', inline: true },
+            { name: '⚡ Item Power', value: ip > 0 ? `${ip.toLocaleString('en-US')} IP` : 'N/A', inline: true },
+            { name: '📍 Map & Vị trí', value: `${alert.zoneName || 'Unknown'}${alert.direction ? ` (**${alert.direction}**)` : ''}`, inline: false }
+          ],
+          image,
+          footer: { text: `JS TOOL • Báo bởi ${alert.reporter || 'Scout'} • Room ${room.roomId}` },
+          timestamp: new Date(alert.createdAtMs || Date.now()).toISOString()
+        }
+      ]
+    };
+  }
+
+  const color = ip >= 1500 ? 0xef4444 : ip >= 1300 ? 0xf59e0b : 0x3b82f6;
+  const content = (room.pingRoleId && ip >= Number(room.pingMinIp || 1500))
+    ? `<@&${room.pingRoleId}> Phát hiện mục tiêu IP cao!`
     : undefined;
 
   return {
@@ -85,6 +124,8 @@ class RoomService {
       pingRoleId: '',
       pingMinIp: 1500,
       ignoreSameGuild: Boolean(ignoreSameGuild),
+      napPlayers: [],
+      napGuilds: [],
       createdAtMs: Date.now()
     };
     this.store.setRoom(room);
@@ -139,12 +180,50 @@ class RoomService {
     return { ok: true, room };
   }
 
+  manageNap(room, { action = 'list', players = '', guilds = '' }) {
+    if (!Array.isArray(room.napPlayers)) room.napPlayers = [];
+    if (!Array.isArray(room.napGuilds)) room.napGuilds = [];
+    const parseList = (raw) => String(raw || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+    const pList = Array.isArray(players) ? players.map(s => String(s).trim()).filter(Boolean) : parseList(players);
+    const gList = Array.isArray(guilds) ? guilds.map(s => String(s).trim()).filter(Boolean) : parseList(guilds);
+
+    if (action === 'set') {
+      room.napPlayers = [...new Set(pList)];
+      room.napGuilds = [...new Set(gList)];
+    } else if (action === 'add') {
+      const pSet = new Set(room.napPlayers.map(x => x.toLowerCase()));
+      for (const p of pList) if (!pSet.has(p.toLowerCase())) { room.napPlayers.push(p); pSet.add(p.toLowerCase()); }
+      const gSet = new Set(room.napGuilds.map(x => x.toLowerCase()));
+      for (const g of gList) if (!gSet.has(g.toLowerCase())) { room.napGuilds.push(g); gSet.add(g.toLowerCase()); }
+    } else if (action === 'remove') {
+      const pRm = new Set(pList.map(x => x.toLowerCase()));
+      const gRm = new Set(gList.map(x => x.toLowerCase()));
+      room.napPlayers = room.napPlayers.filter(x => !pRm.has(x.toLowerCase()));
+      room.napGuilds = room.napGuilds.filter(x => !gRm.has(x.toLowerCase()));
+    } else if (action === 'clear') {
+      room.napPlayers = [];
+      room.napGuilds = [];
+    }
+    this.store.setRoom(room);
+    return { napPlayers: room.napPlayers, napGuilds: room.napGuilds };
+  }
+
+  isNapIgnored(room, playerName, guildName) {
+    const pLow = String(playerName || '').trim().toLowerCase();
+    const gLow = String(guildName || '').trim().toLowerCase();
+    if (pLow && Array.isArray(room.napPlayers) && room.napPlayers.some(x => x.toLowerCase() === pLow)) return true;
+    if (gLow && Array.isArray(room.napGuilds) && room.napGuilds.some(x => x.toLowerCase() === gLow)) return true;
+    return false;
+  }
+
   submitInspect(payload) {
     const {
       roomId,
       roomSecret,
       selfGuild = '',
       selfAlliance = '',
+      eventType = 'inspect',
+      killerName = '',
       playerName = '',
       guildName = '',
       allianceName = '',
@@ -156,6 +235,7 @@ class RoomService {
       equipmentUniqueNames = []
     } = payload || {};
 
+    const evType = String(eventType || 'inspect').trim().toLowerCase();
     if (!playerName || !String(playerName).trim()) {
       return { status: 400, body: { ok: false, error: 'Thiếu tên người chơi bị inspect.' } };
     }
@@ -166,28 +246,40 @@ class RoomService {
     }
     const room = access.room;
 
-    // Filter same guild if enabled
-    if (room.ignoreSameGuild && room.boundGuild && guildName &&
-        guildName.trim().toLowerCase() === room.boundGuild.toLowerCase()) {
-      return { status: 200, body: { ok: true, skipped: 'same_guild' } };
-    }
+    if (evType !== 'scout_died') {
+      // Filter NAP peaceful players/guilds
+      if (this.isNapIgnored(room, playerName, guildName)) {
+        return { status: 200, body: { ok: true, skipped: 'nap_ignored' } };
+      }
 
-    // Threshold filters
-    if (Number(itemPower) < Number(room.minIp || 0) && Number(estValue) < Number(room.minEstValue || 0)) {
-      return { status: 200, body: { ok: true, skipped: 'below_threshold' } };
+      // Filter same guild if enabled
+      if (room.ignoreSameGuild && room.boundGuild && guildName &&
+          guildName.trim().toLowerCase() === room.boundGuild.toLowerCase()) {
+        return { status: 200, body: { ok: true, skipped: 'same_guild' } };
+      }
+
+      // Threshold filters
+      if (Number(itemPower) < Number(room.minIp || 0) && Number(estValue) < Number(room.minEstValue || 0)) {
+        return { status: 200, body: { ok: true, skipped: 'below_threshold' } };
+      }
     }
 
     const now = Date.now();
-    const dedupKey = `${room.roomId}:${String(playerName).trim().toLowerCase()}`;
-    const fingerprint = `${Number(itemPower) || 0}:${String(zoneName || '').trim().toLowerCase()}`;
+    const dedupKey = `${room.roomId}:${evType}:${String(playerName).trim().toLowerCase()}`;
+    const fingerprint = evType === 'scout_died'
+      ? `${String(killerName || '').trim().toLowerCase()}:${String(zoneName || '').trim().toLowerCase()}`
+      : `${Number(itemPower) || 0}:${String(zoneName || '').trim().toLowerCase()}`;
+    const windowMs = evType === 'scout_died' ? 10_000 : (evType === 'join' || evType === 'out') ? 12_000 : DEDUP_WINDOW_MS;
     const prev = this.dedup.get(dedupKey);
-    if (prev && now - prev.ts < DEDUP_WINDOW_MS && prev.fingerprint === fingerprint) {
+    if (prev && now - prev.ts < windowMs && prev.fingerprint === fingerprint) {
       return { status: 200, body: { ok: true, skipped: 'dedup_cooldown' } };
     }
     this.dedup.set(dedupKey, { ts: now, estValue: Number(estValue) || 0, fingerprint });
 
     const alert = {
       id: crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(8).toString('hex'),
+      eventType: evType,
+      killerName: String(killerName || '').trim(),
       playerName: String(playerName).trim(),
       guildName: String(guildName || '').trim(),
       allianceName: String(allianceName || '').trim(),

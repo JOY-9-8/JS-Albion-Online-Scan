@@ -197,6 +197,7 @@ class AlbionVpnService : VpnService() {
         SessionTracker.squadRoomSecret = OverlayPrefs.getRoomSecret(this)
         SessionTracker.minIpFilter = OverlayPrefs.getMinIpFilter(this)
         SessionTracker.minSilverFilter = OverlayPrefs.getMinSilverFilter(this)
+        SessionTracker.updateNapList(OverlayPrefs.getNapList(this))
         SessionTracker.checkBotEnabled = OverlayPrefs.isDiscordInspectEnabled(this)
         SessionTracker.onInspectMessengerAlert = { title, subtitle, equip ->
             MessengerNotificationHelper.showInspectNotification(this, title, subtitle, equip)

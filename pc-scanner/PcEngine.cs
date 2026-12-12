@@ -126,6 +126,21 @@ public sealed class QuickCheckAlertDto
     [JsonPropertyName("reporter")] public string Reporter { get; set; } = "";
     [JsonPropertyName("equipmentUniqueNames")] public List<string> EquipmentUniqueNames { get; set; } = new();
     [JsonPropertyName("receivedAtMs")] public long ReceivedAtMs { get; set; }
+    [JsonPropertyName("eventType")] public string EventType { get; set; } = "inspect";
+    [JsonPropertyName("killerName")] public string KillerName { get; set; } = "";
+}
+
+internal sealed class TrackedEnemy
+{
+    public long Id;
+    public string Guid = "";
+    public string Name = "";
+    public string Guild = "";
+    public string Alliance = "";
+    public double PosX, PosY;
+    public bool HasPos;
+    public int Ip;
+    public List<string> Equip = new();
 }
 
 public sealed class LiveSnapshotDto
@@ -212,8 +227,9 @@ public sealed class PcEngine
     private int _minIpFilter;
     private long _minSilverFilter;
     private bool _ignoreSameGuild = true;
+    private readonly HashSet<string> _napTokens = new(StringComparer.OrdinalIgnoreCase);
 
-    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild, bool sendDiscord = true)
+    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild, bool sendDiscord = true, string napList = "")
     {
         lock (_lock)
         {
@@ -224,7 +240,33 @@ public sealed class PcEngine
             _minSilverFilter = Math.Max(0, minSilver);
             _ignoreSameGuild = ignoreSameGuild;
             _checkBotEnabled = sendDiscord && _roomId.Length > 0 && _roomSecret.Length > 0;
+            _napTokens.Clear();
+            foreach (var part in (napList ?? "").Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var t = part.Trim();
+                if (t.Length > 0) _napTokens.Add(t);
+            }
         }
+    }
+
+    public void SyncNapToRoomAsync(string napList)
+    {
+        string rId, rSec, sUrl, sGuild, sAlly;
+        lock (_lock) { rId = _roomId; rSec = _roomSecret; sUrl = _serverBaseUrl; sGuild = _selfGuild; sAlly = _selfAlliance; }
+        if (rId.Length == 0 || rSec.Length == 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var payload = new { roomId = rId, roomSecret = rSec, selfGuild = sGuild, selfAlliance = sAlly, action = "set", guilds = napList ?? "", players = napList ?? "" };
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"{sUrl}/api/rooms/nap")
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+                };
+                await Http.SendAsync(req);
+            }
+            catch { }
+        });
     }
     private const string ApiKey = "0634278";
     private const long ApiPriceTtlMs = 30L * 60L * 1000L;
@@ -282,6 +324,10 @@ public sealed class PcEngine
     private bool _hasSelfPos;
     private bool _checkBotEnabled;
     private readonly Dictionary<string, (long Ts, string Fp)> _checkBotSentMs = new();
+    private readonly Dictionary<long, TrackedEnemy> _trackedEnemies = new();
+    private string _lastAttackerName = "";
+    private long _lastAttackerMs;
+    private long _lastScoutDiedSentMs;
     private long _lastGatherMs;
     private long _lastFishMs;
     private long _lastKnownTotalFame;
@@ -666,9 +712,11 @@ public sealed class PcEngine
             switch (ev)
             {
                 case 1: HandleLeave(p); break;
+                case 3: HandleMove(p); break;
                 case 6: HandleHealthUpdate(p); break;
                 case 26: HandleInventoryPutItem(p); break;
                 case 29: HandleNewCharacter(p); break;
+                case 165: HandleDied(p); break;
                 case 30 or 32: HandleDiscoveredItem(p); break;
                 case 61: HandleHarvestFinished(p); break;
                 case 81: HandleUpdateMoney(p); break;
@@ -899,22 +947,30 @@ public sealed class PcEngine
         return false;
     }
 
+    private static string FormatPositionLabel(double x, double y)
+    {
+        double east = x + y;
+        double north = y - x;
+        double dist = Math.Sqrt(east * east + north * north);
+        string coords = $"({(int)x}, {(int)y})";
+        if (dist < 90.0) return $"Giữa map {coords}";
+        double deg = Math.Atan2(north, east) * 180.0 / Math.PI;
+        if (deg < 0) deg += 360.0;
+        string dir = deg < 22.5 || deg >= 337.5 ? "E"
+            : deg < 67.5 ? "NE"
+            : deg < 112.5 ? "N"
+            : deg < 157.5 ? "NW"
+            : deg < 202.5 ? "W"
+            : deg < 247.5 ? "SW"
+            : deg < 292.5 ? "S" : "SE";
+        string ring = dist < 190.0 ? "Trong" : "Ngoài";
+        return $"{ring} {dir} {coords}";
+    }
+
     private string CurrentCompassDirectionLocked()
     {
         if (!_hasSelfPos) return "";
-        double east = _selfPosX + _selfPosY;
-        double north = _selfPosY - _selfPosX;
-        if (Math.Sqrt(east * east + north * north) < 55.0) return "Giữa map";
-        double deg = Math.Atan2(north, east) * 180.0 / Math.PI;
-        if (deg < 0) deg += 360.0;
-        if (deg < 22.5 || deg >= 337.5) return "E";
-        if (deg < 67.5) return "NE";
-        if (deg < 112.5) return "N";
-        if (deg < 157.5) return "NW";
-        if (deg < 202.5) return "W";
-        if (deg < 247.5) return "SW";
-        if (deg < 292.5) return "S";
-        return "SE";
+        return FormatPositionLabel(_selfPosX, _selfPosY);
     }
 
     private void HandleChangeCluster(Dictionary<int, object?> p)
@@ -923,6 +979,7 @@ public sealed class PcEngine
         {
             long now = NowMs();
             _hasSelfPos = false;
+            _trackedEnemies.Clear();
             foreach (var ch in _checkLog) if (ch.LeftRangeAtMs == 0) ch.LeftRangeAtMs = now;
             _playerNames.Clear(); _playerGuids.Clear(); _lootBodies.Clear(); _containers.Clear(); _lootContainerItems.Clear(); _chestById.Clear();
             if (_discoveredItems.Count > 500) _discoveredItems.Clear();
@@ -1286,6 +1343,72 @@ public sealed class PcEngine
                 }
             }
             if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
+            if (!IsPartyLocked(id.Value, name) && guid.Length > 0 && _currentZoneType != "SAFE" && !IsFriendlyGuildOrAllyLocked(name, guild, alliance))
+            {
+                bool hasPos = TryExtractPos(p.GetValueOrDefault(14), out var ex, out var ey) || TryExtractPos(p.GetValueOrDefault(13), out ex, out ey);
+                if (!hasPos && _hasSelfPos) { ex = _selfPosX; ey = _selfPosY; hasPos = true; }
+                _playerEquipByGuid.TryGetValue(guid, out var eqList);
+                bool existed = _trackedEnemies.ContainsKey(id.Value);
+                _trackedEnemies[id.Value] = new TrackedEnemy
+                {
+                    Id = id.Value, Guid = guid, Name = name, Guild = guild, Alliance = alliance,
+                    PosX = ex, PosY = ey, HasPos = hasPos, Equip = eqList ?? new List<string>()
+                };
+                if (!existed && _checkBotEnabled)
+                {
+                    string posLabel = hasPos ? FormatPositionLabel(ex, ey) : CurrentCompassDirectionLocked();
+                    double dist = hasPos ? Math.Sqrt((ex + ey) * (ex + ey) + (ey - ex) * (ey - ex)) : 999.0;
+                    string tag = dist >= 175.0 ? $"Join map · {posLabel}" : $"Xuất hiện · {posLabel}";
+                    SendRoomEventAsync("join", name, guild, alliance, 0, 0, eqList ?? new List<string>(), posLabel: tag);
+                }
+            }
+        }
+    }
+
+    private void HandleMove(Dictionary<int, object?> p)
+    {
+        var id = ToLong(p.GetValueOrDefault(0));
+        if (id == null) return;
+        if (TryExtractPos(p.GetValueOrDefault(1), out var x, out var y) || TryExtractPos(p.GetValueOrDefault(4), out x, out y))
+        {
+            lock (_lock)
+            {
+                if (_trackedEnemies.TryGetValue(id.Value, out var te))
+                {
+                    te.PosX = x; te.PosY = y; te.HasPos = true;
+                }
+            }
+        }
+    }
+
+    private void HandleDied(Dictionary<int, object?> p)
+    {
+        var victimId = ToLong(p.GetValueOrDefault(0)) ?? -1;
+        var victimName = (p.GetValueOrDefault(2) as string)?.Trim() ?? "";
+        lock (_lock)
+        {
+            bool isSelf = (_selfObjectId > 0 && victimId == _selfObjectId) ||
+                (_selfName.Length > 0 && victimName.Equals(_selfName, StringComparison.OrdinalIgnoreCase));
+            if (!isSelf) return;
+            string killer = (p.GetValueOrDefault(4) as string)?.Trim() ?? "";
+            if (string.IsNullOrEmpty(killer) || killer.Equals(_selfName, StringComparison.OrdinalIgnoreCase))
+                killer = (p.GetValueOrDefault(3) as string)?.Trim() ?? "";
+            if (string.IsNullOrEmpty(killer) || killer.Equals(_selfName, StringComparison.OrdinalIgnoreCase))
+                killer = (NowMs() - _lastAttackerMs <= 20_000 && _lastAttackerName.Length > 0) ? _lastAttackerName : "Unknown";
+            TriggerScoutDiedLocked(killer);
+        }
+    }
+
+    private void TriggerScoutDiedLocked(string killer)
+    {
+        long now = NowMs();
+        if (now - _lastScoutDiedSentMs < 10_000) return;
+        _lastScoutDiedSentMs = now;
+        string posLabel = CurrentCompassDirectionLocked();
+        _lastLog = $"💀 Scout đã chết bởi {killer} ({posLabel})";
+        if (_checkBotEnabled)
+        {
+            SendRoomEventAsync("scout_died", _selfName.Length > 0 ? _selfName : "Scout", _selfGuild, _selfAlliance, 0, 0, new List<string>(), posLabel, killer);
         }
     }
 
@@ -1377,9 +1500,43 @@ public sealed class PcEngine
     private bool IsFriendlyGuildOrAllyLocked(string playerName, string guild, string alliance)
     {
         if (_selfName.Length > 0 && playerName.Equals(_selfName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (playerName.Length > 0 && IsPartyLocked(0, playerName)) return true;
         if (_selfGuild.Length > 0 && guild.Length > 0 && guild.Equals(_selfGuild, StringComparison.OrdinalIgnoreCase)) return true;
         if (_selfAlliance.Length > 0 && alliance.Length > 0 && alliance.Equals(_selfAlliance, StringComparison.OrdinalIgnoreCase)) return true;
+        if (playerName.Length > 0 && _napTokens.Contains(playerName.Trim())) return true;
+        if (guild.Length > 0 && _napTokens.Contains(guild.Trim())) return true;
         return false;
+    }
+
+    private void SendRoomEventAsync(string eventType, string playerName, string guildName, string allianceName, int itemPower, long estValue, List<string> equip, string posLabel, string killerName = "")
+    {
+        string rId, rSec, sUrl, sGuild, sAlly, zName, reporter;
+        lock (_lock)
+        {
+            rId = _roomId; rSec = _roomSecret; sUrl = _serverBaseUrl;
+            sGuild = _selfGuild; sAlly = _selfAlliance; zName = _currentZoneName; reporter = _selfName;
+        }
+        if (rId.Length == 0 || rSec.Length == 0) return;
+        var payload = new
+        {
+            roomId = rId, roomSecret = rSec, selfGuild = sGuild, selfAlliance = sAlly,
+            eventType, killerName, playerName, guildName, allianceName,
+            itemPower, estValue, zoneName = zName, direction = posLabel, reporter,
+            equipmentUniqueNames = equip
+        };
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"{sUrl}/api/albion-check")
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+                };
+                req.Headers.Add("x-api-key", ApiKey);
+                await Http.SendAsync(req);
+            }
+            catch { }
+        });
     }
 
     private void SendCheckToDiscordAsync(CheckEntryDto entry, string zoneName, string direction, string reporter)
@@ -1561,6 +1718,20 @@ public sealed class PcEngine
         if (amt <= 0 || amt > 500_000) return;
         lock (_lock)
         {
+            if (affected.HasValue && affected.Value == _selfObjectId && delta < 0 && causer.Value != _selfObjectId)
+            {
+                if (_playerNames.TryGetValue(causer.Value, out var atkName) && atkName.Length > 0)
+                {
+                    _lastAttackerName = atkName;
+                    _lastAttackerMs = NowMs();
+                }
+                var newHp = ToDouble(p.GetValueOrDefault(3));
+                if (newHp.HasValue && newHp.Value <= 0)
+                {
+                    string killer = _playerNames.TryGetValue(causer.Value, out var kn) && kn.Length > 0 ? kn : (_lastAttackerName.Length > 0 ? _lastAttackerName : "Unknown");
+                    TriggerScoutDiedLocked(killer);
+                }
+            }
             if (!_playerNames.TryGetValue(causer.Value, out var realName))
             {
                 if (causer.Value == _selfObjectId && _selfName.Length > 0) realName = _selfName;
@@ -1774,6 +1945,13 @@ public sealed class PcEngine
                 ch.LeftRangeAtMs = now;
             if (_playerGuids.TryGetValue(objId.Value, out var guid) && guid.Length > 0)
                 foreach (var c in _checkLog) if (c.Guid == guid && c.LeftRangeAtMs == 0) c.LeftRangeAtMs = now;
+            if (_trackedEnemies.Remove(objId.Value, out var te) && _checkBotEnabled && _currentZoneType != "SAFE" && !IsFriendlyGuildOrAllyLocked(te.Name, te.Guild, te.Alliance))
+            {
+                string posLabel = te.HasPos ? FormatPositionLabel(te.PosX, te.PosY) : CurrentCompassDirectionLocked();
+                double dist = te.HasPos ? Math.Sqrt((te.PosX + te.PosY) * (te.PosX + te.PosY) + (te.PosY - te.PosX) * (te.PosY - te.PosX)) : 999.0;
+                string tag = dist >= 175.0 ? $"Out map · {posLabel}" : $"Khuất tầm · {posLabel}";
+                SendRoomEventAsync("out", te.Name, te.Guild, te.Alliance, te.Ip, 0, te.Equip, tag);
+            }
         }
     }
 
@@ -1854,7 +2032,9 @@ public sealed class PcEngine
                     Direction = el.TryGetProperty("direction", out var dr) ? (dr.GetString() ?? "") : "",
                     Reporter = rep,
                     EquipmentUniqueNames = eqList,
-                    ReceivedAtMs = NowMs()
+                    ReceivedAtMs = NowMs(),
+                    EventType = el.TryGetProperty("eventType", out var et) ? (et.GetString() ?? "inspect") : "inspect",
+                    KillerName = el.TryGetProperty("killerName", out var kl) ? (kl.GetString() ?? "") : ""
                 };
                 if (alert.PlayerName.Length > 0) batch.Add(alert);
             }

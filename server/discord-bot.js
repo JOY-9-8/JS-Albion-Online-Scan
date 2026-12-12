@@ -39,6 +39,27 @@ const GLOBAL_CUSTOMER_COMMANDS = [
     ]
   },
   {
+    name: 'scout-nap',
+    description: 'Quản lý danh sách NAP (Guild / Người chơi hòa bình, bỏ qua thông báo)',
+    default_member_permissions: '8',
+    options: [
+      {
+        name: 'action',
+        description: 'Thao tác',
+        type: 3,
+        required: true,
+        choices: [
+          { name: 'Xem danh sách (list)', value: 'list' },
+          { name: 'Thêm vào NAP (add)', value: 'add' },
+          { name: 'Xóa khỏi NAP (remove)', value: 'remove' },
+          { name: 'Xóa sạch NAP (clear)', value: 'clear' }
+        ]
+      },
+      { name: 'guilds', description: 'Tên Guild NAP (cách nhau dấu phẩy)', type: 3, required: false },
+      { name: 'players', description: 'Tên người chơi NAP (cách nhau dấu phẩy)', type: 3, required: false }
+    ]
+  },
+  {
     name: 'room-info',
     description: 'Xem mã Phòng & Room Secret hiện tại của Guild (chỉ mình bạn thấy)',
     default_member_permissions: '8'
@@ -378,6 +399,22 @@ class MultiTenantDiscordBot {
       this.store.setRoom(room);
       return {
         content: `✅ Đã cập nhật bộ lọc: Min IP = **${room.minIp}**, Min Silver = **${room.minEstValue.toLocaleString()}**, Bỏ qua cùng Guild = **${room.ignoreSameGuild ? 'BẬT' : 'TẮT'}**.`,
+        ephemeral: true
+      };
+    }
+
+    if (cmd === 'scout-nap') {
+      const room = this.store.findRoomByDiscordGuild(guildId);
+      if (!room) return { content: 'Chưa chạy `/setup-scout`.', ephemeral: true };
+      const action = String(this.getOption(interaction, 'action') || 'list');
+      const guilds = String(this.getOption(interaction, 'guilds') || '');
+      const players = String(this.getOption(interaction, 'players') || '');
+      const res = this.roomService.manageNap(room, { action, players, guilds });
+      return {
+        content:
+          `🕊️ **Danh sách NAP (Room ${room.roomId})**\n` +
+          `🏰 **Guilds:** ${res.napGuilds.length ? res.napGuilds.map(g => `\`${g}\``).join(', ') : '_Trống_'}\n` +
+          `👤 **Players:** ${res.napPlayers.length ? res.napPlayers.map(p => `\`${p}\``).join(', ') : '_Trống_'}`,
         ephemeral: true
       };
     }

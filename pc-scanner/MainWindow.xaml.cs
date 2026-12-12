@@ -42,7 +42,8 @@ public partial class MainWindow : Window
             _cfg.MinIpFilter,
             _cfg.MinSilverFilter,
             _cfg.IgnoreSameGuild,
-            _cfg.SendInspectToDiscord);
+            _cfg.SendInspectToDiscord,
+            _cfg.NapList);
 
         LoadConfigToUi();
         ApplyLanguage();
@@ -63,6 +64,7 @@ public partial class MainWindow : Window
         TxtRoomSecret.Text = _cfg.RoomSecret;
         TxtMinIp.Text = _cfg.MinIpFilter.ToString();
         TxtMinSilver.Text = _cfg.MinSilverFilter.ToString();
+        TxtNapList.Text = _cfg.NapList;
         ChkIgnoreSameGuild.IsChecked = _cfg.IgnoreSameGuild;
         ChkMessengerMode.IsChecked = _cfg.MessengerNotifyMode;
         ChkSendDiscord.IsChecked = _cfg.SendInspectToDiscord;
@@ -256,43 +258,46 @@ public partial class MainWindow : Window
                 : snap.MapSummaryText;
         }
 
-        if (_cfg.MessengerNotifyMode)
+        if (_cfg.MessengerNotifyMode && snap.RemoteAlertBatch.Count > 0)
         {
-            if (snap.RemoteAlertBatch.Count > 0)
+            foreach (var qa in snap.RemoteAlertBatch)
             {
-                foreach (var qa in snap.RemoteAlertBatch)
+                if (string.IsNullOrWhiteSpace(qa.PlayerName)) continue;
+                string ally = string.IsNullOrWhiteSpace(qa.AllianceName) ? "" : $" [{qa.AllianceName}]";
+                string guild = string.IsNullOrWhiteSpace(qa.GuildName) ? "" : $" [{qa.GuildName}]";
+                string dir = string.IsNullOrWhiteSpace(qa.Direction) ? "" : $" ({qa.Direction})";
+                string loc = string.IsNullOrWhiteSpace(qa.ZoneName) ? "" : $" · 🗺️ {qa.ZoneName}{dir}";
+                if (qa.EventType == "scout_died")
                 {
-                    if (string.IsNullOrWhiteSpace(qa.PlayerName)) continue;
-                    string ally = string.IsNullOrWhiteSpace(qa.AllianceName) ? "" : $" [{qa.AllianceName}]";
-                    string guild = string.IsNullOrWhiteSpace(qa.GuildName) ? "" : $" [{qa.GuildName}]";
-                    string dir = string.IsNullOrWhiteSpace(qa.Direction) ? "" : $" ({qa.Direction})";
-                    string loc = string.IsNullOrWhiteSpace(qa.ZoneName) ? "" : $" · 🗺️ {qa.ZoneName}{dir}";
+                    MessengerToastWindow.ShowToast(
+                        "JS TOOL · 💀 SCOUT ĐÃ CHẾT",
+                        string.IsNullOrWhiteSpace(qa.Reporter) ? qa.PlayerName : qa.Reporter,
+                        $"🗡️ Killer: {(string.IsNullOrWhiteSpace(qa.KillerName) ? "Unknown" : qa.KillerName)}{loc}",
+                        Array.Empty<string>());
+                }
+                else if (qa.EventType == "join")
+                {
+                    MessengerToastWindow.ShowToast(
+                        $"JS TOOL · 🟢 JOIN ({qa.Reporter})",
+                        $"{qa.PlayerName}{ally}{guild}",
+                        $"⚔️ {qa.ItemPower} IP{loc}",
+                        qa.EquipmentUniqueNames);
+                }
+                else if (qa.EventType == "out")
+                {
+                    MessengerToastWindow.ShowToast(
+                        $"JS TOOL · 🚪 OUT MAP ({qa.Reporter})",
+                        $"{qa.PlayerName}{ally}{guild}",
+                        $"⚔️ {qa.ItemPower} IP{loc}",
+                        qa.EquipmentUniqueNames);
+                }
+                else
+                {
                     MessengerToastWindow.ShowToast(
                         $"JS TOOL · Scout ({qa.Reporter})",
                         $"{qa.PlayerName}{ally}{guild}",
                         $"⚔️ {qa.ItemPower} IP · 💰 ~{qa.EstValue:N0}{loc}",
                         qa.EquipmentUniqueNames);
-                }
-            }
-            if (snap.CheckLog.Count > 0)
-            {
-                var c = snap.CheckLog[0];
-                if (!c.Guid.StartsWith("scout:", StringComparison.Ordinal))
-                {
-                    string key = $"CHK:{c.Guid}:{c.TimeText}:{c.ItemPower}";
-                    if (key != _lastToastKey)
-                    {
-                        _lastToastKey = key;
-                        string ally = string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $" [{c.AllianceName}]";
-                        string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
-                        string dir = string.IsNullOrWhiteSpace(c.Direction) ? "" : $" ({c.Direction})";
-                        string loc = string.IsNullOrWhiteSpace(c.ZoneName) ? "" : $" · 🗺️ {c.ZoneName}{dir}";
-                        MessengerToastWindow.ShowToast(
-                            "JS TOOL · Inspect",
-                            $"{c.PlayerName}{ally}{guild}",
-                            $"⚔️ {c.ItemPower} IP · 💰 ~{c.EstimatedGearValue:N0}{loc}",
-                            c.EquipmentUniqueNames);
-                    }
                 }
             }
         }
@@ -447,13 +452,15 @@ public partial class MainWindow : Window
         _cfg.MinIpFilter = int.TryParse(TxtMinIp.Text, out var mip) ? Math.Max(0, mip) : 0;
         _cfg.MinSilverFilter = long.TryParse(TxtMinSilver.Text, out var ms) ? Math.Max(0, ms) : 0;
         _cfg.IgnoreSameGuild = ChkIgnoreSameGuild.IsChecked == true;
+        _cfg.NapList = TxtNapList.Text.Trim();
         _cfg.SendInspectToDiscord = ChkSendDiscord.IsChecked == true;
         _cfg.Save();
         UpdateDiscordToggleButtons();
         _engine.UpdateRoomSettings(
             _cfg.ServerUrl, _cfg.RoomId, _cfg.RoomSecret,
             _cfg.MinIpFilter, _cfg.MinSilverFilter, _cfg.IgnoreSameGuild,
-            _cfg.SendInspectToDiscord);
+            _cfg.SendInspectToDiscord, _cfg.NapList);
+        _engine.SyncNapToRoomAsync(_cfg.NapList);
         MessageBox.Show("OK", PcI18n.T(_cfg.Language, "save_settings"));
     }
 

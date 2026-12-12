@@ -430,6 +430,22 @@ function createAppServer(options = {}) {
       return sendJson(res, r.status, r.body);
     }
 
+    if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/rooms/nap') {
+      const body = req.method === 'POST' ? await readJsonBody(req) : {};
+      const roomId = req.method === 'POST' ? body.roomId : parsedUrl.searchParams.get('roomId');
+      const roomSecret = req.method === 'POST' ? body.roomSecret : parsedUrl.searchParams.get('roomSecret');
+      const selfGuild = req.method === 'POST' ? (body.selfGuild || '') : (parsedUrl.searchParams.get('selfGuild') || '');
+      const selfAlliance = req.method === 'POST' ? (body.selfAlliance || '') : (parsedUrl.searchParams.get('selfAlliance') || '');
+      const access = roomService.validateAccess(roomId, roomSecret, selfGuild, selfAlliance);
+      if (!access.ok) {
+        return sendJson(res, access.status, { ok: false, code: access.code, error: access.error });
+      }
+      const nap = req.method === 'POST'
+        ? roomService.manageNap(access.room, { action: body.action || 'set', players: body.players || '', guilds: body.guilds || '' })
+        : { napPlayers: access.room.napPlayers || [], napGuilds: access.room.napGuilds || [] };
+      return sendJson(res, 200, { ok: true, roomId: access.room.roomId, ...nap });
+    }
+
     // --- MoMo Payments & Auto-Webhook ---
     if (req.method === 'GET' && pathname === '/api/payments/plans') {
       return sendJson(res, 200, { ok: true, ...paymentService.getPublicInfo() });

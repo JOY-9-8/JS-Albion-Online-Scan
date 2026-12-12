@@ -99,7 +99,23 @@ object SessionTracker {
         val direction: String,
         val reporter: String,
         val equipmentUniqueNames: List<String>,
-        val receivedAtMs: Long
+        val receivedAtMs: Long,
+        val eventType: String = "inspect",
+        val killerName: String = ""
+    )
+
+    private data class TrackedEnemy(
+        val id: Long,
+        val guid: String,
+        val name: String,
+        val guild: String,
+        val alliance: String,
+        var posX: Double,
+        var posY: Double,
+        var hasPos: Boolean,
+        val ip: Int = 0,
+        val equip: List<String> = emptyList(),
+        val joinedAtMs: Long = System.currentTimeMillis()
     )
 
     data class ChestEntry(
@@ -154,6 +170,7 @@ object SessionTracker {
     )
 
     @Volatile private var evLeave = 1
+    @Volatile private var evMove = 3
     @Volatile private var evHealthUpdate = 6
     @Volatile private var evInventoryPutItem = 26
     @Volatile private var evNewCharacter = 29
@@ -186,6 +203,7 @@ object SessionTracker {
     @Volatile private var evNewTunnelExit = 448
     @Volatile private var evNewPowerCrystal = 486
     @Volatile private var evMinimapCrystalMarker = 487
+    @Volatile private var evDied = 165
     @Volatile private var evNewTunnelExitTemp = 524
     @Volatile private var evNewMistsCityRoadsEntrance = 528
 
@@ -244,6 +262,11 @@ object SessionTracker {
     @Volatile private var selfPosY: Double = 0.0
     @Volatile private var hasSelfPos: Boolean = false
     private val checkBotSentMs = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val trackedEnemies = ConcurrentHashMap<Long, TrackedEnemy>()
+    private val napTokens = java.util.concurrent.CopyOnWriteArraySet<String>()
+    @Volatile private var lastAttackerName: String = ""
+    @Volatile private var lastAttackerMs: Long = 0L
+    @Volatile private var lastScoutDiedSentMs: Long = 0L
     @Volatile var lastGatherActionMs: Long = 0L
     @Volatile var lastFishingFinishedMs: Long = 0L
     @Volatile private var lastKnownTotalFame: Long = 0L
@@ -415,7 +438,9 @@ object SessionTracker {
                             direction = obj.optString("direction", ""),
                             reporter = rep,
                             equipmentUniqueNames = gearList,
-                            receivedAtMs = System.currentTimeMillis()
+                            receivedAtMs = System.currentTimeMillis(),
+                            eventType = obj.optString("eventType", "inspect"),
+                            killerName = obj.optString("killerName", "")
                         )
                         if (alertItem.playerName.isNotBlank()) {
                             receivedAlerts.add(alertItem)
@@ -446,12 +471,40 @@ object SessionTracker {
                             val dirTag = if (picked.direction.isNotBlank()) " (${picked.direction})" else ""
                             val zoneTag = if (picked.zoneName.isNotBlank()) " · 🗺️ ${picked.zoneName}$dirTag" else ""
                             val repTag = if (picked.reporter.isNotBlank()) " · 👁️ ${picked.reporter}" else ""
-                            onInspectMessengerAlert?.invoke(
-                                "${picked.playerName}$allyTag$guildTag$repTag",
-                                "⚔️ ${picked.itemPower} IP · 💰 ~${fmt.format(picked.estValue)}$zoneTag",
-                                picked.equipmentUniqueNames
-                            )
-                            ScanStats.log("📡 Scout (${picked.reporter}): ${picked.playerName} (${picked.itemPower} IP)")
+                            when (picked.eventType) {
+                                "scout_died" -> {
+                                    onInspectMessengerAlert?.invoke(
+                                        "💀 SCOUT ĐÃ CHẾT · ${picked.reporter.ifBlank { picked.playerName }}",
+                                        "🗡️ Killer: ${picked.killerName.ifBlank { "Unknown" }}$zoneTag",
+                                        emptyList()
+                                    )
+                                    ScanStats.log("💀 Scout ${picked.reporter} chết bởi ${picked.killerName}$zoneTag")
+                                }
+                                "join" -> {
+                                    onInspectMessengerAlert?.invoke(
+                                        "🟢 JOIN · ${picked.playerName}$allyTag$guildTag$repTag",
+                                        "⚔️ ${picked.itemPower} IP$zoneTag",
+                                        picked.equipmentUniqueNames
+                                    )
+                                    ScanStats.log("🟢 Join: ${picked.playerName}$zoneTag")
+                                }
+                                "out" -> {
+                                    onInspectMessengerAlert?.invoke(
+                                        "🚪 OUT MAP · ${picked.playerName}$allyTag$guildTag$repTag",
+                                        "⚔️ ${picked.itemPower} IP$zoneTag",
+                                        picked.equipmentUniqueNames
+                                    )
+                                    ScanStats.log("🚪 Out map: ${picked.playerName}$zoneTag")
+                                }
+                                else -> {
+                                    onInspectMessengerAlert?.invoke(
+                                        "${picked.playerName}$allyTag$guildTag$repTag",
+                                        "⚔️ ${picked.itemPower} IP · 💰 ~${fmt.format(picked.estValue)}$zoneTag",
+                                        picked.equipmentUniqueNames
+                                    )
+                                    ScanStats.log("📡 Scout (${picked.reporter}): ${picked.playerName} (${picked.itemPower} IP)")
+                                }
+                            }
                         }
                         ScanStats.notifyListeners()
                     }
@@ -739,7 +792,9 @@ object SessionTracker {
             val eventCode = (p[252] as? Number)?.toInt() ?: msg.code
             when (eventCode) {
                 evLeave -> handleLeave(p)
+                evMove -> handleMove(p)
                 evNewCharacter -> handleNewCharacter(p)
+                evDied -> handleDied(p)
                 evCharacterEquipmentChanged -> handleCharacterEquipmentChanged(p)
                 evNewEquipmentItem, evNewSimpleItem -> handleDiscoveredItem(p)
                 evNewLoot -> handleNewLoot(p)
@@ -948,14 +1003,15 @@ object SessionTracker {
         }
     }
 
-    private fun currentCompassDirection(): String {
-        if (!hasSelfPos) return ""
-        val east = selfPosX + selfPosY
-        val north = selfPosY - selfPosX
-        if (kotlin.math.hypot(east, north) < 55.0) return "Giữa map"
+    private fun formatPositionLabel(x: Double, y: Double): String {
+        val east = x + y
+        val north = y - x
+        val dist = kotlin.math.hypot(east, north)
+        val coords = "(${x.toInt()}, ${y.toInt()})"
+        if (dist < 90.0) return "Giữa map $coords"
         var deg = Math.toDegrees(kotlin.math.atan2(north, east))
         if (deg < 0.0) deg += 360.0
-        return when {
+        val dir = when {
             deg < 22.5 || deg >= 337.5 -> "E"
             deg < 67.5 -> "NE"
             deg < 112.5 -> "N"
@@ -965,11 +1021,19 @@ object SessionTracker {
             deg < 292.5 -> "S"
             else -> "SE"
         }
+        val ring = if (dist < 190.0) "Trong" else "Ngoài"
+        return "$ring $dir $coords"
+    }
+
+    private fun currentCompassDirection(): String {
+        if (!hasSelfPos) return ""
+        return formatPositionLabel(selfPosX, selfPosY)
     }
 
     private fun handleChangeClusterResponse(p: Map<Int, Any?>) {
         val now = System.currentTimeMillis()
         hasSelfPos = false
+        trackedEnemies.clear()
         for (c in checkLog) {
             if (c.leftRangeAtMs == 0L) c.leftRangeAtMs = now
         }
@@ -1324,9 +1388,63 @@ object SessionTracker {
         }
 
         val inParty = isPartyMember(id, name)
+        val pos = extractPos(p[14]) ?: extractPos(p[13])
+        if (!inParty && guidHex.isNotEmpty()) {
+            val guild = (p[8] as? String)?.trim().orEmpty()
+            val alliance = (p[51] as? String)?.trim().orEmpty()
+            val eq = playerEquipByGuid[guidHex] ?: emptyList()
+            val ip = playerIpByGuid[guidHex] ?: 0
+            if (detectedCity == null && !isFriendlyGuildOrAlly(name, guild, alliance)) {
+                val ex = pos?.first ?: selfPosX
+                val ey = pos?.second ?: selfPosY
+                val hasEx = pos != null || hasSelfPos
+                val existed = trackedEnemies.containsKey(id)
+                trackedEnemies[id] = TrackedEnemy(id, guidHex, name, guild, alliance, ex, ey, hasEx, ip, eq)
+                if (!existed && checkBotEnabled) {
+                    val posLabel = if (hasEx) formatPositionLabel(ex, ey) else currentCompassDirection()
+                    val dist = kotlin.math.hypot(ex + ey, ey - ex)
+                    val tag = if (hasEx && dist >= 175.0) "Join map · $posLabel" else "Xuất hiện · $posLabel"
+                    sendRoomEventAsync("join", name, guild, alliance, ip, 0L, eq, tag)
+                }
+            }
+        }
         combatStats[id]?.let {
             it.name = name
             it.isParty = inParty
+        }
+    }
+
+    private fun handleMove(p: Map<Int, Any?>) {
+        val id = (p[0] as? Number)?.toLong() ?: return
+        val te = trackedEnemies[id] ?: return
+        val pos = extractPos(p[1]) ?: extractPos(p[4]) ?: return
+        te.posX = pos.first
+        te.posY = pos.second
+        te.hasPos = true
+    }
+
+    private fun handleDied(p: Map<Int, Any?>) {
+        val victimId = (p[0] as? Number)?.toLong() ?: -1L
+        val victimName = (p[2] as? String)?.trim().orEmpty()
+        val isSelf = (selfObjectId > 0L && victimId == selfObjectId) ||
+            (selfName.isNotBlank() && victimName.equals(selfName, ignoreCase = true))
+        if (!isSelf) return
+        val killer = listOfNotNull(p[4] as? String, p[3] as? String)
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !it.equals(selfName, ignoreCase = true) }
+            ?: if (System.currentTimeMillis() - lastAttackerMs <= 20_000L) lastAttackerName else "Unknown"
+        triggerScoutDiedAlert(killer)
+    }
+
+    private fun triggerScoutDiedAlert(killer: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastScoutDiedSentMs < 10_000L) return
+        lastScoutDiedSentMs = now
+        val posLabel = currentCompassDirection()
+        ScanStats.log("💀 Scout đã chết bởi $killer ($posLabel)")
+        ScanStats.notifyListeners()
+        if (checkBotEnabled) {
+            sendRoomEventAsync("scout_died", selfName.ifBlank { "Scout" }, selfGuild, selfAlliance, 0, 0L, emptyList(), posLabel, killer)
         }
     }
 
@@ -1413,11 +1531,111 @@ object SessionTracker {
         return out
     }
 
+    fun updateNapList(raw: String) {
+        napTokens.clear()
+        for (part in raw.split(",", ";", "\n")) {
+            val t = part.trim().lowercase()
+            if (t.isNotEmpty()) napTokens.add(t)
+        }
+    }
+
+    fun syncNapToRoomAsync(raw: String) {
+        val rId = squadRoomId.trim()
+        val rSec = squadRoomSecret.trim()
+        if (rId.isEmpty() || rSec.isEmpty()) return
+        inspectSendExecutor.execute {
+            try {
+                val payload = JSONObject().apply {
+                    put("roomId", rId)
+                    put("roomSecret", rSec)
+                    put("selfGuild", selfGuild)
+                    put("selfAlliance", selfAlliance)
+                    put("action", "set")
+                    put("guilds", raw)
+                    put("players", raw)
+                }
+                val conn = (URL("https://js-albion-online-scan-8vfd.onrender.com/api/rooms/nap").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun isNapIgnored(playerName: String, guild: String): Boolean {
+        if (napTokens.isEmpty()) return false
+        if (playerName.isNotBlank() && napTokens.contains(playerName.trim().lowercase())) return true
+        if (guild.isNotBlank() && napTokens.contains(guild.trim().lowercase())) return true
+        return false
+    }
+
     private fun isFriendlyGuildOrAlly(playerName: String, guild: String, alliance: String): Boolean {
         if (selfName.isNotEmpty() && playerName.equals(selfName, ignoreCase = true)) return true
+        if (playerName.isNotBlank() && isPartyMember(0L, playerName)) return true
         if (selfGuild.isNotEmpty() && guild.isNotEmpty() && guild.equals(selfGuild, ignoreCase = true)) return true
         if (selfAlliance.isNotEmpty() && alliance.isNotEmpty() && alliance.equals(selfAlliance, ignoreCase = true)) return true
+        if (isNapIgnored(playerName, guild)) return true
         return false
+    }
+
+    private fun sendRoomEventAsync(
+        eventType: String,
+        playerName: String,
+        guildName: String,
+        allianceName: String,
+        itemPower: Int,
+        estValue: Long,
+        equipmentUniqueNames: List<String>,
+        posLabel: String,
+        killerName: String = ""
+    ) {
+        val rId = squadRoomId.trim()
+        val rSec = squadRoomSecret.trim()
+        if (rId.isEmpty() || rSec.isEmpty()) return
+        val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
+        val reporter = selfName
+        inspectSendExecutor.execute {
+            try {
+                val uidArr = org.json.JSONArray()
+                for (u in equipmentUniqueNames) uidArr.put(u)
+                val payload = JSONObject().apply {
+                    put("roomId", rId)
+                    put("roomSecret", rSec)
+                    put("selfGuild", selfGuild)
+                    put("selfAlliance", selfAlliance)
+                    put("eventType", eventType)
+                    put("killerName", killerName)
+                    put("playerName", playerName)
+                    put("guildName", guildName)
+                    put("allianceName", allianceName)
+                    put("itemPower", itemPower)
+                    put("estValue", estValue)
+                    put("zoneName", zoneName)
+                    put("direction", posLabel)
+                    put("reporter", reporter)
+                    put("equipmentUniqueNames", uidArr)
+                }
+                val conn = (URL(CHECK_BOT_URL).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-api-key", CHECK_BOT_API_KEY)
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun sendCheckToDiscordAsync(entry: CheckEntry) {
@@ -1522,20 +1740,6 @@ object SessionTracker {
         }
         val ipTag = if (finalIp > 0) " (${finalIp} IP)" else ""
         ScanStats.log("🔍 Đã lưu Inspect: $playerName$ipTag")
-        if (finalIp > 0 || finalEquip.isNotEmpty()) {
-            val allyTag = if (allianceName.isNotBlank()) " [$allianceName]" else ""
-            val gTag = if (guildName.isNotBlank()) " [$guildName]" else ""
-            val zoneName = MapRepository.getZone(MapRepository.currentClusterId)?.name ?: MapRepository.currentZoneName
-            val dir = currentCompassDirection()
-            val dirTag = if (dir.isNotBlank()) " ($dir)" else ""
-            val zoneTag = if (zoneName.isNotBlank()) " · 🗺️ $zoneName$dirTag" else ""
-            val estStr = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(newEntry.getEstimatedGearValue())
-            onInspectMessengerAlert?.invoke(
-                "$playerName$allyTag$gTag",
-                "⚔️ ${finalIp} IP · 💰 ~$estStr$zoneTag",
-                finalEquip
-            )
-        }
         ScanStats.notifyListeners()
 
         if (checkBotEnabled && (finalIp > 0 || finalEst > 0L || finalEquip.isNotEmpty())) {
@@ -1610,6 +1814,17 @@ object SessionTracker {
         val delta = (p[2] as? Number)?.toDouble() ?: return
         val causerId = (p[6] as? Number)?.toLong() ?: return
         if (causerId <= 0L || delta == 0.0) return
+        if (affectedId == selfObjectId && delta < 0.0 && causerId != selfObjectId) {
+            playerNames[causerId]?.let { atk ->
+                lastAttackerName = atk
+                lastAttackerMs = System.currentTimeMillis()
+            }
+            val newHp = (p[3] as? Number)?.toDouble()
+            if (newHp != null && newHp <= 0.0) {
+                val killer = playerNames[causerId] ?: lastAttackerName.ifBlank { "Unknown" }
+                triggerScoutDiedAlert(killer)
+            }
+        }
         // Loại trừ tự gây sát thương cho chính mình (chuẩn Triky313 CombatController)
         if (affectedId == causerId && delta < 0.0) return
 
@@ -1741,6 +1956,13 @@ object SessionTracker {
                     c.leftRangeAtMs = now
                 }
             }
+        }
+        val te = trackedEnemies.remove(objectId)
+        if (te != null && checkBotEnabled && detectedCity == null && !isFriendlyGuildOrAlly(te.name, te.guild, te.alliance)) {
+            val posLabel = if (te.hasPos) formatPositionLabel(te.posX, te.posY) else currentCompassDirection()
+            val dist = if (te.hasPos) kotlin.math.hypot(te.posX + te.posY, te.posY - te.posX) else 999.0
+            val tag = if (dist >= 175.0) "Out map · $posLabel" else "Khuất tầm · $posLabel"
+            sendRoomEventAsync("out", te.name, te.guild, te.alliance, te.ip, 0L, te.equip, tag)
         }
     }
 

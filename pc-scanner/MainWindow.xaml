@@ -115,6 +115,10 @@
                                 <TextBlock Text="Min Silver" FontSize="11" Foreground="#94A3B8"/>
                                 <TextBox x:Name="TxtMinSilver" Width="110" Padding="6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" Text="0"/>
                             </StackPanel>
+                            <StackPanel Margin="0,0,10,6">
+                                <TextBlock Text="🕊️ NAP (Guild / Player)" FontSize="11" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtNapList" Width="210" Padding="6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" ToolTip="Guild hoặc tên người hòa bình, cách nhau dấu phẩy"/>
+                            </StackPanel>
                         </WrapPanel>
                         <DockPanel>
                             <CheckBox x:Name="ChkIgnoreSameGuild" Content="Ignore Same Guild" IsChecked="True" Foreground="#E2E8F0" VerticalAlignment="Center"/>
