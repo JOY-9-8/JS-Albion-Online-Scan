@@ -137,7 +137,7 @@ internal sealed class TrackedEnemy
     public string Name = "";
     public string Guild = "";
     public string Alliance = "";
-    public double PosX, PosY;
+    public double PosX, PosY, SpawnDist;
     public bool HasPos;
     public int Ip;
     public List<string> Equip = new();
@@ -952,8 +952,7 @@ public sealed class PcEngine
         double east = x + y;
         double north = y - x;
         double dist = Math.Sqrt(east * east + north * north);
-        string coords = $"({(int)x}, {(int)y})";
-        if (dist < 90.0) return $"Giữa map {coords}";
+        if (dist < 90.0) return "midle";
         double deg = Math.Atan2(north, east) * 180.0 / Math.PI;
         if (deg < 0) deg += 360.0;
         string dir = deg < 22.5 || deg >= 337.5 ? "E"
@@ -963,8 +962,8 @@ public sealed class PcEngine
             : deg < 202.5 ? "W"
             : deg < 247.5 ? "SW"
             : deg < 292.5 ? "S" : "SE";
-        string ring = dist < 190.0 ? "Trong" : "Ngoài";
-        return $"{ring} {dir} {coords}";
+        string ring = dist < 190.0 ? "around" : "near";
+        return $"{ring} {dir}";
     }
 
     private string CurrentCompassDirectionLocked()
@@ -1349,16 +1348,16 @@ public sealed class PcEngine
                 if (!hasPos && _hasSelfPos) { ex = _selfPosX; ey = _selfPosY; hasPos = true; }
                 _playerEquipByGuid.TryGetValue(guid, out var eqList);
                 bool existed = _trackedEnemies.ContainsKey(id.Value);
+                double spawnDist = hasPos ? Math.Sqrt((ex + ey) * (ex + ey) + (ey - ex) * (ey - ex)) : 0.0;
                 _trackedEnemies[id.Value] = new TrackedEnemy
                 {
                     Id = id.Value, Guid = guid, Name = name, Guild = guild, Alliance = alliance,
-                    PosX = ex, PosY = ey, HasPos = hasPos, Equip = eqList ?? new List<string>()
+                    PosX = ex, PosY = ey, SpawnDist = spawnDist, HasPos = hasPos, Equip = eqList ?? new List<string>()
                 };
                 if (!existed && _checkBotEnabled)
                 {
                     string posLabel = hasPos ? FormatPositionLabel(ex, ey) : CurrentCompassDirectionLocked();
-                    double dist = hasPos ? Math.Sqrt((ex + ey) * (ex + ey) + (ey - ex) * (ey - ex)) : 999.0;
-                    string tag = dist >= 175.0 ? $"Join map · {posLabel}" : $"Xuất hiện · {posLabel}";
+                    string tag = hasPos && spawnDist >= 190.0 ? $"Join map · {posLabel}" : $"Xuất hiện · {posLabel}";
                     SendRoomEventAsync("join", name, guild, alliance, 0, 0, eqList ?? new List<string>(), posLabel: tag);
                 }
             }
@@ -1948,8 +1947,11 @@ public sealed class PcEngine
             if (_trackedEnemies.Remove(objId.Value, out var te) && _checkBotEnabled && _currentZoneType != "SAFE" && !IsFriendlyGuildOrAllyLocked(te.Name, te.Guild, te.Alliance))
             {
                 string posLabel = te.HasPos ? FormatPositionLabel(te.PosX, te.PosY) : CurrentCompassDirectionLocked();
-                double dist = te.HasPos ? Math.Sqrt((te.PosX + te.PosY) * (te.PosX + te.PosY) + (te.PosY - te.PosX) * (te.PosY - te.PosX)) : 999.0;
-                string tag = dist >= 175.0 ? $"Out map · {posLabel}" : $"Khuất tầm · {posLabel}";
+                double lastDist = te.HasPos ? Math.Sqrt((te.PosX + te.PosY) * (te.PosX + te.PosY) + (te.PosY - te.PosX) * (te.PosY - te.PosX)) : 999.0;
+                double distToScout = (te.HasPos && _hasSelfPos) ? Math.Sqrt((te.PosX - _selfPosX) * (te.PosX - _selfPosX) + (te.PosY - _selfPosY) * (te.PosY - _selfPosY)) : 999.0;
+                string tag = distToScout < 35.0
+                    ? $"Out map · {posLabel}"
+                    : (te.HasPos && te.SpawnDist > 0.0 && lastDist < te.SpawnDist - 15.0 ? $"Vào trong · {posLabel}" : $"Khuất tầm · {posLabel}");
                 SendRoomEventAsync("out", te.Name, te.Guild, te.Alliance, te.Ip, 0, te.Equip, tag);
             }
         }

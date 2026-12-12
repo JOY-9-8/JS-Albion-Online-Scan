@@ -115,6 +115,7 @@ object SessionTracker {
         var hasPos: Boolean,
         val ip: Int = 0,
         val equip: List<String> = emptyList(),
+        val spawnDist: Double = 0.0,
         val joinedAtMs: Long = System.currentTimeMillis()
     )
 
@@ -1007,8 +1008,7 @@ object SessionTracker {
         val east = x + y
         val north = y - x
         val dist = kotlin.math.hypot(east, north)
-        val coords = "(${x.toInt()}, ${y.toInt()})"
-        if (dist < 90.0) return "Giữa map $coords"
+        if (dist < 90.0) return "midle"
         var deg = Math.toDegrees(kotlin.math.atan2(north, east))
         if (deg < 0.0) deg += 360.0
         val dir = when {
@@ -1021,8 +1021,8 @@ object SessionTracker {
             deg < 292.5 -> "S"
             else -> "SE"
         }
-        val ring = if (dist < 190.0) "Trong" else "Ngoài"
-        return "$ring $dir $coords"
+        val ring = if (dist < 190.0) "around" else "near"
+        return "$ring $dir"
     }
 
     private fun currentCompassDirection(): String {
@@ -1399,11 +1399,11 @@ object SessionTracker {
                 val ey = pos?.second ?: selfPosY
                 val hasEx = pos != null || hasSelfPos
                 val existed = trackedEnemies.containsKey(id)
-                trackedEnemies[id] = TrackedEnemy(id, guidHex, name, guild, alliance, ex, ey, hasEx, ip, eq)
+                val spawnDist = if (hasEx) kotlin.math.hypot(ex + ey, ey - ex) else 0.0
+                trackedEnemies[id] = TrackedEnemy(id, guidHex, name, guild, alliance, ex, ey, hasEx, ip, eq, spawnDist)
                 if (!existed && checkBotEnabled) {
                     val posLabel = if (hasEx) formatPositionLabel(ex, ey) else currentCompassDirection()
-                    val dist = kotlin.math.hypot(ex + ey, ey - ex)
-                    val tag = if (hasEx && dist >= 175.0) "Join map · $posLabel" else "Xuất hiện · $posLabel"
+                    val tag = if (hasEx && spawnDist >= 190.0) "Join map · $posLabel" else "Xuất hiện · $posLabel"
                     sendRoomEventAsync("join", name, guild, alliance, ip, 0L, eq, tag)
                 }
             }
@@ -1960,8 +1960,13 @@ object SessionTracker {
         val te = trackedEnemies.remove(objectId)
         if (te != null && checkBotEnabled && detectedCity == null && !isFriendlyGuildOrAlly(te.name, te.guild, te.alliance)) {
             val posLabel = if (te.hasPos) formatPositionLabel(te.posX, te.posY) else currentCompassDirection()
-            val dist = if (te.hasPos) kotlin.math.hypot(te.posX + te.posY, te.posY - te.posX) else 999.0
-            val tag = if (dist >= 175.0) "Out map · $posLabel" else "Khuất tầm · $posLabel"
+            val lastDist = if (te.hasPos) kotlin.math.hypot(te.posX + te.posY, te.posY - te.posX) else 999.0
+            val distToScout = if (te.hasPos && hasSelfPos) kotlin.math.hypot(te.posX - selfPosX, te.posY - selfPosY) else 999.0
+            val tag = when {
+                distToScout < 35.0 -> "Out map · $posLabel"
+                te.hasPos && te.spawnDist > 0.0 && lastDist < te.spawnDist - 15.0 -> "Vào trong · $posLabel"
+                else -> "Khuất tầm · $posLabel"
+            }
             sendRoomEventAsync("out", te.name, te.guild, te.alliance, te.ip, 0L, te.equip, tag)
         }
     }
