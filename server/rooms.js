@@ -281,8 +281,10 @@ class RoomService {
     const dedupKey = `${room.roomId}:${evType}:${String(playerName).trim().toLowerCase()}`;
     const fingerprint = evType === 'scout_died'
       ? `${String(killerName || '').trim().toLowerCase()}:${String(zoneName || '').trim().toLowerCase()}`
-      : `${Number(itemPower) || 0}:${String(zoneName || '').trim().toLowerCase()}`;
-    const windowMs = evType === 'scout_died' ? 10_000 : (evType === 'join' || evType === 'out') ? 12_000 : DEDUP_WINDOW_MS;
+      : (evType === 'join' || evType === 'out')
+        ? `${String(reporter || '').trim().toLowerCase()}:${String(direction || '').split('·')[0].trim().toLowerCase()}:${String(zoneName || '').trim().toLowerCase()}`
+        : `${Number(itemPower) || 0}:${String(zoneName || '').trim().toLowerCase()}`;
+    const windowMs = evType === 'scout_died' ? 10_000 : (evType === 'join' || evType === 'out') ? 4_000 : DEDUP_WINDOW_MS;
     const prev = this.dedup.get(dedupKey);
     if (prev && now - prev.ts < windowMs && prev.fingerprint === fingerprint) {
       return { status: 200, body: { ok: true, skipped: 'dedup_cooldown' } };
