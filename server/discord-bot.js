@@ -16,7 +16,7 @@ const GLOBAL_CUSTOMER_COMMANDS = [
       },
       {
         name: 'guild_name',
-        description: 'Tên Guild in-game để khóa bảo mật 2 lớp (khuyên dùng)',
+        description: 'Tên Guild in-game để khóa 2 lớp (BỎ TRỐNG nếu chơi Solo / không vào Guild)',
         type: 3, // STRING
         required: false
       },

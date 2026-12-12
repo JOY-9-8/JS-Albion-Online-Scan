@@ -258,8 +258,8 @@ class RoomService {
         return { status: 200, body: { ok: true, skipped: 'same_guild' } };
       }
 
-      // Threshold filters
-      if (Number(itemPower) < Number(room.minIp || 0) && Number(estValue) < Number(room.minEstValue || 0)) {
+      // Threshold filters (apply to inspect; join/out don't carry IP/Est until inspected)
+      if (evType === 'inspect' && Number(itemPower) < Number(room.minIp || 0) && Number(estValue) < Number(room.minEstValue || 0)) {
         return { status: 200, body: { ok: true, skipped: 'below_threshold' } };
       }
     }
