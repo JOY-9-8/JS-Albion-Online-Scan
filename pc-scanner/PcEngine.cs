@@ -937,6 +937,16 @@ public sealed class PcEngine
     private static bool TryExtractPos(object? raw, out double x, out double y)
     {
         x = 0; y = 0;
+        if (raw is byte[] ba && ba.Length >= 17)
+        {
+            float bx = BitConverter.ToSingle(ba, 9);
+            float by = BitConverter.ToSingle(ba, 13);
+            if (!float.IsNaN(bx) && !float.IsNaN(by) && Math.Abs(bx) <= 1000f && Math.Abs(by) <= 1000f && (bx != 0f || by != 0f))
+            {
+                x = bx; y = by;
+                return true;
+            }
+        }
         if (raw is float[] fa && fa.Length >= 2) { x = fa[0]; y = fa[1]; return true; }
         if (raw is double[] da && da.Length >= 2) { x = da[0]; y = da[1]; return true; }
         if (raw is List<object?> list && list.Count >= 2)
@@ -1344,20 +1354,22 @@ public sealed class PcEngine
             if (_combatStats.TryGetValue(id.Value, out var st)) { st.Name = name; st.IsParty = IsPartyLocked(id.Value, name); }
             if (!IsPartyLocked(id.Value, name) && guid.Length > 0 && _currentZoneType != "SAFE" && !IsFriendlyGuildOrAllyLocked(name, guild, alliance))
             {
-                bool hasPos = TryExtractPos(p.GetValueOrDefault(14), out var ex, out var ey) || TryExtractPos(p.GetValueOrDefault(13), out ex, out ey);
-                if (!hasPos && _hasSelfPos) { ex = _selfPosX; ey = _selfPosY; hasPos = true; }
+                bool hasEnemyPos = TryExtractPos(p.GetValueOrDefault(14), out var ex, out var ey)
+                    || TryExtractPos(p.GetValueOrDefault(13), out ex, out ey)
+                    || TryExtractPos(p.GetValueOrDefault(15), out ex, out ey);
                 _playerEquipByGuid.TryGetValue(guid, out var eqList);
                 bool existed = _trackedEnemies.ContainsKey(id.Value);
-                double spawnDist = hasPos ? Math.Sqrt((ex + ey) * (ex + ey) + (ey - ex) * (ey - ex)) : 0.0;
+                double spawnDist = hasEnemyPos ? Math.Sqrt((ex + ey) * (ex + ey) + (ey - ex) * (ey - ex)) : 0.0;
                 _trackedEnemies[id.Value] = new TrackedEnemy
                 {
                     Id = id.Value, Guid = guid, Name = name, Guild = guild, Alliance = alliance,
-                    PosX = ex, PosY = ey, SpawnDist = spawnDist, HasPos = hasPos, Equip = eqList ?? new List<string>()
+                    PosX = ex, PosY = ey, SpawnDist = spawnDist, HasPos = hasEnemyPos, Equip = eqList ?? new List<string>()
                 };
                 if (!existed && _checkBotEnabled)
                 {
-                    string posLabel = hasPos ? FormatPositionLabel(ex, ey) : CurrentCompassDirectionLocked();
-                    string tag = hasPos && spawnDist >= 190.0 ? $"Join map · {posLabel}" : $"Xuất hiện · {posLabel}";
+                    string posLabel = hasEnemyPos ? FormatPositionLabel(ex, ey) : CurrentCompassDirectionLocked();
+                    double checkDist = hasEnemyPos ? spawnDist : (_hasSelfPos ? Math.Sqrt((_selfPosX + _selfPosY) * (_selfPosX + _selfPosY) + (_selfPosY - _selfPosX) * (_selfPosY - _selfPosX)) : 0.0);
+                    string tag = checkDist >= 190.0 ? $"Join map · {posLabel}" : $"Xuất hiện · {posLabel}";
                     SendRoomEventAsync("join", name, guild, alliance, 0, 0, eqList ?? new List<string>(), posLabel: tag);
                 }
             }
@@ -1375,6 +1387,7 @@ public sealed class PcEngine
                 if (_trackedEnemies.TryGetValue(id.Value, out var te))
                 {
                     te.PosX = x; te.PosY = y; te.HasPos = true;
+                    if (te.SpawnDist == 0.0) te.SpawnDist = Math.Sqrt((x + y) * (x + y) + (y - x) * (y - x));
                 }
             }
         }
@@ -1949,7 +1962,7 @@ public sealed class PcEngine
                 string posLabel = te.HasPos ? FormatPositionLabel(te.PosX, te.PosY) : CurrentCompassDirectionLocked();
                 double lastDist = te.HasPos ? Math.Sqrt((te.PosX + te.PosY) * (te.PosX + te.PosY) + (te.PosY - te.PosX) * (te.PosY - te.PosX)) : 999.0;
                 double distToScout = (te.HasPos && _hasSelfPos) ? Math.Sqrt((te.PosX - _selfPosX) * (te.PosX - _selfPosX) + (te.PosY - _selfPosY) * (te.PosY - _selfPosY)) : 999.0;
-                string tag = distToScout < 35.0
+                string tag = (te.HasPos && _hasSelfPos && distToScout < 35.0)
                     ? $"Out map · {posLabel}"
                     : (te.HasPos && te.SpawnDist > 0.0 && lastDist < te.SpawnDist - 15.0 ? $"Vào trong · {posLabel}" : $"Khuất tầm · {posLabel}");
                 SendRoomEventAsync("out", te.Name, te.Guild, te.Alliance, te.Ip, 0, te.Equip, tag);

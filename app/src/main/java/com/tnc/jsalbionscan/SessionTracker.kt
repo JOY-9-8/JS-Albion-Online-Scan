@@ -991,8 +991,22 @@ object SessionTracker {
         }
     }
 
+    private fun extractMoveBytesPos(raw: Any?): Pair<Double, Double>? {
+        val b = raw as? ByteArray ?: return null
+        if (b.size < 17) return null
+        return try {
+            val bb = java.nio.ByteBuffer.wrap(b, 9, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val x = bb.float.toDouble()
+            val y = bb.float.toDouble()
+            if (x.isFinite() && y.isFinite() && kotlin.math.abs(x) <= 1000.0 && kotlin.math.abs(y) <= 1000.0 && (x != 0.0 || y != 0.0)) x to y else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun extractPos(raw: Any?): Pair<Double, Double>? {
         return when (raw) {
+            is ByteArray -> extractMoveBytesPos(raw)
             is FloatArray -> if (raw.size >= 2) raw[0].toDouble() to raw[1].toDouble() else null
             is DoubleArray -> if (raw.size >= 2) raw[0] to raw[1] else null
             is List<*> -> if (raw.size >= 2) {
@@ -1388,22 +1402,23 @@ object SessionTracker {
         }
 
         val inParty = isPartyMember(id, name)
-        val pos = extractPos(p[14]) ?: extractPos(p[13])
+        val pos = extractPos(p[14]) ?: extractPos(p[13]) ?: extractPos(p[15])
         if (!inParty && guidHex.isNotEmpty()) {
             val guild = (p[8] as? String)?.trim().orEmpty()
             val alliance = (p[51] as? String)?.trim().orEmpty()
             val eq = playerEquipByGuid[guidHex] ?: emptyList()
             val ip = playerIpByGuid[guidHex] ?: 0
             if (MapRepository.getZone(MapRepository.currentClusterId)?.type != "CITY" && !isFriendlyGuildOrAlly(name, guild, alliance)) {
-                val ex = pos?.first ?: selfPosX
-                val ey = pos?.second ?: selfPosY
-                val hasEx = pos != null || hasSelfPos
+                val hasEnemyPos = pos != null
+                val ex = pos?.first ?: 0.0
+                val ey = pos?.second ?: 0.0
                 val existed = trackedEnemies.containsKey(id)
-                val spawnDist = if (hasEx) kotlin.math.hypot(ex + ey, ey - ex) else 0.0
-                trackedEnemies[id] = TrackedEnemy(id, guidHex, name, guild, alliance, ex, ey, hasEx, ip, eq, spawnDist)
+                val spawnDist = if (hasEnemyPos) kotlin.math.hypot(ex + ey, ey - ex) else 0.0
+                trackedEnemies[id] = TrackedEnemy(id, guidHex, name, guild, alliance, ex, ey, hasEnemyPos, ip, eq, spawnDist)
                 if (!existed && checkBotEnabled) {
-                    val posLabel = if (hasEx) formatPositionLabel(ex, ey) else currentCompassDirection()
-                    val tag = if (hasEx && spawnDist >= 190.0) "Join map · $posLabel" else "Xuất hiện · $posLabel"
+                    val posLabel = if (hasEnemyPos) formatPositionLabel(ex, ey) else currentCompassDirection()
+                    val checkDist = if (hasEnemyPos) spawnDist else if (hasSelfPos) kotlin.math.hypot(selfPosX + selfPosY, selfPosY - selfPosX) else 0.0
+                    val tag = if (checkDist >= 190.0) "Join map · $posLabel" else "Xuất hiện · $posLabel"
                     sendRoomEventAsync("join", name, guild, alliance, ip, 0L, eq, tag)
                 }
             }
@@ -1421,6 +1436,9 @@ object SessionTracker {
         te.posX = pos.first
         te.posY = pos.second
         te.hasPos = true
+        if (te.spawnDist == 0.0) {
+            trackedEnemies[id] = te.copy(spawnDist = kotlin.math.hypot(pos.first + pos.second, pos.second - pos.first))
+        }
     }
 
     private fun handleDied(p: Map<Int, Any?>) {
@@ -1960,10 +1978,10 @@ object SessionTracker {
         val te = trackedEnemies.remove(objectId)
         if (te != null && checkBotEnabled && MapRepository.getZone(MapRepository.currentClusterId)?.type != "CITY" && !isFriendlyGuildOrAlly(te.name, te.guild, te.alliance)) {
             val posLabel = if (te.hasPos) formatPositionLabel(te.posX, te.posY) else currentCompassDirection()
-            val lastDist = if (te.hasPos) kotlin.math.hypot(te.posX + te.posY, te.posY - te.posX) else 999.0
+            val lastDist = if (te.hasPos) kotlin.math.hypot(te.posX + te.posY, te.posY - te.posX) else 0.0
             val distToScout = if (te.hasPos && hasSelfPos) kotlin.math.hypot(te.posX - selfPosX, te.posY - selfPosY) else 999.0
             val tag = when {
-                distToScout < 35.0 -> "Out map · $posLabel"
+                te.hasPos && hasSelfPos && distToScout < 35.0 -> "Out map · $posLabel"
                 te.hasPos && te.spawnDist > 0.0 && lastDist < te.spawnDist - 15.0 -> "Vào trong · $posLabel"
                 else -> "Khuất tầm · $posLabel"
             }

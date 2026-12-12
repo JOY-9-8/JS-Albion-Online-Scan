@@ -51,11 +51,22 @@ function buildInspectEmbed(alert, room) {
 
   if (eventType === 'join' || eventType === 'out') {
     const isJoin = eventType === 'join';
+    const dirStr = String(alert.direction || '');
+    const isMoveIn = !isJoin && dirStr.startsWith('Vào trong');
+    const isOutRange = !isJoin && dirStr.startsWith('Khuất tầm');
+    const title = isJoin
+      ? `🟢 ĐỊCH JOIN MAP — ${alert.playerName}`
+      : isMoveIn
+        ? `➡️ ĐỊCH VÀO TRONG MAP — ${alert.playerName}`
+        : isOutRange
+          ? `👁️ KHUẤT TẦM NHÌN — ${alert.playerName}`
+          : `🚪 ĐỊCH OUT MAP — ${alert.playerName}`;
+    const evColor = isJoin ? 0x10b981 : isMoveIn ? 0x3b82f6 : isOutRange ? 0x64748b : 0xf97316;
     return {
       embeds: [
         {
-          title: `${isJoin ? '🟢 ĐỊCH JOIN MAP' : '🚪 ĐỊCH OUT MAP'} — ${alert.playerName}`,
-          color: isJoin ? 0x10b981 : 0xf97316,
+          title,
+          color: evColor,
           fields: [
             { name: '🛡️ Guild / Liên minh', value: allyGuild || 'N/A', inline: true },
             { name: '⚡ Item Power', value: ip > 0 ? `${ip.toLocaleString('en-US')} IP` : 'N/A', inline: true },
