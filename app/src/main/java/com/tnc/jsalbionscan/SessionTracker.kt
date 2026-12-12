@@ -1394,7 +1394,7 @@ object SessionTracker {
             val alliance = (p[51] as? String)?.trim().orEmpty()
             val eq = playerEquipByGuid[guidHex] ?: emptyList()
             val ip = playerIpByGuid[guidHex] ?: 0
-            if (detectedCity == null && !isFriendlyGuildOrAlly(name, guild, alliance)) {
+            if (MapRepository.getZone(MapRepository.currentClusterId)?.type != "CITY" && !isFriendlyGuildOrAlly(name, guild, alliance)) {
                 val ex = pos?.first ?: selfPosX
                 val ey = pos?.second ?: selfPosY
                 val hasEx = pos != null || hasSelfPos
@@ -1958,7 +1958,7 @@ object SessionTracker {
             }
         }
         val te = trackedEnemies.remove(objectId)
-        if (te != null && checkBotEnabled && detectedCity == null && !isFriendlyGuildOrAlly(te.name, te.guild, te.alliance)) {
+        if (te != null && checkBotEnabled && MapRepository.getZone(MapRepository.currentClusterId)?.type != "CITY" && !isFriendlyGuildOrAlly(te.name, te.guild, te.alliance)) {
             val posLabel = if (te.hasPos) formatPositionLabel(te.posX, te.posY) else currentCompassDirection()
             val lastDist = if (te.hasPos) kotlin.math.hypot(te.posX + te.posY, te.posY - te.posX) else 999.0
             val distToScout = if (te.hasPos && hasSelfPos) kotlin.math.hypot(te.posX - selfPosX, te.posY - selfPosY) else 999.0
