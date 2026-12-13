@@ -34,6 +34,7 @@ jobs:
 
       - name: Upload PC Scanner Artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: JS-TOOL-EXE
           path: JS-TOOL.exe

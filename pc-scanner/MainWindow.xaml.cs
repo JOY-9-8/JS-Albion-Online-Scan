@@ -341,14 +341,13 @@ public partial class MainWindow : Window
 
     private void BtnCopyInspect_Click(object sender, RoutedEventArgs e)
     {
-        var snap = _engine.GetSnapshot();
-        if (snap.CheckLog.Count == 0)
+        if (_lastSnap == null || _lastSnap.CheckLog.Count == 0)
         {
             MessageBox.Show("No Inspect data to copy.", "JS TOOL");
             return;
         }
         var sb = new StringBuilder();
-        foreach (var c in snap.CheckLog.Take(8))
+        foreach (var c in _lastSnap.CheckLog.Take(8))
         {
             string ally = string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $" [{c.AllianceName}]";
             string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
