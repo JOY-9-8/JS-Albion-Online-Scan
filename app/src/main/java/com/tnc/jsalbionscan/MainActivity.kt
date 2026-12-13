@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edtSetMinIp: EditText
     private lateinit var edtSetMinSilver: EditText
     private lateinit var edtSetNapList: EditText
+    private lateinit var edtSetCustomPos: EditText
     private lateinit var lblSetMinIp: TextView
     private lateinit var lblSetMinSilver: TextView
     private lateinit var btnSetLangEn: TextView
@@ -110,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSubInspect: TextView
     private lateinit var btnSubMap: TextView
     private lateinit var btnHomeCopyDps: TextView
+    private lateinit var btnHomeCopyInspect: TextView
     private lateinit var btnHomeToggleDiscord: TextView
     private lateinit var btnHomeResetSession: TextView
     private lateinit var txtLiveTabBody: TextView
@@ -192,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         edtSetMinIp = findViewById(R.id.edtSetMinIp)
         edtSetMinSilver = findViewById(R.id.edtSetMinSilver)
         edtSetNapList = findViewById(R.id.edtSetNapList)
+        edtSetCustomPos = findViewById(R.id.edtSetCustomPos)
         lblSetMinIp = findViewById(R.id.lblSetMinIp)
         lblSetMinSilver = findViewById(R.id.lblSetMinSilver)
         btnSetLangEn = findViewById(R.id.btnSetLangEn)
@@ -206,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         btnSubInspect = findViewById(R.id.btnSubInspect)
         btnSubMap = findViewById(R.id.btnSubMap)
         btnHomeCopyDps = findViewById(R.id.btnHomeCopyDps)
+        btnHomeCopyInspect = findViewById(R.id.btnHomeCopyInspect)
         btnHomeToggleDiscord = findViewById(R.id.btnHomeToggleDiscord)
         btnHomeResetSession = findViewById(R.id.btnHomeResetSession)
         txtLiveTabBody = findViewById(R.id.txtLiveTabBody)
@@ -365,17 +369,20 @@ class MainActivity : AppCompatActivity() {
             val minIp = edtSetMinIp.text?.toString()?.trim()?.toIntOrNull() ?: 0
             val minSilver = edtSetMinSilver.text?.toString()?.trim()?.toLongOrNull() ?: 0L
             val napRaw = edtSetNapList.text?.toString()?.trim().orEmpty()
+            val customPos = edtSetCustomPos.text?.toString()?.trim().orEmpty()
             val sendDisc = chkSetDiscordInspect.isChecked
             OverlayPrefs.setRoomCredentials(this, rId, rSec)
             OverlayPrefs.setMinIpFilter(this, minIp)
             OverlayPrefs.setMinSilverFilter(this, minSilver)
             OverlayPrefs.setNapList(this, napRaw)
+            OverlayPrefs.setCustomScoutPos(this, customPos)
             OverlayPrefs.setDiscordInspectEnabled(this, sendDisc)
             SessionTracker.squadRoomId = rId
             SessionTracker.squadRoomSecret = rSec
             SessionTracker.minIpFilter = minIp
             SessionTracker.minSilverFilter = minSilver
             SessionTracker.updateNapList(napRaw)
+            SessionTracker.customScoutPos = customPos
             SessionTracker.checkBotEnabled = sendDisc
             SessionTracker.syncNapToRoomAsync(napRaw)
             Toast.makeText(this, AppStrings.t(this, "saved"), Toast.LENGTH_SHORT).show()
@@ -398,6 +405,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnHomeCopyDps.setOnClickListener { copyDpsToClipboard() }
+        btnHomeCopyInspect.setOnClickListener { copyInspectToClipboard() }
         btnHomeResetSession.setOnClickListener {
             if (activeLiveTab == 3) {
                 MapRepository.clearAvaLinks()
@@ -436,6 +444,25 @@ class MainActivity : AppCompatActivity() {
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL DPS", sb.toString().trimEnd()))
         Toast.makeText(this, "Copied DPS!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun copyInspectToClipboard() {
+        val list = SessionTracker.checkLog.take(8)
+        if (list.isEmpty()) {
+            Toast.makeText(this, "No Inspect data to copy", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sb = StringBuilder()
+        for (c in list) {
+            val ally = if (c.allianceName.isNotBlank()) " [${c.allianceName}]" else ""
+            val guild = if (c.guildName.isNotBlank()) " [${c.guildName}]" else ""
+            val est = c.getEstimatedGearValue()
+            val estStr = if (est > 0L) " (~${fmt(est)})" else ""
+            sb.appendLine("${c.playerName}$ally$guild - ${c.itemPower} IP$estStr")
+        }
+        val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL Inspect", sb.toString().trimEnd()))
+        Toast.makeText(this, "Copied Inspect!", Toast.LENGTH_SHORT).show()
     }
 
     private fun loadPlansInApp() {
@@ -628,6 +655,7 @@ class MainActivity : AppCompatActivity() {
         edtSetMinIp.setText(OverlayPrefs.getMinIpFilter(this).toString())
         edtSetMinSilver.setText(OverlayPrefs.getMinSilverFilter(this).toString())
         edtSetNapList.setText(OverlayPrefs.getNapList(this))
+        edtSetCustomPos.setText(OverlayPrefs.getCustomScoutPos(this))
         loadPlansInApp()
     }
 

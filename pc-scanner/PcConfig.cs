@@ -29,6 +29,7 @@ public sealed class PcConfig
     public long MinSilverFilter { get; set; } = 0;
     public bool IgnoreSameGuild { get; set; } = true;
     public string NapList { get; set; } = "";
+    public string CustomScoutPos { get; set; } = "";
 
     public static PcConfig Load()
     {

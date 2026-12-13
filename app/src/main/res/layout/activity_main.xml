@@ -575,6 +575,18 @@
                         android:textSize="11.5sp"
                         android:textStyle="bold" />
                     <TextView
+                        android:id="@+id/btnHomeCopyInspect"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1.1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:gravity="center"
+                        android:text="🔍 Copy Inspect"
+                        android:textColor="#38BDF8"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                    <TextView
                         android:id="@+id/btnHomeToggleDiscord"
                         android:layout_width="0dp"
                         android:layout_height="34dp"
@@ -958,6 +970,27 @@
                         android:layout_marginTop="3dp"
                         android:background="@drawable/bg_stat_tile"
                         android:hint="VD: GuildA, PlayerB"
+                        android:inputType="text"
+                        android:paddingHorizontal="12dp"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/lblSetCustomPos"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="📍 Vị trí Scout (VD: GATE NE, trống = tự động)"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                    <EditText
+                        android:id="@+id/edtSetCustomPos"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="3dp"
+                        android:background="@drawable/bg_stat_tile"
+                        android:hint="GATE NE"
                         android:inputType="text"
                         android:paddingHorizontal="12dp"
                         android:textColor="#F8FAFC"

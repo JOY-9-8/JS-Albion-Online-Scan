@@ -330,7 +330,16 @@ class RoomService {
     const sinceNum = Number(since) || 0;
     const list = (this.feeds.get(access.room.roomId) || [])
       .filter(x => x.createdAtMs >= cutoff && x.createdAtMs > sinceNum);
-    return { status: 200, body: { ok: true, roomId: access.room.roomId, items: list } };
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        roomId: access.room.roomId,
+        napPlayers: access.room.napPlayers || [],
+        napGuilds: access.room.napGuilds || [],
+        items: list
+      }
+    };
   }
 
   enqueueDiscordDispatch(room, alert) {

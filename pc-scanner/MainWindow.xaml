@@ -117,7 +117,11 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,10,6">
                                 <TextBlock Text="🕊️ NAP (Guild / Player)" FontSize="11" Foreground="#94A3B8"/>
-                                <TextBox x:Name="TxtNapList" Width="210" Padding="6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" ToolTip="Guild hoặc tên người hòa bình, cách nhau dấu phẩy"/>
+                                <TextBox x:Name="TxtNapList" Width="180" Padding="6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" ToolTip="Guild hoặc tên người hòa bình, cách nhau dấu phẩy"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,6">
+                                <TextBlock Text="📍 Vị trí Scout (trống = tự động)" FontSize="11" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtCustomPos" Width="140" Padding="6" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" ToolTip="VD: GATE NE"/>
                             </StackPanel>
                         </WrapPanel>
                         <DockPanel>
@@ -145,6 +149,7 @@
                         <TextBlock Text="⚔️ DPS / Heal Meter" FontSize="15" FontWeight="Bold" Foreground="#F3D77D" VerticalAlignment="Center"/>
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
                             <Button x:Name="BtnCopyDps" Content="📋 Copy DPS" Click="BtnCopyDps_Click" Background="#0F766E" BorderBrush="#0F766E" Margin="0,0,6,0"/>
+                            <Button x:Name="BtnCopyInspect" Content="🔍 Copy Inspect" Click="BtnCopyInspect_Click" Background="#0369A1" BorderBrush="#0369A1" Margin="0,0,6,0"/>
                             <Button Content="🔄 Reset Session" Click="BtnResetSession_Click"/>
                         </StackPanel>
                     </DockPanel>

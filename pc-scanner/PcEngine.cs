@@ -227,9 +227,11 @@ public sealed class PcEngine
     private int _minIpFilter;
     private long _minSilverFilter;
     private bool _ignoreSameGuild = true;
+    private string _customScoutPos = "";
     private readonly HashSet<string> _napTokens = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _roomNapTokens = new(StringComparer.OrdinalIgnoreCase);
 
-    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild, bool sendDiscord = true, string napList = "")
+    public void UpdateRoomSettings(string serverUrl, string roomId, string roomSecret, int minIp, long minSilver, bool ignoreSameGuild, bool sendDiscord = true, string napList = "", string customScoutPos = "")
     {
         lock (_lock)
         {
@@ -239,6 +241,7 @@ public sealed class PcEngine
             _minIpFilter = Math.Max(0, minIp);
             _minSilverFilter = Math.Max(0, minSilver);
             _ignoreSameGuild = ignoreSameGuild;
+            _customScoutPos = (customScoutPos ?? "").Trim();
             _checkBotEnabled = sendDiscord && _roomId.Length > 0 && _roomSecret.Length > 0;
             _napTokens.Clear();
             foreach (var part in (napList ?? "").Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries))
@@ -957,8 +960,9 @@ public sealed class PcEngine
         return false;
     }
 
-    private static string FormatPositionLabel(double x, double y)
+    private string FormatPositionLabel(double x, double y)
     {
+        if (_customScoutPos.Length > 0) return _customScoutPos;
         double east = x + y;
         double north = y - x;
         double dist = Math.Sqrt(east * east + north * north);
@@ -978,6 +982,7 @@ public sealed class PcEngine
 
     private string CurrentCompassDirectionLocked()
     {
+        if (_customScoutPos.Length > 0) return _customScoutPos;
         if (!_hasSelfPos) return "";
         return FormatPositionLabel(_selfPosX, _selfPosY);
     }
@@ -1515,8 +1520,8 @@ public sealed class PcEngine
         if (playerName.Length > 0 && IsPartyLocked(0, playerName)) return true;
         if (_selfGuild.Length > 0 && guild.Length > 0 && guild.Equals(_selfGuild, StringComparison.OrdinalIgnoreCase)) return true;
         if (_selfAlliance.Length > 0 && alliance.Length > 0 && alliance.Equals(_selfAlliance, StringComparison.OrdinalIgnoreCase)) return true;
-        if (playerName.Length > 0 && _napTokens.Contains(playerName.Trim())) return true;
-        if (guild.Length > 0 && _napTokens.Contains(guild.Trim())) return true;
+        if (playerName.Length > 0 && (_napTokens.Contains(playerName.Trim()) || _roomNapTokens.Contains(playerName.Trim()))) return true;
+        if (guild.Length > 0 && (_napTokens.Contains(guild.Trim()) || _roomNapTokens.Contains(guild.Trim()))) return true;
         return false;
     }
 
@@ -2024,6 +2029,16 @@ public sealed class PcEngine
             }
             var json = await resp.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(json);
+            var srvNap = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (doc.RootElement.TryGetProperty("napPlayers", out var npEl) && npEl.ValueKind == JsonValueKind.Array)
+                foreach (var x in npEl.EnumerateArray()) { var s = x.GetString()?.Trim(); if (!string.IsNullOrEmpty(s)) srvNap.Add(s); }
+            if (doc.RootElement.TryGetProperty("napGuilds", out var ngEl) && ngEl.ValueKind == JsonValueKind.Array)
+                foreach (var x in ngEl.EnumerateArray()) { var s = x.GetString()?.Trim(); if (!string.IsNullOrEmpty(s)) srvNap.Add(s); }
+            lock (_lock)
+            {
+                _roomNapTokens.Clear();
+                foreach (var s in srvNap) _roomNapTokens.Add(s);
+            }
             if (!doc.RootElement.TryGetProperty("items", out var itemsEl) || itemsEl.ValueKind != JsonValueKind.Array) return;
             long newest = since;
             var batch = new List<QuickCheckAlertDto>();

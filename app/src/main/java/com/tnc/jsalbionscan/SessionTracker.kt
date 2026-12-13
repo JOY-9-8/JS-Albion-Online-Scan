@@ -256,6 +256,7 @@ object SessionTracker {
     @Volatile var onInspectMessengerAlert: ((String, String, List<String>) -> Unit)? = null
     @Volatile var squadRoomId: String = ""
     @Volatile var squadRoomSecret: String = ""
+    @Volatile var customScoutPos: String = ""
     @Volatile var minIpFilter: Int = 0
     @Volatile var minSilverFilter: Long = 0L
     @Volatile var ignoreSameGuildFilter: Boolean = true
@@ -265,6 +266,7 @@ object SessionTracker {
     private val checkBotSentMs = ConcurrentHashMap<String, Pair<Long, String>>()
     private val trackedEnemies = ConcurrentHashMap<Long, TrackedEnemy>()
     private val napTokens = java.util.concurrent.CopyOnWriteArraySet<String>()
+    private val roomNapTokens = java.util.concurrent.CopyOnWriteArraySet<String>()
     @Volatile private var lastAttackerName: String = ""
     @Volatile private var lastAttackerMs: Long = 0L
     @Volatile private var lastScoutDiedSentMs: Long = 0L
@@ -411,6 +413,15 @@ object SessionTracker {
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
                     val json = JSONObject(body)
+                    val srvNap = HashSet<String>()
+                    json.optJSONArray("napPlayers")?.let { arr ->
+                        for (k in 0 until arr.length()) arr.optString(k, "").trim().lowercase().takeIf { it.isNotEmpty() }?.let { srvNap.add(it) }
+                    }
+                    json.optJSONArray("napGuilds")?.let { arr ->
+                        for (k in 0 until arr.length()) arr.optString(k, "").trim().lowercase().takeIf { it.isNotEmpty() }?.let { srvNap.add(it) }
+                    }
+                    roomNapTokens.clear()
+                    roomNapTokens.addAll(srvNap)
                     val items = json.optJSONArray("items") ?: return@execute
                     var newestCreated = lastQuickCheckCreatedAtMs
                     val receivedAlerts = ArrayList<QuickCheckAlert>()
@@ -1019,6 +1030,8 @@ object SessionTracker {
     }
 
     private fun formatPositionLabel(x: Double, y: Double): String {
+        val custom = customScoutPos.trim()
+        if (custom.isNotEmpty()) return custom
         val east = x + y
         val north = y - x
         val dist = kotlin.math.hypot(east, north)
@@ -1040,6 +1053,8 @@ object SessionTracker {
     }
 
     private fun currentCompassDirection(): String {
+        val custom = customScoutPos.trim()
+        if (custom.isNotEmpty()) return custom
         if (!hasSelfPos) return ""
         return formatPositionLabel(selfPosX, selfPosY)
     }
@@ -1588,9 +1603,10 @@ object SessionTracker {
     }
 
     private fun isNapIgnored(playerName: String, guild: String): Boolean {
-        if (napTokens.isEmpty()) return false
-        if (playerName.isNotBlank() && napTokens.contains(playerName.trim().lowercase())) return true
-        if (guild.isNotBlank() && napTokens.contains(guild.trim().lowercase())) return true
+        val pLow = playerName.trim().lowercase()
+        val gLow = guild.trim().lowercase()
+        if (pLow.isNotEmpty() && (napTokens.contains(pLow) || roomNapTokens.contains(pLow))) return true
+        if (gLow.isNotEmpty() && (napTokens.contains(gLow) || roomNapTokens.contains(gLow))) return true
         return false
     }
 

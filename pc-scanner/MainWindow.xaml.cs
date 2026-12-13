@@ -43,7 +43,8 @@ public partial class MainWindow : Window
             _cfg.MinSilverFilter,
             _cfg.IgnoreSameGuild,
             _cfg.SendInspectToDiscord,
-            _cfg.NapList);
+            _cfg.NapList,
+            _cfg.CustomScoutPos);
 
         LoadConfigToUi();
         ApplyLanguage();
@@ -65,6 +66,7 @@ public partial class MainWindow : Window
         TxtMinIp.Text = _cfg.MinIpFilter.ToString();
         TxtMinSilver.Text = _cfg.MinSilverFilter.ToString();
         TxtNapList.Text = _cfg.NapList;
+        TxtCustomPos.Text = _cfg.CustomScoutPos;
         ChkIgnoreSameGuild.IsChecked = _cfg.IgnoreSameGuild;
         ChkMessengerMode.IsChecked = _cfg.MessengerNotifyMode;
         ChkSendDiscord.IsChecked = _cfg.SendInspectToDiscord;
@@ -337,6 +339,27 @@ public partial class MainWindow : Window
         MessageBox.Show("Copied DPS report to clipboard!", "JS TOOL");
     }
 
+    private void BtnCopyInspect_Click(object sender, RoutedEventArgs e)
+    {
+        var snap = _engine.GetSnapshot();
+        if (snap.CheckLog.Count == 0)
+        {
+            MessageBox.Show("No Inspect data to copy.", "JS TOOL");
+            return;
+        }
+        var sb = new StringBuilder();
+        foreach (var c in snap.CheckLog.Take(8))
+        {
+            string ally = string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $" [{c.AllianceName}]";
+            string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
+            string est = c.EstimatedGearValue > 0 ? $" (~{c.EstimatedGearValue:N0})" : "";
+            string loc = string.IsNullOrWhiteSpace(c.ZoneName) ? "" : $" - {c.ZoneName}";
+            sb.AppendLine($"{c.PlayerName}{ally}{guild} - {c.ItemPower} IP{est}{loc}");
+        }
+        Clipboard.SetText(sb.ToString().TrimEnd());
+        MessageBox.Show("Copied Inspect!", "JS TOOL");
+    }
+
     private void BtnResetSession_Click(object sender, RoutedEventArgs e) => _engine.ResetSession();
     private void BtnClearMap_Click(object sender, RoutedEventArgs e) => _engine.ClearAvaLinks();
 
@@ -453,13 +476,14 @@ public partial class MainWindow : Window
         _cfg.MinSilverFilter = long.TryParse(TxtMinSilver.Text, out var ms) ? Math.Max(0, ms) : 0;
         _cfg.IgnoreSameGuild = ChkIgnoreSameGuild.IsChecked == true;
         _cfg.NapList = TxtNapList.Text.Trim();
+        _cfg.CustomScoutPos = TxtCustomPos.Text.Trim();
         _cfg.SendInspectToDiscord = ChkSendDiscord.IsChecked == true;
         _cfg.Save();
         UpdateDiscordToggleButtons();
         _engine.UpdateRoomSettings(
             _cfg.ServerUrl, _cfg.RoomId, _cfg.RoomSecret,
             _cfg.MinIpFilter, _cfg.MinSilverFilter, _cfg.IgnoreSameGuild,
-            _cfg.SendInspectToDiscord, _cfg.NapList);
+            _cfg.SendInspectToDiscord, _cfg.NapList, _cfg.CustomScoutPos);
         _engine.SyncNapToRoomAsync(_cfg.NapList);
         MessageBox.Show("OK", PcI18n.T(_cfg.Language, "save_settings"));
     }
