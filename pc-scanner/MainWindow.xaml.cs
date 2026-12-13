@@ -349,11 +349,17 @@ public partial class MainWindow : Window
         var sb = new StringBuilder();
         foreach (var c in _lastSnap.CheckLog.Take(8))
         {
-            string ally = string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $" [{c.AllianceName}]";
-            string guild = string.IsNullOrWhiteSpace(c.GuildName) ? "" : $" [{c.GuildName}]";
-            string est = c.EstimatedGearValue > 0 ? $" (~{c.EstimatedGearValue:N0})" : "";
-            string loc = string.IsNullOrWhiteSpace(c.ZoneName) ? "" : $" - {c.ZoneName}";
-            sb.AppendLine($"{c.PlayerName}{ally}{guild} - {c.ItemPower} IP{est}{loc}");
+            string allyGuild = string.Join(" ", new[] {
+                string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $"[{c.AllianceName}]",
+                c.GuildName
+            }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            if (string.IsNullOrWhiteSpace(allyGuild)) allyGuild = "No Guild";
+            string cleanName = System.Text.RegularExpressions.Regex.Replace(
+                c.PlayerName.Replace("📡 ", ""), @"\s*\([^)]*\)$", "").Trim();
+            string mapName = string.IsNullOrWhiteSpace(c.ZoneName) ? "Unknown" : c.ZoneName;
+            string est = c.EstimatedGearValue > 0 ? $"{c.EstimatedGearValue:N0}" : "0";
+            string gear = c.EquipmentUniqueNames.Count > 0 ? string.Join(", ", c.EquipmentUniqueNames.Take(8)) : "N/A";
+            sb.AppendLine($"GUILD: {allyGuild} | NAME: {cleanName} | Map: {mapName} | IP: {c.ItemPower} | EST: {est} | GEAR: {gear}");
         }
         Clipboard.SetText(sb.ToString().TrimEnd());
         MessageBox.Show("Copied Inspect!", "JS TOOL");

@@ -453,12 +453,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val sb = StringBuilder()
+        val curMap = com.tnc.jsalbionscan.data.MapRepository.currentZoneName.ifBlank { "Unknown" }
         for (c in list) {
-            val ally = if (c.allianceName.isNotBlank()) " [${c.allianceName}]" else ""
-            val guild = if (c.guildName.isNotBlank()) " [${c.guildName}]" else ""
+            val allyGuild = listOfNotNull(
+                c.allianceName.takeIf { it.isNotBlank() }?.let { "[$it]" },
+                c.guildName.takeIf { it.isNotBlank() }
+            ).joinToString(" ").ifBlank { "No Guild" }
+            val cleanName = c.playerName.removePrefix("📡 ").replace(Regex("\\s*\\([^)]*\\)$"), "").trim()
             val est = c.getEstimatedGearValue()
-            val estStr = if (est > 0L) " (~${fmt(est)})" else ""
-            sb.appendLine("${c.playerName}$ally$guild - ${c.itemPower} IP$estStr")
+            val estStr = if (est > 0L) fmt(est) else "0"
+            val gearStr = if (c.equipmentUniqueNames.isNotEmpty()) c.equipmentUniqueNames.take(8).joinToString(", ") else "N/A"
+            sb.appendLine("GUILD: $allyGuild | NAME: $cleanName | Map: $curMap | IP: ${c.itemPower} | EST: $estStr | GEAR: $gearStr")
         }
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL Inspect", sb.toString().trimEnd()))
