@@ -71,6 +71,7 @@ function getPortalHtml() {
     <div class="hero-dl">
       <a href="/api/app-update/download?asset=JS-TOOL.exe">💻 Tải JS-TOOL.exe (Windows PC)</a>
       <a href="/api/app-update/download?asset=JS-TOOL.apk">🤖 Tải JS-TOOL.apk (Android)</a>
+      <a href="/api/app-update/download?asset=JS-TOOL.ipa">🍎 Tải JS-TOOL.ipa (iOS Sideloadly)</a>
     </div>
   </div>
 

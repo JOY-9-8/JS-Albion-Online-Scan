@@ -31,8 +31,8 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/JSAlbionScan.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "2.10.2"
-        CURRENT_PROJECT_VERSION: "16"
+        MARKETING_VERSION: "2.25.9"
+        CURRENT_PROJECT_VERSION: "83"
     dependencies:
       - target: PacketTunnelExtension
         embed: true
@@ -52,6 +52,6 @@ targets:
         PRODUCT_NAME: PacketTunnelExtension
         INFOPLIST_FILE: PacketTunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: PacketTunnel/PacketTunnelExtension.entitlements
-        MARKETING_VERSION: "2.10.2"
-        CURRENT_PROJECT_VERSION: "16"
+        MARKETING_VERSION: "2.25.9"
+        CURRENT_PROJECT_VERSION: "83"
         APPLICATION_EXTENSION_API_ONLY: YES
