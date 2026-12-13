@@ -460,7 +460,7 @@ class MainActivity : AppCompatActivity() {
         val cleanName = c.playerName.removePrefix("📡 ").replace(Regex("\\s*\\([^)]*\\)$"), "").trim()
         val est = c.getEstimatedGearValue()
         val estStr = if (est > 0L) fmt(est) else "0"
-        val gearStr = if (c.equipmentUniqueNames.isNotEmpty()) c.equipmentUniqueNames.take(8).joinToString(" ") { "<$it>" } else "N/A"
+        val gearStr = if (c.equipmentUniqueNames.isNotEmpty()) c.equipmentUniqueNames.take(8).joinToString(" ") else "N/A"
         val line = "GUILD: $allyGuild | NAME: $cleanName | Map: $curMap | IP: ${c.itemPower} | EST: $estStr | GEAR: $gearStr"
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL Inspect", line))
