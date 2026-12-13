@@ -447,27 +447,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun copyInspectToClipboard() {
-        val list = SessionTracker.checkLog.take(8)
-        if (list.isEmpty()) {
+        val c = SessionTracker.checkLog.firstOrNull()
+        if (c == null) {
             Toast.makeText(this, "No Inspect data to copy", Toast.LENGTH_SHORT).show()
             return
         }
-        val sb = StringBuilder()
         val curMap = com.tnc.jsalbionscan.data.MapRepository.currentZoneName.ifBlank { "Unknown" }
-        for (c in list) {
-            val allyGuild = listOfNotNull(
-                c.allianceName.takeIf { it.isNotBlank() }?.let { "[$it]" },
-                c.guildName.takeIf { it.isNotBlank() }
-            ).joinToString(" ").ifBlank { "No Guild" }
-            val cleanName = c.playerName.removePrefix("📡 ").replace(Regex("\\s*\\([^)]*\\)$"), "").trim()
-            val est = c.getEstimatedGearValue()
-            val estStr = if (est > 0L) fmt(est) else "0"
-            val gearStr = if (c.equipmentUniqueNames.isNotEmpty()) c.equipmentUniqueNames.take(8).joinToString(", ") else "N/A"
-            sb.appendLine("GUILD: $allyGuild | NAME: $cleanName | Map: $curMap | IP: ${c.itemPower} | EST: $estStr | GEAR: $gearStr")
-        }
+        val allyGuild = listOfNotNull(
+            c.allianceName.takeIf { it.isNotBlank() }?.let { "[$it]" },
+            c.guildName.takeIf { it.isNotBlank() }
+        ).joinToString(" ").ifBlank { "No Guild" }
+        val cleanName = c.playerName.removePrefix("📡 ").replace(Regex("\\s*\\([^)]*\\)$"), "").trim()
+        val est = c.getEstimatedGearValue()
+        val estStr = if (est > 0L) fmt(est) else "0"
+        val gearStr = if (c.equipmentUniqueNames.isNotEmpty()) c.equipmentUniqueNames.take(8).joinToString(", ") else "N/A"
+        val line = "GUILD: $allyGuild | NAME: $cleanName | Map: $curMap | IP: ${c.itemPower} | EST: $estStr | GEAR: $gearStr"
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL Inspect", sb.toString().trimEnd()))
-        Toast.makeText(this, "Copied Inspect!", Toast.LENGTH_SHORT).show()
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL Inspect", line))
+        Toast.makeText(this, "Copied Inspect: $cleanName", Toast.LENGTH_SHORT).show()
     }
 
     private fun loadPlansInApp() {

@@ -346,23 +346,19 @@ public partial class MainWindow : Window
             MessageBox.Show("No Inspect data to copy.", "JS TOOL");
             return;
         }
-        var sb = new StringBuilder();
-        foreach (var c in _lastSnap.CheckLog.Take(8))
-        {
-            string allyGuild = string.Join(" ", new[] {
-                string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $"[{c.AllianceName}]",
-                c.GuildName
-            }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            if (string.IsNullOrWhiteSpace(allyGuild)) allyGuild = "No Guild";
-            string cleanName = System.Text.RegularExpressions.Regex.Replace(
-                c.PlayerName.Replace("📡 ", ""), @"\s*\([^)]*\)$", "").Trim();
-            string mapName = string.IsNullOrWhiteSpace(c.ZoneName) ? "Unknown" : c.ZoneName;
-            string est = c.EstimatedGearValue > 0 ? $"{c.EstimatedGearValue:N0}" : "0";
-            string gear = c.EquipmentUniqueNames.Count > 0 ? string.Join(", ", c.EquipmentUniqueNames.Take(8)) : "N/A";
-            sb.AppendLine($"GUILD: {allyGuild} | NAME: {cleanName} | Map: {mapName} | IP: {c.ItemPower} | EST: {est} | GEAR: {gear}");
-        }
-        Clipboard.SetText(sb.ToString().TrimEnd());
-        MessageBox.Show("Copied Inspect!", "JS TOOL");
+        var c = _lastSnap.CheckLog[0];
+        string allyGuild = string.Join(" ", new[] {
+            string.IsNullOrWhiteSpace(c.AllianceName) ? "" : $"[{c.AllianceName}]",
+            c.GuildName
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (string.IsNullOrWhiteSpace(allyGuild)) allyGuild = "No Guild";
+        string cleanName = System.Text.RegularExpressions.Regex.Replace(
+            c.PlayerName.Replace("📡 ", ""), @"\s*\([^)]*\)$", "").Trim();
+        string mapName = string.IsNullOrWhiteSpace(c.ZoneName) ? "Unknown" : c.ZoneName;
+        string est = c.EstimatedGearValue > 0 ? $"{c.EstimatedGearValue:N0}" : "0";
+        string gear = c.EquipmentUniqueNames.Count > 0 ? string.Join(", ", c.EquipmentUniqueNames.Take(8)) : "N/A";
+        Clipboard.SetText($"GUILD: {allyGuild} | NAME: {cleanName} | Map: {mapName} | IP: {c.ItemPower} | EST: {est} | GEAR: {gear}");
+        MessageBox.Show($"Copied Inspect: {cleanName}", "JS TOOL");
     }
 
     private void BtnResetSession_Click(object sender, RoutedEventArgs e) => _engine.ResetSession();
