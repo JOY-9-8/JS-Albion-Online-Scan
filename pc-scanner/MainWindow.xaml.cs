@@ -355,9 +355,8 @@ public partial class MainWindow : Window
         string cleanName = System.Text.RegularExpressions.Regex.Replace(
             c.PlayerName.Replace("📡 ", ""), @"\s*\([^)]*\)$", "").Trim();
         string mapName = string.IsNullOrWhiteSpace(c.ZoneName) ? "Unknown" : c.ZoneName;
-        string est = c.EstimatedGearValue > 0 ? $"{c.EstimatedGearValue:N0}" : "0";
-        string gear = c.EquipmentUniqueNames.Count > 0 ? string.Join(" ", c.EquipmentUniqueNames.Take(8).Select(x => $"\u25A1{x}\u25A1")) : "N/A";
-        Clipboard.SetText($"GUILD: {allyGuild} | NAME: {cleanName} | Map: {mapName} | IP: {c.ItemPower} | EST: {est} | GEAR: {gear}");
+        string mapWithDir = string.IsNullOrWhiteSpace(c.Direction) ? mapName : $"{mapName} ({c.Direction})";
+        Clipboard.SetText($"{allyGuild} | {cleanName} | {mapWithDir}");
         MessageBox.Show($"Copied Inspect: {cleanName}", "JS TOOL");
     }
 

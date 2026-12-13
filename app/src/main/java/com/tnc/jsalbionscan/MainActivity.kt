@@ -458,10 +458,9 @@ class MainActivity : AppCompatActivity() {
             c.guildName.takeIf { it.isNotBlank() }
         ).joinToString(" ").ifBlank { "No Guild" }
         val cleanName = c.playerName.removePrefix("📡 ").replace(Regex("\\s*\\([^)]*\\)$"), "").trim()
-        val est = c.getEstimatedGearValue()
-        val estStr = if (est > 0L) fmt(est) else "0"
-        val gearStr = if (c.equipmentUniqueNames.isNotEmpty()) c.equipmentUniqueNames.take(8).joinToString(" ") { "\u25A1$it\u25A1" } else "N/A"
-        val line = "GUILD: $allyGuild | NAME: $cleanName | Map: $curMap | IP: ${c.itemPower} | EST: $estStr | GEAR: $gearStr"
+        val dir = SessionTracker.currentCompassDirection()
+        val mapWithDir = if (dir.isNotBlank()) "$curMap ($dir)" else curMap
+        val line = "$allyGuild | $cleanName | $mapWithDir"
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("JS TOOL Inspect", line))
         Toast.makeText(this, "Copied Inspect: $cleanName", Toast.LENGTH_SHORT).show()
