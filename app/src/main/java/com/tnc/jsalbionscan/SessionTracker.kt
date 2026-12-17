@@ -215,8 +215,8 @@ object SessionTracker {
     @Volatile private var opAuctionGetRequests = 82
     @Volatile private var opGetCharacterEquipment = 143
 
-    private const val OTA_CONFIG_URL = "https://js-albion-online-scan-8vfd.onrender.com/api/scan-config"
-    private const val CHECK_BOT_URL = "https://js-albion-online-scan-8vfd.onrender.com/api/albion-check"
+    private const val OTA_CONFIG_URL = "https://js-albion-online-scan-5vpc.onrender.com/api/scan-config"
+    private const val CHECK_BOT_URL = "https://js-albion-online-scan-5vpc.onrender.com/api/albion-check"
     private const val CHECK_BOT_API_KEY = "0634278"
     private val otaExecutor = Executors.newSingleThreadExecutor()
     private val inspectSendExecutor = Executors.newFixedThreadPool(3)
@@ -403,7 +403,7 @@ object SessionTracker {
                 val encSec = java.net.URLEncoder.encode(rSec, "UTF-8")
                 val encGuild = java.net.URLEncoder.encode(selfGuild, "UTF-8")
                 val encAlly = java.net.URLEncoder.encode(selfAlliance, "UTF-8")
-                val url = URL("https://js-albion-online-scan-8vfd.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs&roomId=$encRoom&roomSecret=$encSec&selfGuild=$encGuild&selfAlliance=$encAlly")
+                val url = URL("https://js-albion-online-scan-5vpc.onrender.com/api/albion-check/recent?since=$lastQuickCheckCreatedAtMs&roomId=$encRoom&roomSecret=$encSec&selfGuild=$encGuild&selfAlliance=$encAlly")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 2000
@@ -1587,7 +1587,7 @@ object SessionTracker {
                     put("guilds", raw)
                     put("players", raw)
                 }
-                val conn = (URL("https://js-albion-online-scan-8vfd.onrender.com/api/rooms/nap").openConnection() as HttpURLConnection).apply {
+                val conn = (URL("https://js-albion-online-scan-5vpc.onrender.com/api/rooms/nap").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 4000
                     readTimeout = 4000

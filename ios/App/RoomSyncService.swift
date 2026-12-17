@@ -19,7 +19,7 @@ public struct RemoteRoomAlert: Identifiable {
 
 public final class RoomSyncService: ObservableObject {
     public static let shared = RoomSyncService()
-    private let baseUrl = "https://js-albion-online-scan-8vfd.onrender.com"
+    private let baseUrl = "https://js-albion-online-scan-5vpc.onrender.com"
     private let apiKey = "0634278"
     private let defaults = UserDefaults.standard
 

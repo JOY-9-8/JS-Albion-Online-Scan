@@ -15,7 +15,7 @@ public sealed class PcConfig
         "JSAlbionScan");
     private static readonly string ConfigPath = Path.Combine(ConfigDir, "config.json");
 
-    public string ServerUrl { get; set; } = "https://js-albion-online-scan-8vfd.onrender.com";
+    public string ServerUrl { get; set; } = "https://js-albion-online-scan-5vpc.onrender.com";
     public string Username { get; set; } = "";
     public string Token { get; set; } = "";
     public string DeviceId { get; set; } = "";

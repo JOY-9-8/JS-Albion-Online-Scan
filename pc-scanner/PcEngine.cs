@@ -221,7 +221,7 @@ public sealed class PcEngine
     }
 
     private const string ServerUrl = "https://joy-6apy.onrender.com/api/albion-prices";
-    private string _serverBaseUrl = "https://js-albion-online-scan-8vfd.onrender.com";
+    private string _serverBaseUrl = "https://js-albion-online-scan-5vpc.onrender.com";
     private string _roomId = "";
     private string _roomSecret = "";
     private int _minIpFilter;

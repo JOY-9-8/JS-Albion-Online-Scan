@@ -28,7 +28,7 @@ public enum AppI18n {
             "username": "Username",
             "password": "Password",
             "login_btn": "Sign In",
-            "register_hint": "Register & buy VIP at js-albion-online-scan-8vfd.onrender.com",
+            "register_hint": "Register & buy VIP at js-albion-online-scan-5vpc.onrender.com",
             "tab_home": "Home",
             "tab_settings": "Settings",
             "tab_guide": "Guide",
@@ -45,7 +45,7 @@ public enum AppI18n {
             "username": "Tên đăng nhập",
             "password": "Mật khẩu",
             "login_btn": "Đăng nhập",
-            "register_hint": "Đăng ký & mua VIP tại js-albion-online-scan-8vfd.onrender.com",
+            "register_hint": "Đăng ký & mua VIP tại js-albion-online-scan-5vpc.onrender.com",
             "tab_home": "Trang chủ",
             "tab_settings": "Cài đặt",
             "tab_guide": "Hướng dẫn",
@@ -62,7 +62,7 @@ public enum AppI18n {
             "username": "用户名",
             "password": "密码",
             "login_btn": "登录",
-            "register_hint": "请在 js-albion-online-scan-8vfd.onrender.com 注册与购买 VIP",
+            "register_hint": "请在 js-albion-online-scan-5vpc.onrender.com 注册与购买 VIP",
             "tab_home": "首页",
             "tab_settings": "设置",
             "tab_guide": "指南",
@@ -79,7 +79,7 @@ public enum AppI18n {
 
 public final class AuthService: ObservableObject {
     public static let shared = AuthService()
-    private let baseUrl = "https://js-albion-online-scan-8vfd.onrender.com"
+    private let baseUrl = "https://js-albion-online-scan-5vpc.onrender.com"
     private let defaults = UserDefaults.standard
 
     @Published public var state = VipAuthState()

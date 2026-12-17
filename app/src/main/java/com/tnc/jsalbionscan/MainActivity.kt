@@ -347,7 +347,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnSetBuyMoMo.setOnClickListener {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://js-albion-online-scan-8vfd.onrender.com/")))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://js-albion-online-scan-5vpc.onrender.com/")))
         }
 
         btnSetChangePass.setOnClickListener {
@@ -469,7 +469,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadPlansInApp() {
         payExecutor.execute {
             try {
-                val conn = (URL("https://js-albion-online-scan-8vfd.onrender.com/api/payments/plans").openConnection() as HttpURLConnection).apply {
+                val conn = (URL("https://js-albion-online-scan-5vpc.onrender.com/api/payments/plans").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 6000
                     readTimeout = 6000
                 }
@@ -546,7 +546,7 @@ class MainActivity : AppCompatActivity() {
                     put("username", user)
                     put("discordGuildId", discordGuildId)
                 }
-                val conn = (URL("https://js-albion-online-scan-8vfd.onrender.com/api/payments/create-order").openConnection() as HttpURLConnection).apply {
+                val conn = (URL("https://js-albion-online-scan-5vpc.onrender.com/api/payments/create-order").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
                     connectTimeout = 8000
@@ -619,7 +619,7 @@ class MainActivity : AppCompatActivity() {
                         while (polling && dlg.isShowing) {
                             try {
                                 Thread.sleep(3000)
-                                val sc = URL("https://js-albion-online-scan-8vfd.onrender.com/api/payments/order?code=$orderCode").openConnection() as HttpURLConnection
+                                val sc = URL("https://js-albion-online-scan-5vpc.onrender.com/api/payments/order?code=$orderCode").openConnection() as HttpURLConnection
                                 val sText = sc.inputStream.bufferedReader().use { it.readText() }
                                 sc.disconnect()
                                 val sJson = JSONObject(sText)

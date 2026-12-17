@@ -16,8 +16,8 @@ import java.util.concurrent.Executors
  */
 object OtaUpdater {
 
-    private const val LATEST_RELEASE_API = "https://js-albion-online-scan-8vfd.onrender.com/api/app-update/latest"
-    private const val FALLBACK_APK_URL = "https://js-albion-online-scan-8vfd.onrender.com/api/app-update/download?asset=JS-TOOL.apk"
+    private const val LATEST_RELEASE_API = "https://js-albion-online-scan-5vpc.onrender.com/api/app-update/latest"
+    private const val FALLBACK_APK_URL = "https://js-albion-online-scan-5vpc.onrender.com/api/app-update/download?asset=JS-TOOL.apk"
     private val executor = Executors.newSingleThreadExecutor()
 
     data class UpdateInfo(

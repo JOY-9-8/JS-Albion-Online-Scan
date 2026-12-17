@@ -22,7 +22,7 @@ function buildInspectEmbed(alert, room) {
     .join(' ');
 
   const ip = Number(alert.itemPower || 0);
-  const publicBase = (process.env.PUBLIC_BASE_URL || 'https://js-albion-online-scan-8vfd.onrender.com').replace(/\/+$/, '');
+  const publicBase = (process.env.PUBLIC_BASE_URL || 'https://js-albion-online-scan-5vpc.onrender.com').replace(/\/+$/, '');
   const gearItems = Array.isArray(alert.equipmentUniqueNames)
     ? alert.equipmentUniqueNames.map(x => String(x || '').trim()).filter(Boolean).slice(0, 10)
     : [];
