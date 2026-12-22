@@ -1052,7 +1052,7 @@ object SessionTracker {
         return "$ring $dir"
     }
 
-    private fun currentCompassDirection(): String {
+    fun currentCompassDirection(): String {
         val custom = customScoutPos.trim()
         if (custom.isNotEmpty()) return custom
         if (!hasSelfPos) return ""
