@@ -15,6 +15,7 @@ const REPO = process.env.GITHUB_REPO || 'JOY-9-8/JS-Albion-Online-Scan';
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim();
 const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 let cachedRelease = { fetchedAt: 0, data: null };
+let lastMarketPriceInfo = '';
 
 function timingSafeMatch(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -180,6 +181,7 @@ function createAppServer(options = {}) {
         storageMode: store.hasSupabase() ? 'supabase' : 'local_json',
         supabase: store.getSupabaseStatus(),
         lastRoomDispatch: roomService.lastDispatchInfo,
+        lastMarketPrice: lastMarketPriceInfo,
         discordBot: botRef.current ? botRef.current.getStatus() : { configured: Boolean(process.env.DISCORD_BOT_TOKEN), connected: false }
       });
     }
@@ -417,13 +419,19 @@ function createAppServer(options = {}) {
       const body = await readJsonBody(req);
       const items = Array.isArray(body?.items) ? body.items : (Array.isArray(body) ? body : [body]);
       const sheetUrl = (process.env.GOOGLE_SHEET_WEBHOOK_URL || '').trim();
-      if (sheetUrl && items.length > 0) {
+      if (!sheetUrl) {
+        lastMarketPriceInfo = `Received ${items.length} items, no GOOGLE_SHEET_WEBHOOK_URL`;
+      } else if (items.length > 0) {
         fetch(sheetUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ items }),
           signal: AbortSignal.timeout(8_000)
-        }).catch(() => {});
+        }).then(r => {
+          lastMarketPriceInfo = `Sheet HTTP ${r.status} (${items.length} items)`;
+        }).catch(err => {
+          lastMarketPriceInfo = `Sheet error: ${err.message}`;
+        });
       }
       return sendJson(res, 200, { ok: true, count: items.length, sheetForwarded: Boolean(sheetUrl) });
     }
