@@ -1291,8 +1291,7 @@ public sealed class PcEngine
                 string locRaw = root.TryGetProperty("LocationId", out var li) ? li.ToString() : "";
                 var locCity = ResolveCity(locRaw);
                 if (locCity != null) lock (_lock) { _currentCity = locCity; }
-                string city = locCity ?? fallbackCity;
-                if (city.Length == 0 || city == "Đang nhận diện...") continue;
+                string city = locCity ?? (fallbackCity.Length > 0 && fallbackCity != "Đang nhận diện..." ? fallbackCity : (locRaw.Length > 0 ? locRaw : "Market"));
                 string aType = root.TryGetProperty("AuctionType", out var at) ? (at.GetString() ?? "").ToLowerInvariant() : (isReq ? "request" : "offer");
                 string key = $"{itemId}|{city}";
                 if (aType == "request")

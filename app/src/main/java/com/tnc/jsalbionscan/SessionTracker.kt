@@ -1350,10 +1350,10 @@ object SessionTracker {
                 if (silverPrice <= 0L) continue
                 val amount = obj.optInt("Amount", 1).coerceAtLeast(1)
 
-                val locCity = resolveCityFromCluster(obj.optString("LocationId", ""))
+                val locRaw = obj.optString("LocationId", "").trim()
+                val locCity = resolveCityFromCluster(locRaw)
                 if (locCity != null) ScanStats.currentCity = locCity
-                val city = locCity ?: ScanStats.currentCity
-                if (city.isBlank() || city == "Đang nhận diện...") continue
+                val city = locCity ?: ScanStats.currentCity.takeIf { it.isNotBlank() && it != "Đang nhận diện..." } ?: locRaw.ifBlank { "Market" }
 
                 val auctionType = obj.optString("AuctionType", if (isRequest) "request" else "offer").lowercase()
                 val key = "$itemId|$city"
