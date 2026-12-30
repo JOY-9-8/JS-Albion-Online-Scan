@@ -1267,6 +1267,10 @@ public sealed class PcEngine
         if (p.GetValueOrDefault(0) is not List<object?> orders) return;
         var offers = new Dictionary<string, long>();
         var reqs = new Dictionary<string, long>();
+        var offerAmt = new Dictionary<string, int>();
+        var offerCnt = new Dictionary<string, int>();
+        var reqAmt = new Dictionary<string, int>();
+        var reqCnt = new Dictionary<string, int>();
         string fallbackCity;
         lock (_lock) { fallbackCity = _currentCity; }
 
@@ -1283,6 +1287,7 @@ public sealed class PcEngine
                 long rawP = root.TryGetProperty("UnitPriceSilver", out var up) ? up.GetInt64() : 0;
                 long silver = rawP >= 10000 ? rawP / 10000 : rawP;
                 if (silver <= 0) continue;
+                int amount = root.TryGetProperty("Amount", out var am) ? Math.Max(1, am.GetInt32()) : 1;
                 string locRaw = root.TryGetProperty("LocationId", out var li) ? li.ToString() : "";
                 var locCity = ResolveCity(locRaw);
                 if (locCity != null) lock (_lock) { _currentCity = locCity; }
@@ -1290,8 +1295,18 @@ public sealed class PcEngine
                 if (city.Length == 0 || city == "Đang nhận diện...") continue;
                 string aType = root.TryGetProperty("AuctionType", out var at) ? (at.GetString() ?? "").ToLowerInvariant() : (isReq ? "request" : "offer");
                 string key = $"{itemId}|{city}";
-                if (aType == "request") reqs[key] = Math.Max(reqs.GetValueOrDefault(key, 0), silver);
-                else offers[key] = Math.Min(offers.GetValueOrDefault(key, long.MaxValue), silver);
+                if (aType == "request")
+                {
+                    reqs[key] = Math.Max(reqs.GetValueOrDefault(key, 0), silver);
+                    reqAmt[key] = reqAmt.GetValueOrDefault(key, 0) + amount;
+                    reqCnt[key] = reqCnt.GetValueOrDefault(key, 0) + 1;
+                }
+                else
+                {
+                    offers[key] = Math.Min(offers.GetValueOrDefault(key, long.MaxValue), silver);
+                    offerAmt[key] = offerAmt.GetValueOrDefault(key, 0) + amount;
+                    offerCnt[key] = offerCnt.GetValueOrDefault(key, 0) + 1;
+                }
             }
             catch { }
         }
@@ -1305,6 +1320,10 @@ public sealed class PcEngine
                 if (sp.Length != 2) continue;
                 long sell = offers.GetValueOrDefault(key, 0);
                 long buy = reqs.GetValueOrDefault(key, 0);
+                int oAmt = offerAmt.GetValueOrDefault(key, 0);
+                int oCnt = offerCnt.GetValueOrDefault(key, 0);
+                int bAmt = reqAmt.GetValueOrDefault(key, 0);
+                int bCnt = reqCnt.GetValueOrDefault(key, 0);
                 long unit = sell > 0 ? sell : buy;
                 if (unit > 0)
                 {
@@ -1313,6 +1332,7 @@ public sealed class PcEngine
                 }
                 _pricesCaptured++;
                 _pendingPrices[key] = (sp[0], sp[1], sell, buy);
+                _lastLog = $"📊 {sp[0]} ({sp[1]}): Sell {sell:N0} ({oAmt} món/{oCnt} đơn) | Buy {buy:N0} ({bAmt} món/{bCnt} đơn)";
             }
         }
         if (updatedMarketCache) SaveMarketPriceCache();
