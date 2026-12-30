@@ -417,7 +417,19 @@ function createAppServer(options = {}) {
     // --- Market Prices -> Google Sheet Webhook ---
     if (req.method === 'POST' && pathname === '/api/albion-prices') {
       const body = await readJsonBody(req);
-      const items = Array.isArray(body?.items) ? body.items : (Array.isArray(body) ? body : [body]);
+      const rawList = Array.isArray(body?.items) ? body.items : (Array.isArray(body?.prices) ? body.prices : (Array.isArray(body) ? body : [body]));
+      const items = rawList
+        .filter(x => x && (x.itemId || x.item_id))
+        .map(x => ({
+          itemId: x.itemId || x.item_id,
+          city: x.city || '',
+          sellPriceMin: Number(x.sellPriceMin ?? x.sell_price_min ?? 0),
+          buyPriceMax: Number(x.buyPriceMax ?? x.buy_price_max ?? 0),
+          sellAmount: Number(x.sellAmount ?? x.sell_amount ?? 0),
+          sellOrders: Number(x.sellOrders ?? x.sell_orders ?? 0),
+          buyAmount: Number(x.buyAmount ?? x.buy_amount ?? 0),
+          buyOrders: Number(x.buyOrders ?? x.buy_orders ?? 0)
+        }));
       const sheetUrl = (process.env.GOOGLE_SHEET_WEBHOOK_URL || '').trim();
       if (!sheetUrl) {
         lastMarketPriceInfo = `Received ${items.length} items, no GOOGLE_SHEET_WEBHOOK_URL`;

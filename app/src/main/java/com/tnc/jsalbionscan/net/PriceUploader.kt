@@ -60,7 +60,16 @@ class PriceUploader(
                     else -> minOf(prev.sellPriceMin, update.sellPriceMin)
                 }
                 val bestBuy = maxOf(prev.buyPriceMax, update.buyPriceMax)
-                MarketPriceUpdate(update.itemId, update.city, bestSell, bestBuy)
+                MarketPriceUpdate(
+                    itemId = update.itemId,
+                    city = update.city,
+                    sellPriceMin = bestSell,
+                    buyPriceMax = bestBuy,
+                    sellAmount = maxOf(prev.sellAmount, update.sellAmount),
+                    sellOrders = maxOf(prev.sellOrders, update.sellOrders),
+                    buyAmount = maxOf(prev.buyAmount, update.buyAmount),
+                    buyOrders = maxOf(prev.buyOrders, update.buyOrders)
+                )
             }
         }
         ScanStats.pricesCaptured.incrementAndGet()
@@ -84,6 +93,10 @@ class PriceUploader(
                 obj.put("city", item.city)
                 obj.put("sell_price_min", item.sellPriceMin)
                 obj.put("buy_price_max", item.buyPriceMax)
+                obj.put("sell_amount", item.sellAmount)
+                obj.put("sell_orders", item.sellOrders)
+                obj.put("buy_amount", item.buyAmount)
+                obj.put("buy_orders", item.buyOrders)
                 arr.put(obj)
             }
             val payload = JSONObject().put("prices", arr).toString()
