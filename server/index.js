@@ -412,6 +412,22 @@ function createAppServer(options = {}) {
       return sendJson(res, 200, { ok: true, roomId: r.room.roomId, roomSecret: r.room.roomSecret });
     }
 
+    // --- Market Prices -> Google Sheet Webhook ---
+    if (req.method === 'POST' && pathname === '/api/albion-prices') {
+      const body = await readJsonBody(req);
+      const items = Array.isArray(body?.items) ? body.items : (Array.isArray(body) ? body : [body]);
+      const sheetUrl = (process.env.GOOGLE_SHEET_WEBHOOK_URL || '').trim();
+      if (sheetUrl && items.length > 0) {
+        fetch(sheetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+          signal: AbortSignal.timeout(8_000)
+        }).catch(() => {});
+      }
+      return sendJson(res, 200, { ok: true, count: items.length, sheetForwarded: Boolean(sheetUrl) });
+    }
+
     // --- Isolated Inspect Check & Feed ---
     if (req.method === 'POST' && pathname === '/api/albion-check') {
       const body = await readJsonBody(req);
