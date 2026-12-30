@@ -15,7 +15,11 @@ data class MarketPriceUpdate(
     val itemId: String,
     val city: String,
     val sellPriceMin: Long = 0L,
-    val buyPriceMax: Long = 0L
+    val buyPriceMax: Long = 0L,
+    val sellAmount: Int = 0,
+    val sellOrders: Int = 0,
+    val buyAmount: Int = 0,
+    val buyOrders: Int = 0
 )
 
 class PriceUploader(

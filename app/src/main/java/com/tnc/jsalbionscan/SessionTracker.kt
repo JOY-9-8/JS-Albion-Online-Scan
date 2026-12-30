@@ -1332,6 +1332,10 @@ object SessionTracker {
         }
         val offersByKey = HashMap<String, Long>()
         val requestsByKey = HashMap<String, Long>()
+        val offerAmtByKey = HashMap<String, Int>()
+        val offerCntByKey = HashMap<String, Int>()
+        val reqAmtByKey = HashMap<String, Int>()
+        val reqCntByKey = HashMap<String, Int>()
 
         for (entry in rawOrders) {
             val jsonStr = entry as? String ?: continue
@@ -1344,6 +1348,7 @@ object SessionTracker {
                 val rawPrice = obj.optLong("UnitPriceSilver", 0L)
                 val silverPrice = if (rawPrice >= 10_000L) rawPrice / 10_000L else rawPrice
                 if (silverPrice <= 0L) continue
+                val amount = obj.optInt("Amount", 1).coerceAtLeast(1)
 
                 val locCity = resolveCityFromCluster(obj.optString("LocationId", ""))
                 if (locCity != null) ScanStats.currentCity = locCity
@@ -1355,9 +1360,13 @@ object SessionTracker {
                 if (auctionType == "request") {
                     val prev = requestsByKey[key] ?: 0L
                     if (silverPrice > prev) requestsByKey[key] = silverPrice
+                    reqAmtByKey[key] = (reqAmtByKey[key] ?: 0) + amount
+                    reqCntByKey[key] = (reqCntByKey[key] ?: 0) + 1
                 } else {
                     val prev = offersByKey[key] ?: Long.MAX_VALUE
                     if (silverPrice < prev) offersByKey[key] = silverPrice
+                    offerAmtByKey[key] = (offerAmtByKey[key] ?: 0) + amount
+                    offerCntByKey[key] = (offerCntByKey[key] ?: 0) + 1
                 }
             } catch (_: Exception) {
             }
@@ -1367,18 +1376,30 @@ object SessionTracker {
             addAll(offersByKey.keys)
             addAll(requestsByKey.keys)
         }
+        val fmt = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US)
         for (key in allKeys) {
             val parts = key.split('|')
             if (parts.size != 2) continue
             val sell = offersByKey[key] ?: 0L
             val buy = requestsByKey[key] ?: 0L
+            val sAmt = offerAmtByKey[key] ?: 0
+            val sCnt = offerCntByKey[key] ?: 0
+            val bAmt = reqAmtByKey[key] ?: 0
+            val bCnt = reqCntByKey[key] ?: 0
             ItemRepository.recordMarketPrice(parts[0], sell, buy)
+            if (sCnt > 0 || bCnt > 0) {
+                ScanStats.log("📊 ${parts[0]} (${parts[1]}): Sell ${fmt.format(sell)} ($sAmt món/$sCnt đơn) | Buy ${fmt.format(buy)} ($bAmt món/$bCnt đơn)")
+            }
             onMarketPrice(
                 MarketPriceUpdate(
                     itemId = parts[0],
                     city = parts[1],
                     sellPriceMin = sell,
-                    buyPriceMax = buy
+                    buyPriceMax = buy,
+                    sellAmount = sAmt,
+                    sellOrders = sCnt,
+                    buyAmount = bAmt,
+                    buyOrders = bCnt
                 )
             )
         }
