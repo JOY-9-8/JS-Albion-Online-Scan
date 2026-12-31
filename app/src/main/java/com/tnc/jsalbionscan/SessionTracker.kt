@@ -1329,7 +1329,6 @@ object SessionTracker {
         isRequest: Boolean,
         onMarketPrice: ((MarketPriceUpdate) -> Unit)?
     ) {
-        if (onMarketPrice == null) return
         val rawOrders: List<*>? = (p[0] as? List<*>) ?: (p[0] as? Array<*>)?.toList()
         if (rawOrders == null) {
             ScanStats.log("⚠️ Gói chợ op=${if (isRequest) 82 else 81} p[0]=${p[0]?.javaClass?.simpleName}")
@@ -1396,7 +1395,7 @@ object SessionTracker {
             if (sCnt > 0 || bCnt > 0) {
                 ScanStats.log("📊 ${parts[0]} (${parts[1]}): Sell ${fmt.format(sell)} ($sAmt món/$sCnt đơn) | Buy ${fmt.format(buy)} ($bAmt món/$bCnt đơn)")
             }
-            onMarketPrice(
+            onMarketPrice?.invoke(
                 MarketPriceUpdate(
                     itemId = parts[0],
                     city = parts[1],
