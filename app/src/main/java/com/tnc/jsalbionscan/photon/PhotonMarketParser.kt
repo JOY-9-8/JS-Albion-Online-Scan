@@ -193,6 +193,9 @@ class PhotonMarketParser(
         chunk: ByteArray
     ) {
         if (fragCount <= 0 || fragCount > 512 || totalLen <= 0 || totalLen > 4_000_000) return
+        if (fragNum == 0) {
+            android.util.Log.d("JSTOOL_MKT", "FRAG_START seq=$startSeq count=$fragCount total=$totalLen")
+        }
         val holder = fragmentStore.computeIfAbsent(startSeq) { FragmentBuffer(totalLen, fragCount) }
         val chunkKey = if (fragNum in 0 until fragCount) fragNum else fragOffset
         holder.chunks[chunkKey] = fragOffset to chunk
@@ -213,6 +216,7 @@ class PhotonMarketParser(
             val rawSnippet = String(assembled, 0, minOf(assembled.size, 140), Charsets.ISO_8859_1)
                 .map { if (it.code in 32..126) it else '.' }.joinToString("")
             sendDebugSample("FRAG_OK", "len=${assembled.size} frags=${holder.fragmentCount} head=$rawSnippet")
+            android.util.Log.d("JSTOOL_MKT", "FRAG_OK len=${assembled.size} frags=${holder.fragmentCount}")
             processDecodedAndMarket(assembled)
         } else if (fragmentStore.size > 96) {
             val now = System.currentTimeMillis()
