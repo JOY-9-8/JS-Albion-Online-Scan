@@ -778,9 +778,10 @@ object SessionTracker {
 
         if (msg.msgType == 3) {
             val opCode = (p[253] as? Number)?.toInt() ?: msg.code
-            if (p[0] is List<*> && (p[0] as List<*>).isNotEmpty()) {
-                val l0 = p[0] as List<*>
-                android.util.Log.d("JSTOOL_MKT", "op=$opCode size=${l0.size} first=${l0.firstOrNull()?.toString()?.take(140)}")
+            if (opCode != opJoin && opCode != opChangeCluster && opCode != opGetCharacterEquipment) {
+                val summary = p.entries.filter { it.key != 253 && it.key != 252 }
+                    .joinToString(",") { "${it.key}:${it.value?.javaClass?.simpleName}" }
+                android.util.Log.d("JSTOOL_MKT", "op=$opCode keys=[$summary]")
             }
             when (opCode) {
                 opJoin -> handleJoinResponse(p)
@@ -1329,7 +1330,7 @@ object SessionTracker {
         onMarketPrice: ((MarketPriceUpdate) -> Unit)?
     ) {
         if (onMarketPrice == null) return
-        val rawOrders = p[0] as? List<*>
+        val rawOrders: List<*>? = (p[0] as? List<*>) ?: (p[0] as? Array<*>)?.toList()
         if (rawOrders == null) {
             ScanStats.log("⚠️ Gói chợ op=${if (isRequest) 82 else 81} p[0]=${p[0]?.javaClass?.simpleName}")
             return
