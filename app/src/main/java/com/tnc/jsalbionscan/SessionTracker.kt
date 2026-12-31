@@ -1335,6 +1335,7 @@ object SessionTracker {
             ScanStats.log("⚠️ Gói chợ op=${if (isRequest) 82 else 81} p[0]=${p[0]?.javaClass?.simpleName}")
             return
         }
+        android.util.Log.d("JSTOOL_MKT", "handleAuction size=${rawOrders.size} raw0=${rawOrders.firstOrNull()?.toString()?.take(180)}")
         val offersByKey = HashMap<String, Long>()
         val requestsByKey = HashMap<String, Long>()
         val offerAmtByKey = HashMap<String, Int>()
