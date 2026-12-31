@@ -782,6 +782,11 @@ object SessionTracker {
                 val summary = p.entries.filter { it.key != 253 && it.key != 252 }
                     .joinToString(",") { "${it.key}:${it.value?.javaClass?.simpleName}" }
                 android.util.Log.d("JSTOOL_MKT", "op=$opCode keys=[$summary]")
+                if (opCode == 95) {
+                    val p1 = (p[1] as? List<*>)
+                    val p2 = (p[2] as? List<*>)
+                    android.util.Log.d("JSTOOL_MKT", "op95 p1(${p1?.size})=${p1?.firstOrNull()?.toString()?.take(120)} p2(${p2?.size})=${p2?.firstOrNull()?.toString()?.take(120)}")
+                }
             }
             when (opCode) {
                 opJoin -> handleJoinResponse(p)
