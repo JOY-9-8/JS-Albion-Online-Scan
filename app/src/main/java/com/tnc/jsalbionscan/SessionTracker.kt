@@ -778,6 +778,10 @@ object SessionTracker {
 
         if (msg.msgType == 3) {
             val opCode = (p[253] as? Number)?.toInt() ?: msg.code
+            if (p[0] is List<*> && (p[0] as List<*>).isNotEmpty()) {
+                val l0 = p[0] as List<*>
+                android.util.Log.d("JSTOOL_MKT", "op=$opCode size=${l0.size} first=${l0.firstOrNull()?.toString()?.take(140)}")
+            }
             when (opCode) {
                 opJoin -> handleJoinResponse(p)
                 opChangeCluster -> handleChangeClusterResponse(p)
