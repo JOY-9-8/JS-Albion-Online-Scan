@@ -786,8 +786,8 @@ object SessionTracker {
             when (opCode) {
                 opJoin -> handleJoinResponse(p)
                 opChangeCluster -> handleChangeClusterResponse(p)
-                opAuctionGetOffers, 81 -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
-                opAuctionGetRequests, 82 -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
+                opAuctionGetOffers, 81, 89 -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
+                opAuctionGetRequests, 82, 90 -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
                 opGetCharacterEquipment -> handleInspectEquipmentResponse(p)
                 else -> {
                     val p0List = p[0] as? List<*>
