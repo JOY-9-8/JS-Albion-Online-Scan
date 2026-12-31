@@ -211,8 +211,8 @@ object SessionTracker {
     @Volatile private var opJoin = 2
     @Volatile private var opInventoryMoveItem = 30
     @Volatile private var opChangeCluster = 41
-    @Volatile private var opAuctionGetOffers = 81
-    @Volatile private var opAuctionGetRequests = 82
+    @Volatile private var opAuctionGetOffers = 89
+    @Volatile private var opAuctionGetRequests = 90
     @Volatile private var opGetCharacterEquipment = 143
 
     private const val OTA_CONFIG_URL = "https://js-albion-online-scan-5vpc.onrender.com/api/scan-config"
@@ -786,8 +786,8 @@ object SessionTracker {
             when (opCode) {
                 opJoin -> handleJoinResponse(p)
                 opChangeCluster -> handleChangeClusterResponse(p)
-                opAuctionGetOffers -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
-                opAuctionGetRequests -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
+                opAuctionGetOffers, 81 -> handleAuctionResponse(p, isRequest = false, onMarketPrice = onMarketPrice)
+                opAuctionGetRequests, 82 -> handleAuctionResponse(p, isRequest = true, onMarketPrice = onMarketPrice)
                 opGetCharacterEquipment -> handleInspectEquipmentResponse(p)
                 else -> {
                     val p0List = p[0] as? List<*>
